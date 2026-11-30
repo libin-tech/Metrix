@@ -90,6 +90,38 @@
             <div class="chart-legend"><span class="ma5">MA5 {{ formatPrice(overview.metrics.ma5) }}</span><span class="ma20">MA20 {{ formatPrice(overview.metrics.ma20) }}</span><span class="ma30">MA30 {{ formatPrice(overview.metrics.ma30) }}</span><span class="ma60">MA60 {{ formatPrice(overview.metrics.ma60) }}</span></div>
           </div>
         </article>
+        <section v-if="overview" class="data-card" aria-labelledby="recent-data-heading">
+          <div class="card-heading">
+            <div><h2 id="recent-data-heading">{{ $t('marketWorkbench.recentData') }}</h2><small>{{ $t('marketWorkbench.recentDataHint') }}</small></div>
+            <span>{{ $t('marketWorkbench.adjustment') }} · {{ overview.adjustment }}</span>
+          </div>
+          <div class="data-table-wrap" tabindex="0" role="region" aria-labelledby="recent-data-heading">
+            <table>
+              <thead>
+                <tr>
+                  <th>{{ $t('marketWorkbench.date') }}</th>
+                  <th>{{ $t('marketWorkbench.open') }}</th>
+                  <th>{{ $t('marketWorkbench.high') }}</th>
+                  <th>{{ $t('marketWorkbench.low') }}</th>
+                  <th>{{ $t('marketWorkbench.close') }}</th>
+                  <th>{{ $t('marketWorkbench.change') }}</th>
+                  <th>{{ $t('marketWorkbench.amount') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="bar in recentBars" :key="bar.timestamp">
+                  <td>{{ bar.date }}</td>
+                  <td>{{ formatPrice(bar.open) }}</td>
+                  <td>{{ formatPrice(bar.high) }}</td>
+                  <td>{{ formatPrice(bar.low) }}</td>
+                  <td>{{ formatPrice(bar.close) }}</td>
+                  <td :class="changeClass(bar.changePct)">{{ signedPercent(bar.changePct) }}</td>
+                  <td>{{ formatAmount(bar.amount) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
       </section>
       <aside class="anomaly-column">
         <section class="holding-strip" aria-labelledby="holdings-heading">
@@ -120,10 +152,7 @@
       </aside>
     </section>
 
-    <template v-if="overview">
-      <section class="data-card" aria-labelledby="recent-data-heading"><div class="card-heading"><div><h2 id="recent-data-heading">{{ $t('marketWorkbench.recentData') }}</h2><small>{{ $t('marketWorkbench.recentDataHint') }}</small></div><span>{{ $t('marketWorkbench.adjustment') }} · {{ overview.adjustment }}</span></div><div class="data-table-wrap" tabindex="0" role="region" aria-labelledby="recent-data-heading"><table><thead><tr><th>{{ $t('marketWorkbench.date') }}</th><th>{{ $t('marketWorkbench.open') }}</th><th>{{ $t('marketWorkbench.high') }}</th><th>{{ $t('marketWorkbench.low') }}</th><th>{{ $t('marketWorkbench.close') }}</th><th>{{ $t('marketWorkbench.change') }}</th><th>{{ $t('marketWorkbench.amount') }}</th></tr></thead><tbody><tr v-for="bar in recentBars" :key="bar.timestamp"><td>{{ bar.date }}</td><td>{{ formatPrice(bar.open) }}</td><td>{{ formatPrice(bar.high) }}</td><td>{{ formatPrice(bar.low) }}</td><td>{{ formatPrice(bar.close) }}</td><td :class="changeClass(bar.changePct)">{{ signedPercent(bar.changePct) }}</td><td>{{ formatAmount(bar.amount) }}</td></tr></tbody></table></div></section>
-      <footer class="data-disclaimer"><span>{{ $t('marketWorkbench.code') }} {{ overview.instrument.thscode }}</span><span>{{ $t('marketWorkbench.source') }} {{ overview.source }}</span><span>{{ $t('marketWorkbench.adjustment') }} {{ overview.adjustment }}</span><span>{{ $t('marketWorkbench.disclaimer') }}</span></footer>
-    </template>
+    <footer v-if="overview" class="data-disclaimer"><span>{{ $t('marketWorkbench.code') }} {{ overview.instrument.thscode }}</span><span>{{ $t('marketWorkbench.source') }} {{ overview.source }}</span><span>{{ $t('marketWorkbench.adjustment') }} {{ overview.adjustment }}</span><span>{{ $t('marketWorkbench.disclaimer') }}</span></footer>
   </main>
 </template>
 
@@ -257,7 +286,7 @@ function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?
   margin: 0;
 }
 
-.account-summary-metric, .quote-overview > div, .workbench-primary > *, .anomaly-column > *, .data-card {
+.account-summary-metric, .quote-overview > div, .workbench-primary > *, .anomaly-column > * {
   min-width: 0;
   background: var(--workspace-surface);
   border: 1px solid var(--workspace-line);

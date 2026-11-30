@@ -10,6 +10,13 @@ export const getLatestTurnoverItem = turnover => {
   return Array.isArray(history) && history.length ? history[history.length - 1] : null
 }
 
+export const getUpdatedMarketTurnover = (current, incoming) => {
+  const latestIncoming = getLatestTurnoverItem(incoming)
+  const latestCurrent = getLatestTurnoverItem(current)
+  if (!latestIncoming?.date || latestIncoming.date < latestCurrent?.date) return current
+  return unwrapMarketTurnover(incoming)
+}
+
 export const hasMarketInsightsData = insights => {
   if (!insights || typeof insights !== 'object') return false
 
@@ -24,11 +31,6 @@ export const hasMarketInsightsData = insights => {
     insights.limitPools?.broken
   ]
   return sections.some(section => Array.isArray(section) && section.length > 0)
-}
-
-export const hasMarketTurnoverHistory = turnover => {
-  const history = unwrapMarketTurnover(turnover)?.history
-  return Array.isArray(history) && history.length > 0
 }
 
 export const calculateMarketTurnoverAverage = (history, period = 60) => {

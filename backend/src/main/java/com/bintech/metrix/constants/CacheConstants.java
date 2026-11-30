@@ -6,7 +6,6 @@ public final class CacheConstants {
 
     public static final String MARKET_TURNOVER_LAST_SUCCESS_KEY_PREFIX = "metrix:market:turnover:last-success:";
     public static final String MARKET_TURNOVER_REFRESH_AT_KEY_PREFIX = "metrix:market:turnover:refresh-at:";
-    public static final String MARKET_TURNOVER_LEGACY_LAST_SUCCESS_KEY = "metrix:market:turnover:last-success";
     public static final String MARKET_DASHBOARD_ACTIVITY_LAST_SUCCESS_KEY = "metrix:market:dashboard:activity:last-success";
     public static final String MARKET_RESEARCH_QUOTES_KEY = "metrix:market:research:quotes";
     public static final String MARKET_RESEARCH_HISTORY_KEY = "metrix:market:research:history";

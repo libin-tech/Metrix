@@ -113,7 +113,7 @@ import {init, use} from 'echarts/core'
 import {BarChart, LineChart} from 'echarts/charts'
 import {GridComponent, LegendComponent, TooltipComponent} from 'echarts/components'
 import {CanvasRenderer} from 'echarts/renderers'
-import {calculateMarketTurnoverAverage, getLatestTurnoverItem, hasMarketTurnoverHistory, MARKET_TURNOVER_THRESHOLD, unwrapMarketTurnover} from '../composables/marketData'
+import {calculateMarketTurnoverAverage, getLatestTurnoverItem, getUpdatedMarketTurnover, MARKET_TURNOVER_THRESHOLD} from '../composables/marketData'
 
 use([BarChart, LineChart, CanvasRenderer, GridComponent, LegendComponent, TooltipComponent])
 
@@ -188,21 +188,6 @@ const pagedLimitDownPoolList = computed(() => pageItems(limitDownPoolList.value,
 const pagedStrongPoolList = computed(() => pageItems(strongPoolList.value, strongPoolPage.value))
 const pagedBrokenPoolList = computed(() => pageItems(brokenPoolList.value, brokenPoolPage.value))
 
-const hasSameTurnover = (first, second) => first?.date === second?.date && Number(first?.amount) === Number(second?.amount)
-const applyMarketTurnoverUpdate = turnover => {
-  turnover = unwrapMarketTurnover(turnover)
-  if (!hasMarketTurnoverHistory(turnover)) return
-  const latestIncomingItem = getLatestTurnoverItem(turnover)
-  const latestCachedItem = getLatestTurnoverItem(marketTurnover.value)
-  if (!latestIncomingItem) return
-  if (!latestCachedItem) { marketTurnover.value = turnover; return }
-  if (latestIncomingItem.date < latestCachedItem.date) return
-  if (hasSameTurnover(latestIncomingItem, latestCachedItem) && Number(turnover.amount) === Number(marketTurnover.value?.amount)) return
-  const history = [...marketTurnover.value.history]
-  if (latestIncomingItem.date === latestCachedItem.date) history[history.length - 1] = latestIncomingItem
-  else history.push(latestIncomingItem)
-  marketTurnover.value = {...marketTurnover.value, amount: turnover.amount, difference: turnover.difference, history}
-}
 const getMarketDashboardWebSocketUrl = () => {
   const token = localStorage.getItem('token')
   if (!token) return null
@@ -219,7 +204,7 @@ const applyMarketDashboardMessage = message => {
   if (message.type === marketDashboardOverviewMessageType) {
     marketActivity.value = messageData.marketActivity || marketActivity.value
     marketIndex.value = messageData.marketIndex || marketIndex.value
-    applyMarketTurnoverUpdate(messageData.marketTurnover)
+    marketTurnover.value = getUpdatedMarketTurnover(marketTurnover.value, messageData.marketTurnover)
     return
   }
   if (message.type === marketDashboardInsightsMessageType) { marketInsights.value = messageData; isLoadingMarketInsights.value = false }

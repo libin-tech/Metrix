@@ -1,14 +1,14 @@
 package com.bintech.metrix.service.impl;
 
 import cn.hutool.json.JSONArray;
-import cn.hutool.json.JSONUtil;
 import cn.hutool.json.JSONObject;
+import cn.hutool.json.JSONUtil;
+import com.bintech.metrix.config.MarketTurnoverProperties;
 import com.bintech.metrix.constants.ApiConstants;
 import com.bintech.metrix.constants.CacheConstants;
 import com.bintech.metrix.constants.SystemConstants;
-import com.bintech.metrix.config.MarketTurnoverProperties;
-import com.bintech.metrix.service.MarketIndexService;
 import com.bintech.metrix.service.MarketDataService;
+import com.bintech.metrix.service.MarketIndexService;
 import com.bintech.metrix.service.RedisCacheService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -32,6 +32,9 @@ import java.util.concurrent.TimeUnit;
 @Service
 @RequiredArgsConstructor
 public class MarketIndexServiceImpl implements MarketIndexService {
+
+    private static final String HISTORY_CHECKED_ON_KEY = "historyCheckedOn";
+    private static final String TRADING_DAY_KEY = "isTradingDay";
 
     @Value("${python.executable:python}")
     private String pythonExecutable;
@@ -65,35 +68,29 @@ public class MarketIndexServiceImpl implements MarketIndexService {
      */
     @Override
     public synchronized Map<String, Object> getMarketTurnover(Long userId) {
-        Map<String, Object> cachedTurnover = getCachedMarketTurnover(userId);
-        if (cachedTurnover != null && isMarketTurnoverFresh(cachedTurnover, userId)) {
+        String today = LocalDate.now(ZoneId.of(SystemConstants.MARKET_TIME_ZONE_ID)).toString();
+        JSONObject cachedTurnover = getCachedMarketTurnover(userId);
+        boolean historyCheckedToday = cachedTurnover != null && today.equals(cachedTurnover.getStr(HISTORY_CHECKED_ON_KEY));
+        if (historyCheckedToday && isMarketTurnoverFresh(userId)) {
             return cachedTurnover;
         }
 
+        JSONObject turnover;
         try {
-            Map<String, Object> latestTurnover = fetchCurrentMarketTurnover(userId);
-            if (!hasValidLatestTurnover(latestTurnover)) {
-                throw new RuntimeException("同花顺金融数据 API市场成交额上游返回数据无效");
-            }
-
-            Map<String, Object> turnover = cachedTurnover == null
-                    ? mergeLatestTurnover(fetchHistoricalMarketTurnover(), latestTurnover)
-                    : mergeLatestTurnover(cachedTurnover, latestTurnover);
-            if (!hasValidLatestTurnover(turnover)) {
-                throw new RuntimeException("市场成交额刷新结果无效");
-            }
-            cacheMarketTurnover(userId, turnover);
-            return turnover;
+            turnover = historyCheckedToday ? cachedTurnover : fetchHistoricalMarketTurnover(today);
         } catch (RuntimeException e) {
-            log.warn("市场成交额上游数据暂不可用，返回最近成功结果: {}", e.getMessage());
+            log.warn("校验市场成交额历史失败，返回最近通过校验的结果: {}", e.getMessage());
             return cachedTurnover == null ? createEmptyMarketTurnover() : cachedTurnover;
         }
+
+        if (Boolean.TRUE.equals(turnover.getJSONObject(ApiConstants.KEY_DATA).getBool(TRADING_DAY_KEY))) {
+            refreshCurrentTurnover(userId, turnover, today);
+        }
+        cacheMarketTurnover(userId, turnover);
+        return turnover;
     }
 
-    private boolean isMarketTurnoverFresh(Map<String, Object> cachedTurnover, Long userId) {
-        if (!isCurrentDayTurnover(cachedTurnover)) {
-            return false;
-        }
+    private boolean isMarketTurnoverFresh(Long userId) {
         String refreshAt = redisCacheService.get(getMarketTurnoverRefreshAtKey(userId));
         if (refreshAt == null || refreshAt.isBlank()) {
             return false;
@@ -107,130 +104,97 @@ public class MarketIndexServiceImpl implements MarketIndexService {
         }
     }
 
-    private static boolean isCurrentDayTurnover(Map<String, Object> turnover) {
-        JSONObject data = JSONUtil.parseObj(turnover).getJSONObject(ApiConstants.KEY_DATA);
-        JSONArray history = data == null ? null : data.getJSONArray("history");
-        if (history == null || history.isEmpty()) {
-            return false;
-        }
-        JSONObject latestItem = history.getJSONObject(history.size() - 1);
-        return latestItem != null && isToday(latestItem.getStr("date"));
-    }
-
     /**
-     * 通过 同花顺金融数据 API 获取当前交易日的盘中成交额。
-     *
-     * @param userId 当前登录用户 ID
-     * @return 当前交易日成交额
+     * 每天首次刷新时重建已收盘的 60 日窗口，成功后记录校验日期。
      */
-    private Map<String, Object> fetchCurrentMarketTurnover(Long userId) {
-        return marketDataService.fetchMarketTurnoverData(userId);
+    private JSONObject fetchHistoricalMarketTurnover(String today) {
+        List<String> command = List.of(pythonExecutable, marketTurnoverProperties.getBaostockMarketTurnoverScriptPath(),
+                "--count", String.valueOf(SystemConstants.MARKET_TURNOVER_HISTORY_SIZE),
+                "--end-date", today, "--completed-only");
+        JSONObject turnover = runScript(command, "BaostockMarketTurnover", marketTurnoverProperties.getTimeoutSeconds());
+        if (!hasCompleteHistory(turnover)) {
+            throw new IllegalStateException("市场成交额历史校验结果无效");
+        }
+        turnover.set(HISTORY_CHECKED_ON_KEY, today);
+        return turnover;
     }
 
-    /**
-     * 通过 Baostock 获取最近 60 个交易日的已收盘成交额历史。
-     *
-     * @return 市场成交额历史数据
-     */
-    private Map<String, Object> fetchHistoricalMarketTurnover() {
-        List<String> command = new ArrayList<>();
-        command.add(pythonExecutable);
-        command.add(marketTurnoverProperties.getBaostockMarketTurnoverScriptPath());
-        command.add("--count");
-        command.add(String.valueOf(SystemConstants.MARKET_TURNOVER_HISTORY_SIZE));
-
-        log.info("执行Baostock市场成交额历史脚本");
-        return runScript(command, "BaostockMarketTurnover", marketTurnoverProperties.getTimeoutSeconds());
-    }
-
-    private static Map<String, Object> mergeLatestTurnover(Map<String, Object> cachedTurnover,
-                                                            Map<String, Object> latestTurnover) {
-        JSONObject cachedResult = JSONUtil.parseObj(cachedTurnover);
-        if (!hasValidLatestTurnover(latestTurnover)) {
-            return cachedResult;
-        }
-        JSONObject cachedData = cachedResult.getJSONObject(ApiConstants.KEY_DATA);
-        JSONObject latestData = JSONUtil.parseObj(latestTurnover).getJSONObject(ApiConstants.KEY_DATA);
-        JSONArray history = cachedData == null ? null : cachedData.getJSONArray("history");
-        JSONArray latestHistory = latestData == null ? null : latestData.getJSONArray("history");
-
-        if (history == null || history.isEmpty() || latestHistory == null || latestHistory.isEmpty()) {
-            throw new RuntimeException("市场成交额缓存或最新数据为空");
-        }
-
-        JSONObject latestItem = latestHistory.getJSONObject(latestHistory.size() - 1);
-        String latestDate = latestItem.getStr("date");
-        if (!isToday(latestDate)) {
-            return cachedResult;
-        }
-        boolean updated = false;
-        for (int index = history.size() - 1; index >= 0; index--) {
-            if (latestDate.equals(history.getJSONObject(index).getStr("date"))) {
-                history.set(index, latestItem);
-                updated = true;
-                break;
+    /** 同花顺只更新当天点位，上游暂不可用时仍能提供已校验的历史。 */
+    private void refreshCurrentTurnover(Long userId, JSONObject turnover, String today) {
+        try {
+            Map<String, Object> response = marketDataService.fetchMarketTurnoverData(userId);
+            JSONObject latest = getLatestTurnoverItem(response == null ? null : JSONUtil.parseObj(response));
+            if (latest != null && today.equals(latest.getStr("date"))) {
+                mergeLatestTurnover(turnover.getJSONObject(ApiConstants.KEY_DATA), latest);
             }
+        } catch (RuntimeException e) {
+            log.warn("刷新当日市场成交额失败: {}", e.getMessage());
         }
-        if (!updated) history.add(latestItem);
-        while (history.size() > SystemConstants.MARKET_TURNOVER_HISTORY_SIZE) history.remove(0);
-
-        JSONObject current = history.getJSONObject(history.size() - 1);
-        JSONObject previous = history.size() > 1 ? history.getJSONObject(history.size() - 2) : current;
-        cachedData.put("amount", current.getLong("amount", 0L));
-        cachedData.put("difference", current.getLong("amount", 0L) - previous.getLong("amount", 0L));
-        cachedData.put("history", history);
-        cachedResult.put(ApiConstants.KEY_DATA, cachedData);
-        return cachedResult;
     }
 
-    private static boolean hasValidLatestTurnover(Map<String, Object> turnover) {
-        if (turnover == null || turnover.isEmpty()) {
-            return false;
+    private static void mergeLatestTurnover(JSONObject data, JSONObject latest) {
+        JSONArray history = data.getJSONArray("history");
+        int lastIndex = history.size() - 1;
+        if (latest.getStr("date").equals(history.getJSONObject(lastIndex).getStr("date"))) {
+            history.set(lastIndex, latest);
+        } else {
+            history.add(latest);
+            history.remove(0);
         }
-        JSONObject result = JSONUtil.parseObj(turnover);
+        long amount = latest.getLong("amount");
+        data.set("amount", amount);
+        data.set("difference", amount - history.getJSONObject(history.size() - 2).getLong("amount"));
+    }
+
+    private static boolean hasCompleteHistory(JSONObject result) {
+        JSONObject data = result.getJSONObject(ApiConstants.KEY_DATA);
+        return getLatestTurnoverItem(result) != null
+                && data.getJSONArray("history").size() == SystemConstants.MARKET_TURNOVER_HISTORY_SIZE
+                && data.getBool(TRADING_DAY_KEY) != null;
+    }
+
+    private static JSONObject getLatestTurnoverItem(JSONObject result) {
+        if (result == null || !ApiConstants.STATUS_SUCCESS.equals(result.getStr(ApiConstants.KEY_STATUS))) {
+            return null;
+        }
         JSONObject data = result.getJSONObject(ApiConstants.KEY_DATA);
         JSONArray history = data == null ? null : data.getJSONArray("history");
-        if (!ApiConstants.STATUS_SUCCESS.equals(result.getStr(ApiConstants.KEY_STATUS))
-                || history == null || history.isEmpty()) {
-            return false;
+        if (history == null || history.isEmpty()) {
+            return null;
         }
 
         JSONObject latestItem = history.getJSONObject(history.size() - 1);
         if (latestItem == null) {
-            return false;
+            return null;
         }
         String latestDate = latestItem.getStr("date");
         Long latestAmount = latestItem.getLong("amount");
-        return latestDate != null && !latestDate.isBlank() && latestAmount != null && latestAmount >= 0;
-    }
-
-    /**
-     * 仅允许刷新中国时区的当天成交额，避免非交易日或上游延迟数据覆写历史缓存。
-     *
-     * @param tradeDate 上游返回的交易日期
-     * @return 是否为当天
-     */
-    private static boolean isToday(String tradeDate) {
-        return LocalDate.now(ZoneId.of(SystemConstants.MARKET_TIME_ZONE_ID)).toString().equals(tradeDate);
+        return latestDate != null && !latestDate.isBlank() && latestAmount != null && latestAmount >= 0 ? latestItem : null;
     }
 
     @Override
-    public Map<String, Object> getCachedMarketTurnover(Long userId) {
+    public JSONObject getCachedMarketTurnover(Long userId) {
         String cacheValue = redisCacheService.get(getMarketTurnoverLastSuccessKey(userId));
-        if (cacheValue == null || cacheValue.isBlank()) {
-            cacheValue = redisCacheService.get(CacheConstants.MARKET_TURNOVER_LEGACY_LAST_SUCCESS_KEY);
-        }
         if (cacheValue == null || cacheValue.isBlank()) {
             return null;
         }
-        Map<String, Object> cachedTurnover = new HashMap<>(JSONUtil.parseObj(cacheValue));
-        return hasValidLatestTurnover(cachedTurnover) ? cachedTurnover : null;
+        try {
+            JSONObject cachedTurnover = JSONUtil.parseObj(cacheValue);
+            return cachedTurnover.getStr(HISTORY_CHECKED_ON_KEY) != null && hasCompleteHistory(cachedTurnover)
+                    ? cachedTurnover : null;
+        } catch (RuntimeException e) {
+            log.warn("市场成交额缓存无效: {}", e.getMessage());
+            return null;
+        }
     }
 
     private void cacheMarketTurnover(Long userId, Map<String, Object> marketTurnover) {
-        redisCacheService.setJson(getMarketTurnoverLastSuccessKey(userId), marketTurnover);
-        redisCacheService.set(getMarketTurnoverRefreshAtKey(userId),
-                String.valueOf(System.currentTimeMillis()));
+        try {
+            redisCacheService.setJson(getMarketTurnoverLastSuccessKey(userId), marketTurnover);
+            redisCacheService.set(getMarketTurnoverRefreshAtKey(userId), String.valueOf(System.currentTimeMillis()));
+        } catch (RuntimeException e) {
+            log.warn("缓存市场成交额失败: {}", e.getMessage());
+        }
     }
 
     private String getMarketTurnoverLastSuccessKey(Long userId) {
@@ -251,7 +215,7 @@ public class MarketIndexServiceImpl implements MarketIndexService {
         return result;
     }
 
-    private Map<String, Object> runScript(List<String> command, String sourceName, int timeoutSeconds) {
+    private JSONObject runScript(List<String> command, String sourceName, int timeoutSeconds) {
         String timeoutMsg = sourceName + "脚本执行超时（" + timeoutSeconds + "秒）";
 
         try {
