@@ -5,7 +5,10 @@ import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import com.bintech.metrix.constants.ApiConstants;
 import com.bintech.metrix.constants.CacheConstants;
+import com.bintech.metrix.core.analysis.StockValuationCalculator;
+import com.bintech.metrix.core.analysis.StockValuationCalculator.DailyValuation;
 import com.bintech.metrix.dto.response.MarketWorkbenchResponse;
+import com.bintech.metrix.dto.response.MarketWorkbenchValuation;
 import com.bintech.metrix.dto.response.PortfolioAccountSummary;
 import com.bintech.metrix.dto.response.PortfolioHoldingVO;
 import com.bintech.metrix.repository.dao.StockBasicDao;
@@ -23,6 +26,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -203,6 +207,60 @@ public class MarketWorkbenchServiceImpl implements MarketWorkbenchService {
             throw new IllegalStateException("当日分时返回格式无效");
         }
         return data;
+    }
+
+    /** 独立加载日度估值，估值源异常时仅在估值区显示暂无数据。 */
+    @Override
+    public MarketWorkbenchValuation valuation(String thscode) {
+        StockBasic stock = findStock(thscode);
+        String cacheKey = CacheConstants.MARKET_WORKBENCH_VALUATION_KEY_PREFIX + stock.getTsCode();
+        MarketWorkbenchValuation cached = readCachedValuation(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            JSONObject payload = JSONUtil.parseObj(marketDataService.fetchValuationHistory(stock));
+            JSONArray rows = payload.getJSONArray(ApiConstants.KEY_DATA);
+            MarketWorkbenchValuation result = calculateValuation(rows);
+            if (result != null) {
+                cacheValuation(cacheKey, rows);
+            }
+            return result;
+        } catch (RuntimeException error) {
+            log.warn("个股估值暂不可用: stockCode={}, reason={}", stock.getTsCode(), error.getMessage());
+            return null;
+        }
+    }
+
+    private MarketWorkbenchValuation readCachedValuation(String cacheKey) {
+        try {
+            String cached = redisCacheService.get(cacheKey);
+            return cached == null ? null : calculateValuation(JSONUtil.parseArray(cached));
+        } catch (RuntimeException error) {
+            log.warn("读取个股估值缓存失败: {}", error.getMessage());
+            return null;
+        }
+    }
+
+    private void cacheValuation(String cacheKey, JSONArray rows) {
+        try {
+            redisCacheService.setJson(cacheKey, rows, Duration.ofMinutes(CacheConstants.MARKET_WORKBENCH_VALUATION_TTL_MINUTES));
+        } catch (RuntimeException error) {
+            log.warn("保存个股估值缓存失败: {}", error.getMessage());
+        }
+    }
+
+    private MarketWorkbenchValuation calculateValuation(JSONArray rows) {
+        if (rows == null || rows.isEmpty()) {
+            return null;
+        }
+        List<DailyValuation> history = new ArrayList<>(rows.size());
+        for (int index = 0; index < rows.size(); index++) {
+            JSONObject row = rows.getJSONObject(index);
+            history.add(new DailyValuation(LocalDate.parse(row.getStr("date")), row.getBigDecimal("close"),
+                    row.getBigDecimal("peTtm"), row.getBigDecimal("pb")));
+        }
+        return StockValuationCalculator.calculate(history);
     }
 
     @Override

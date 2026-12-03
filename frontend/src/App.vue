@@ -1,11 +1,11 @@
 <template>
-  <a-config-provider :theme="workspaceTheme">
+  <a-config-provider :theme="workspaceTheme" :locale="componentLocale">
     <router-view v-if="isStandalonePage" />
-    <a-layout v-else class="layout">
-      <a-layout-header class="header">
-        <div class="topbar-content">
-          <MetrixBrand to="/workspace" />
-          <nav class="main-menu" :aria-label="$t('layout.navigation')">
+    <div v-else class="workspace-shell">
+      <header class="workspace-topbar">
+        <div class="topbar-inner">
+          <MetrixBrand class="topbar-brand" to="/workspace" />
+          <nav class="workspace-nav" :aria-label="$t('layout.navigation')">
             <RouterLink v-for="item in navigationItems" :key="item.path" class="nav-link" :to="item.path">
               <component :is="item.icon" aria-hidden="true" />
               <span>{{ $t(item.label) }}</span>
@@ -14,48 +14,74 @@
 
           <div class="topbar-actions">
             <a
-              class="market-map"
+              class="toolbar-icon market-map"
               href="https://quote.eastmoney.com/stockhotmap/"
               target="_blank"
               rel="noopener noreferrer"
               :aria-label="$t('homeDesk.marketCloudMap')"
               :title="$t('homeDesk.marketCloudMap')"
-            ><CloudOutlined /></a>
+            ><CloudOutlined aria-hidden="true" /></a>
+            <button
+              type="button"
+              ref="settingsButton"
+              class="toolbar-icon topbar-settings"
+              :aria-label="$t('settingsHub.openSettings')"
+              :title="$t('settingsHub.openSettings')"
+              :aria-expanded="settingsDrawerOpen"
+              aria-haspopup="dialog"
+              @click="openSettings(settingsButton)"
+            ><SettingOutlined aria-hidden="true" /></button>
             <ThemeToggle />
             <LanguageToggle />
-            <a-popover v-model:open="personalPopoverOpen" placement="bottomRight" trigger="click" overlay-class-name="personal-center-popover">
-              <template #content>
-                <div class="personal-actions">
-                  <div class="personal-popover-profile">
-                    <a-avatar :size="34" class="personal-avatar"><UserOutlined /></a-avatar>
-                    <strong>{{ currentUser || $t('settingsHub.personalCenter') }}</strong>
-                  </div>
-                  <button type="button" class="personal-menu-item" @click="openSettings"><SettingOutlined />{{ $t('settingsHub.openSettings') }}</button>
-                  <button type="button" class="personal-menu-item danger" @click="handleLogout"><LogoutOutlined />{{ $t('settingsHub.logout') }}</button>
-                </div>
-              </template>
+            <a-dropdown v-model:open="personalPopoverOpen" :trigger="['click']" placement="bottomRight">
               <button
                 type="button"
+                ref="profileButton"
                 class="personal-trigger"
                 :aria-label="currentUser ? `${$t('settingsHub.personalCenter')} · ${currentUser}` : $t('settingsHub.personalCenter')"
                 :aria-expanded="personalPopoverOpen"
+                aria-haspopup="menu"
               >
-                <a-avatar :size="30" class="personal-avatar"><UserOutlined /></a-avatar>
+                <a-avatar :size="28" class="personal-avatar"><UserOutlined /></a-avatar>
                 <span v-if="currentUser" class="personal-name">{{ currentUser }}</span>
               </button>
-            </a-popover>
+              <template #overlay>
+                <a-menu :selectable="false">
+                  <a-menu-item v-if="currentUser" key="profile" disabled>{{ currentUser }}</a-menu-item>
+                  <a-menu-divider v-if="currentUser" />
+                  <a-menu-item key="settings" @click="openSettings(profileButton)"><SettingOutlined />{{ $t('settingsHub.openSettings') }}</a-menu-item>
+                  <a-menu-item key="logout" danger @click="handleLogout"><LogoutOutlined />{{ $t('settingsHub.logout') }}</a-menu-item>
+                </a-menu>
+              </template>
+            </a-dropdown>
+          </div>
+
+          <div class="mobile-navigation">
+            <a-dropdown v-model:open="mobileNavigationOpen" :trigger="['click']" placement="bottomLeft">
+              <button class="mobile-navigation-trigger" type="button" :aria-label="$t('layout.navigation')" :aria-expanded="mobileNavigationOpen" aria-haspopup="menu">
+                <span>{{ routeLabel }}</span><DownOutlined aria-hidden="true" />
+              </button>
+              <template #overlay>
+                <a-menu :selected-keys="[route.path]">
+                  <a-menu-item v-for="item in navigationItems" :key="item.path" @click="navigateFromMobile(item.path)">
+                    <span class="mobile-nav-link"><component :is="item.icon" aria-hidden="true" />{{ $t(item.label) }}</span>
+                  </a-menu-item>
+                </a-menu>
+              </template>
+            </a-dropdown>
           </div>
         </div>
-      </a-layout-header>
-      <a-layout-content class="content">
+      </header>
+
+      <div class="content">
         <router-view />
         <footer class="app-footer">
           <span><ChromeOutlined /> {{ $t('common.recommendChrome') }}</span>
           <span>{{ $t('common.copyright', {year: new Date().getFullYear()}) }}</span>
         </footer>
-      </a-layout-content>
-      <SettingsDrawer v-model:open="settingsDrawerOpen" :permissions="permissions" />
-    </a-layout>
+      </div>
+      <SettingsDrawer v-model:open="settingsDrawerOpen" :permissions="permissions" @after-open-change="restoreSettingsFocus" />
+    </div>
   </a-config-provider>
 </template>
 
@@ -64,8 +90,10 @@ import {computed, onMounted, ref, watch} from 'vue'
 import {useRoute, useRouter} from 'vue-router'
 import {useI18n} from 'vue-i18n'
 import {message, theme} from 'ant-design-vue'
+import enUS from 'ant-design-vue/es/locale/en_US'
+import zhCN from 'ant-design-vue/es/locale/zh_CN'
 import {
-  ChromeOutlined, CloudOutlined, FundOutlined, FundProjectionScreenOutlined, HomeOutlined,
+  ChromeOutlined, CloudOutlined, DownOutlined, FundOutlined, FundProjectionScreenOutlined, HomeOutlined,
   LineChartOutlined, LogoutOutlined, MessageOutlined, SettingOutlined, UserOutlined, WalletOutlined
 } from '@ant-design/icons-vue'
 import {getCurrentUser, getPermissions} from './api'
@@ -75,7 +103,8 @@ import SettingsDrawer from './components/SettingsDrawer.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
 import {useTheme} from './composables/useTheme'
 
-const {t} = useI18n()
+const {t, locale} = useI18n()
+const componentLocale = computed(() => locale.value === 'zh-CN' ? zhCN : enUS)
 const router = useRouter()
 const route = useRoute()
 const {isDark} = useTheme()
@@ -83,11 +112,17 @@ const workspaceTheme = computed(() => {
   const algorithm = isDark.value ? theme.darkAlgorithm : theme.defaultAlgorithm
   const styles = getComputedStyle(document.documentElement)
   const css = name => styles.getPropertyValue(name).trim()
+  const panelPadding = parseInt(css('--workspace-panel-padding'), 10)
+  const tablePaddingY = parseInt(css('--workspace-table-padding-y'), 10)
   return {
     algorithm,
     token: {
       fontFamily: css('--workspace-font'),
+      fontSize: 14,
+      controlHeight: 34,
+      controlHeightLG: 40,
       borderRadius: parseInt(css('--workspace-control-radius'), 10),
+      borderRadiusLG: parseInt(css('--workspace-radius'), 10),
       colorPrimary: css('--workspace-primary'),
       colorPrimaryHover: css('--workspace-primary-hover'),
       colorTextLightSolid: css('--workspace-on-primary'),
@@ -98,23 +133,45 @@ const workspaceTheme = computed(() => {
       colorBgElevated: css('--workspace-surface'),
       colorText: css('--workspace-ink'),
       colorTextSecondary: css('--workspace-muted'),
+      colorTextPlaceholder: css('--workspace-placeholder'),
       colorBorder: css('--workspace-line'),
-      colorBorderSecondary: css('--workspace-line')
+      colorBorderSecondary: css('--workspace-line'),
+      colorError: css('--theme-red'),
+      colorSuccess: css('--theme-green'),
+      colorWarning: css('--theme-amber'),
+      motionDurationFast: '0.12s',
+      motionDurationMid: '0.18s',
+      motionDurationSlow: '0.24s'
     },
     components: {
-      Button: {primaryShadow: 'none'},
+      Button: {primaryShadow: 'none', defaultShadow: 'none'},
+      Card: {padding: 8, paddingXS: 6, paddingLG: panelPadding},
+      Form: {marginLG: panelPadding},
+      Modal: {borderRadiusLG: 18},
+      Segmented: {
+        trackBg: css('--workspace-raised'),
+        itemSelectedBg: css('--workspace-surface'),
+        itemSelectedColor: css('--workspace-ink')
+      },
       Table: {
-        headerBg: css('--workspace-raised'),
-        rowHoverBg: css('--workspace-raised'),
-        borderColor: css('--workspace-line')
+        padding: tablePaddingY,
+        paddingSM: tablePaddingY,
+        paddingXS: tablePaddingY,
+        colorFillAlter: css('--workspace-raised'),
+        colorBorderSecondary: css('--workspace-line'),
+        fontSize: 13
       }
     }
   }
 })
 
 const currentUser = ref('')
+const settingsButton = ref(null)
+const profileButton = ref(null)
+let settingsTrigger
 const settingsDrawerOpen = ref(false)
 const personalPopoverOpen = ref(false)
+const mobileNavigationOpen = ref(false)
 const permissions = ref([])
 
 const isStandalonePage = computed(() => route.path === '/' || route.path === '/login')
@@ -126,6 +183,8 @@ const navigation = [
   {path: '/chat', label: 'menu.chat', icon: MessageOutlined, permission: 'system:chat:view'},
   {path: '/market-review', label: 'menu.marketReview', icon: FundOutlined, permission: 'system:market-review:view'}
 ]
+const routeLabel = computed(() => t(route.meta.titleKey || 'menu.home'))
+
 const navigationItems = computed(() => {
   const allowed = new Set(permissions.value)
   return navigation.filter(item => !item.permission || allowed.has(item.permission))
@@ -144,9 +203,21 @@ const fetchUser = async () => {
   } catch { /* ignore */ }
 }
 
-const openSettings = () => {
+const navigateFromMobile = path => {
+  mobileNavigationOpen.value = false
+  router.push(path)
+}
+
+const openSettings = trigger => {
+  settingsTrigger = trigger
   personalPopoverOpen.value = false
   settingsDrawerOpen.value = true
+}
+
+const restoreSettingsFocus = isOpen => {
+  if (isOpen) return
+  settingsTrigger?.focus()
+  settingsTrigger = null
 }
 
 const handleLogout = () => {
@@ -158,132 +229,156 @@ const handleLogout = () => {
 }
 
 onMounted(fetchUser)
-watch(() => route.path, fetchUser)
+watch(() => route.path, () => {
+  mobileNavigationOpen.value = false
+  personalPopoverOpen.value = false
+  fetchUser()
+})
 </script>
 
 <style scoped>
-.layout { min-height: 100dvh; background: var(--workspace-canvas); }
+.workspace-shell { min-height: 100dvh; }
 
-.layout > .header {
+.workspace-topbar {
   position: sticky;
-  top: 0;
   z-index: 10;
-  height: auto;
-  padding: 0;
-  line-height: normal;
+  top: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   background: var(--workspace-surface);
   border-bottom: 1px solid var(--workspace-line);
 }
 
-.topbar-content {
+@supports (backdrop-filter: blur(12px)) {
+  .workspace-topbar { background: var(--workspace-material); backdrop-filter: blur(20px) saturate(155%); }
+}
+
+.topbar-inner, .content {
+  max-width: 108rem;
+  margin-inline: auto;
+  padding-inline: max(var(--workspace-gutter), env(safe-area-inset-left)) max(var(--workspace-gutter), env(safe-area-inset-right));
+}
+
+.topbar-inner {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'brand navigation actions';
   align-items: center;
-  gap: 0 clamp(12px, 2.3vw, 32px);
-  min-height: 64px;
+  gap: 6px clamp(12px, 1.5vw, 24px);
+  min-height: 58px;
+  padding-block: 6px;
   padding-inline: var(--workspace-gutter);
 }
 
-.main-menu, .topbar-actions { display: flex; align-items: center; gap: 6px; }
+.topbar-brand { grid-area: brand; }
 
-.main-menu {
+.workspace-nav {
+  grid-area: navigation;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
   min-width: 0;
-  min-height: 54px;
-  overflow-x: auto;
-  scrollbar-width: thin;
 }
 
 .nav-link {
   display: inline-flex;
   align-items: center;
-  flex: none;
   gap: 7px;
-  min-height: 38px;
-  padding: 8px 11px;
+  min-height: 36px;
+  padding: 6px 9px;
   color: var(--workspace-muted);
-  border-bottom: 2px solid transparent;
-  font-size: 13px;
-  font-weight: 550;
+  border-radius: var(--workspace-control-radius);
+  font-size: .875rem;
+  font-weight: 570;
+  line-height: 1.35;
   text-decoration: none;
   white-space: nowrap;
+  transition: background-color var(--workspace-response), color var(--workspace-response);
 }
 
-.nav-link:hover { color: var(--workspace-accent); }
-.nav-link.router-link-exact-active { color: var(--workspace-accent); border-bottom-color: currentColor; font-weight: 680; }
-.nav-link:focus-visible { outline-offset: -2px; }
+.nav-link .anticon { flex: none; font-size: 15px; }
+.nav-link.router-link-exact-active { color: var(--workspace-accent); background: var(--workspace-soft-accent); }
+.nav-link:active { background: var(--workspace-soft-accent); }
 
-.market-map, .personal-trigger {
+.topbar-actions { grid-area: actions; display: flex; align-items: center; justify-self: end; gap: 6px; }
+
+.toolbar-icon, .personal-trigger, .mobile-navigation-trigger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 36px;
   min-height: 36px;
-  padding: 0;
-  color: var(--workspace-muted);
-  background: transparent;
-  border: 0;
-  border-radius: var(--workspace-control-radius);
-}
-
-.personal-trigger { padding-inline: 3px; cursor: pointer; }
-.market-map:hover, .personal-trigger:hover { color: var(--workspace-accent); background: var(--workspace-soft-accent); }
-.personal-avatar { flex: none; color: var(--workspace-accent); background: var(--workspace-soft-accent); }
-.personal-name { max-width: 7rem; overflow: hidden; color: var(--workspace-ink); font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-
-.personal-actions { width: min(220px, calc(100vw - 40px)); }
-.personal-popover-profile { display: flex; align-items: center; gap: 10px; padding: 8px 6px 12px; border-bottom: 1px solid var(--workspace-line); }
-.personal-popover-profile strong { min-width: 0; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.personal-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  margin-top: 4px;
-  padding: 9px 8px;
+  padding: 4px 8px;
   color: var(--workspace-ink);
-  font: inherit;
-  text-align: left;
   background: transparent;
   border: 0;
   border-radius: var(--workspace-control-radius);
+  font: inherit;
   cursor: pointer;
+  transition: background-color var(--workspace-response);
 }
 
-.personal-menu-item:hover { background: var(--workspace-soft-accent); }
-.personal-menu-item.danger { color: var(--theme-red); }
-.personal-menu-item.danger:hover { background: var(--theme-red-surface); }
+.personal-trigger { padding-inline: 4px 8px; }
+.personal-avatar { flex: none; color: var(--workspace-accent); background: var(--workspace-soft-accent); }
+.personal-name { max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.toolbar-icon, .personal-trigger, .mobile-navigation-trigger):active { background: var(--workspace-soft-accent); }
+.mobile-navigation { display: none; }
+.mobile-nav-link { display: flex; align-items: center; gap: 10px; color: inherit; }
+.content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--workspace-gap); align-content: start; padding-block: clamp(10px, 1.3vw, 18px) max(10px, env(safe-area-inset-bottom)); }
+.app-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; padding: 8px 0 0; color: var(--workspace-muted); border-top: 1px solid var(--workspace-line); font-size: .75rem; }
 
-.content {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  min-width: 0;
-  padding: clamp(16px, 3vw, 32px) var(--workspace-gutter) 14px;
-  background: var(--workspace-canvas);
+@media (width > 56rem) {
+  .workspace-shell:has(.workspace-records-page) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100dvh;
+    min-height: 32rem;
+  }
+
+  .content:has(> .workspace-records-page) {
+    grid-template-rows: minmax(0, 1fr) auto;
+    align-content: stretch;
+    width: 100%;
+    min-height: 0;
+  }
 }
 
-.app-footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 6px 16px;
-  margin-top: auto;
-  padding-block: 12px 2px;
-  color: var(--workspace-muted);
-  border-top: 1px solid var(--workspace-line);
-  font-size: 12px;
+@media (hover: hover) and (pointer: fine) {
+  .nav-link:hover:not(.router-link-exact-active), :is(.toolbar-icon, .personal-trigger, .mobile-navigation-trigger):hover {
+    color: var(--workspace-ink);
+    background: var(--workspace-raised);
+  }
 }
 
-@media (max-width: 1040px) {
-  .topbar-content { grid-template-columns: minmax(0, 1fr) auto; padding-top: 8px; }
-  .main-menu { grid-row: 2; grid-column: 1 / -1; min-height: 48px; }
-  .topbar-actions { grid-row: 1; grid-column: 2; }
+@media (max-width: 82rem) {
+  .topbar-inner {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'brand actions' 'navigation navigation';
+  }
+  .workspace-nav { justify-content: flex-start; }
 }
 
-@media (max-width: 540px) {
+@media (max-width: 88rem) {
   .personal-name { display: none; }
-  .topbar-actions { gap: 3px; }
-  .nav-link { padding-inline: 9px; }
+}
+
+@media (max-width: 54rem) {
+  .topbar-inner { row-gap: 4px; padding-block: 7px 5px; }
+  .workspace-nav, .topbar-settings { display: none; }
+  .mobile-navigation { display: flex; grid-area: navigation; min-width: 0; padding-inline-end: 44px; }
+  .mobile-navigation-trigger { justify-content: start; min-height: 40px; padding-inline: 0 10px; font-weight: 650; text-align: start; }
+  .mobile-navigation-trigger .anticon { color: var(--workspace-muted); font-size: 10px; }
+  .market-map { position: absolute; inset: auto calc(var(--workspace-gutter) + env(safe-area-inset-right)) 7px auto; }
+  .personal-trigger { padding: 4px; }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .workspace-topbar { background: var(--workspace-surface); backdrop-filter: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-link, .toolbar-icon, .personal-trigger, .mobile-navigation-trigger { transition: none; }
 }
 </style>

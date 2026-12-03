@@ -1,6 +1,6 @@
 <template>
   <main class="market-workbench">
-    <header class="workbench-header">
+    <header class="workspace-page-header workbench-header">
       <div>
         <h1 class="workspace-title">{{ $t('marketWorkbench.title') }}</h1>
         <p>{{ $t('marketWorkbench.eyebrow') }}</p>
@@ -17,21 +17,6 @@
       </a-auto-complete>
     </header>
 
-    <section class="account-summary" aria-labelledby="account-summary-heading">
-      <h2 id="account-summary-heading">{{ $t('marketWorkbench.accountSummary') }}</h2>
-      <dl class="account-summary-metrics">
-        <div v-for="metric in accountMetrics" :key="metric.key" class="account-summary-metric">
-          <dt>{{ $t(metric.label) }}</dt>
-          <dd :class="metric.profitLoss ? changeClass(accountSummary?.[metric.key]) : null">
-            {{ formatAccountAmount(accountSummary?.[metric.key]) }}
-          </dd>
-        </div>
-      </dl>
-      <p v-if="accountSummaryError" class="account-summary-error" role="status">
-        {{ $t('marketWorkbench.accountSummaryLoadFailed') }}
-      </p>
-    </section>
-
     <section v-if="recentSearches.length" class="recent-searches" :aria-label="$t('marketWorkbench.recentSearches')">
       <span>{{ $t('marketWorkbench.recentSearches') }}</span>
       <button v-for="stock in recentSearches" :key="stock.thscode" type="button" @click="loadOverview(stock.thscode)">{{ stock.name }} · {{ stock.thscode }}</button>
@@ -39,7 +24,7 @@
 
     <section v-if="overview" class="quote-overview" :aria-label="$t('marketWorkbench.quoteOverview')">
       <div class="instrument-identity">
-        <h2>{{ overview.instrument.name }}</h2><span>{{ overview.instrument.thscode }}</span>
+        <h2 :title="overview.instrument.name">{{ overview.instrument.name }}</h2><span>{{ overview.instrument.thscode }}</span>
         <small>{{ overview.dataTime || $t('marketWorkbench.timeUnavailable') }}</small>
       </div>
       <div class="latest-price"><span>{{ $t('marketWorkbench.latestPrice') }}</span><strong>{{ formatPrice(overview.quote.lastPrice) }}</strong><em :class="changeClass(overview.quote.changePct)">{{ signedPercent(overview.quote.changePct) }}</em></div>
@@ -54,6 +39,7 @@
           </div>
         </div>
       </div>
+      <MarketWorkbenchValuation :thscode="overview.instrument.thscode" />
     </section>
 
     <section class="workbench-layout">
@@ -90,6 +76,20 @@
             <div class="chart-legend"><span class="ma5">MA5 {{ formatPrice(overview.metrics.ma5) }}</span><span class="ma20">MA20 {{ formatPrice(overview.metrics.ma20) }}</span><span class="ma30">MA30 {{ formatPrice(overview.metrics.ma30) }}</span><span class="ma60">MA60 {{ formatPrice(overview.metrics.ma60) }}</span></div>
           </div>
         </article>
+        <section class="account-summary" aria-labelledby="account-summary-heading">
+          <h2 id="account-summary-heading">{{ $t('marketWorkbench.accountSummary') }}</h2>
+          <dl class="account-summary-metrics">
+            <div v-for="metric in accountMetrics" :key="metric.key" class="account-summary-metric">
+              <dt>{{ $t(metric.label) }}</dt>
+              <dd :class="metric.profitLoss ? changeClass(accountSummary?.[metric.key]) : null" :title="formatAccountAmount(accountSummary?.[metric.key])">
+                {{ formatAccountAmount(accountSummary?.[metric.key]) }}
+              </dd>
+            </div>
+          </dl>
+          <p v-if="accountSummaryError" class="account-summary-error" role="status">
+            {{ $t('marketWorkbench.accountSummaryLoadFailed') }}
+          </p>
+        </section>
         <section v-if="overview" class="data-card" aria-labelledby="recent-data-heading">
           <div class="card-heading">
             <div><h2 id="recent-data-heading">{{ $t('marketWorkbench.recentData') }}</h2><small>{{ $t('marketWorkbench.recentDataHint') }}</small></div>
@@ -128,7 +128,7 @@
           <h2 id="holdings-heading">{{ $t('marketWorkbench.holdings') }}</h2>
           <div v-if="displayedHoldings.length" class="holding-list">
             <button v-for="holding in displayedHoldings" :key="holding.stockCode" type="button" class="holding-chip" :aria-pressed="overview?.instrument.thscode === holding.stockCode" @click="loadOverview(holding.stockCode)">
-              <span>{{ holding.stockName }}</span>
+              <span :title="holding.stockName">{{ holding.stockName }}</span>
               <small>{{ holding.stockCode }}</small>
               <strong :class="changeClass(holding.profitLossPercent)">{{ signedPercent(holding.profitLossPercent) }}</strong>
             </button>
@@ -164,6 +164,7 @@ import {getMarketWorkbenchAccountSummary, getMarketWorkbenchAnomalies, getMarket
 import {accountMetrics, useAccountAmountFormatter} from '../composables/usePortfolioAccountSummary'
 
 import IntradayChart from '../components/IntradayChart.vue'
+import MarketWorkbenchValuation from '../components/MarketWorkbenchValuation.vue'
 
 const {t} = useI18n()
 const formatAccountAmount = useAccountAmountFormatter()
@@ -252,19 +253,12 @@ function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?
 <style scoped>
 .market-workbench {
   display: grid;
-  gap: clamp(14px, 2vw, 22px);
+  gap: var(--workspace-gap);
   color: var(--workspace-ink);
+  container-type: inline-size;
 }
 
-.workbench-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 14px 24px;
-}
-
-.workbench-header p { margin: 5px 0 0; color: var(--workspace-muted); font-size: 13px; }
+.workbench-header { margin-bottom: 0; }
 .instrument-search { width: min(100%, 460px); }
 .instrument-search :deep(.ant-input-group > .ant-input),
 .instrument-search :deep(.ant-input-affix-wrapper),
@@ -278,15 +272,23 @@ function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?
   line-height: 1.35;
 }
 
-.account-summary h2 { margin-bottom: 8px; }
+.account-summary {
+  padding: var(--workspace-panel-padding);
+  background: var(--workspace-surface);
+  border: 1px solid var(--workspace-line);
+  border-radius: var(--workspace-radius);
+  box-shadow: var(--workspace-shadow);
+}
+
+.account-summary h2 { margin-bottom: 6px; }
 .account-summary-metrics, .quote-overview {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
-  gap: 10px;
+  gap: 6px;
   margin: 0;
 }
 
-.account-summary-metric, .quote-overview > div, .workbench-primary > *, .anomaly-column > * {
+.quote-overview > *, .workbench-primary > *, .anomaly-column > * {
   min-width: 0;
   background: var(--workspace-surface);
   border: 1px solid var(--workspace-line);
@@ -294,11 +296,11 @@ function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?
   box-shadow: var(--workspace-shadow);
 }
 
-.account-summary-metric { padding: 12px 14px; }
+.account-summary-metric { min-width: 0; padding: 7px 8px; background: var(--workspace-raised); border-radius: var(--workspace-control-radius); }
 .account-summary-metric dt, .metric-item > span, .latest-price > span { color: var(--workspace-muted); font-size: 12px; }
-.account-summary-metric dd { margin: 5px 0 0; font-size: clamp(1rem, 1.5vw, 1.2rem); font-weight: 700; overflow-wrap: anywhere; }
+.account-summary-metric dd { margin: 2px 0 0; font-size: clamp(.85rem, 1.3vw, 1.05rem); font-weight: 680; }
 .account-summary-metric dd, .quote-overview strong, .holding-chip strong, .structure-card dd, .data-card table { font-variant-numeric: tabular-nums; }
-.account-summary-error { margin: 8px 0 0; color: var(--theme-red); font-size: 12px; }
+.account-summary-error { margin: 5px 0 0; color: var(--theme-red); font-size: 12px; }
 
 .recent-searches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--workspace-muted); }
 .recent-searches button {
@@ -313,31 +315,34 @@ function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?
 
 .recent-searches button:hover { border-color: var(--workspace-accent); }
 
-.quote-overview { grid-template-columns: minmax(145px, 1.15fr) repeat(3, minmax(105px, .8fr)) minmax(240px, 1.55fr); }
-.quote-overview > div { display: grid; align-content: center; gap: 5px; padding: 13px 15px; }
+.quote-overview { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.quote-overview > * { display: grid; align-content: center; gap: 3px; padding: 8px var(--workspace-panel-padding); }
+.quote-overview .drawdown-metrics { grid-column: span 1; }
+.quote-overview > .valuation-card { grid-column: span 3; }
 .quote-overview .latest-price { background: var(--workspace-soft-accent); }
-.instrument-identity h2 { margin: 0; font-size: 19px; overflow-wrap: anywhere; }
-.instrument-identity span, .instrument-identity small { color: var(--workspace-muted); font-size: 12px; overflow-wrap: anywhere; }
-.quote-overview strong { font-size: 19px; line-height: 1.2; letter-spacing: -.025em; overflow-wrap: anywhere; }
-.quote-overview .latest-price strong { font-size: clamp(1.4rem, 2.4vw, 1.85rem); }
+.instrument-identity h2 { margin: 0; font-size: 1rem; }
+.instrument-identity span, .instrument-identity small { color: var(--workspace-muted); font-size: .72rem; white-space: nowrap; }
+.quote-overview strong { font-size: 1rem; line-height: 1.2; letter-spacing: -.025em; }
+.account-summary-metric dd, .instrument-identity h2, .quote-overview strong, .metric-item > span, .holding-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quote-overview .latest-price strong { font-size: clamp(1.15rem, 2vw, 1.5rem); }
 .latest-price em { font-size: 13px; font-weight: 680; font-style: normal; }
 .positive { color: var(--theme-red); }
 .negative { color: var(--theme-green); }
-.drawdown-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 10px; }
-.drawdown-period { display: grid; gap: 3px; min-width: 0; }
+.drawdown-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 7px; }
+.drawdown-period { display: grid; gap: 1px; min-width: 0; }
 .drawdown-period span { color: var(--workspace-muted); font-size: 11px; }
-.drawdown-period strong { font-size: 13px; }
+.quote-overview .drawdown-period strong { font-size: .85rem; }
 
-.workbench-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, .8fr); gap: 16px; align-items: start; }
-.workbench-primary, .anomaly-column { display: grid; min-width: 0; gap: 16px; }
-.chart-card, .structure-card, .data-card, .holding-strip, .anomaly-card, .workbench-loading { padding: clamp(13px, 2vw, 21px); }
-.card-heading, .anomaly-heading { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 9px 12px; padding-bottom: 12px; border-bottom: 1px solid var(--workspace-line); }
-.card-heading small, .card-heading > span, .anomaly-heading small { display: block; margin-top: 4px; color: var(--workspace-muted); font-size: 12px; }
-.holding-empty, .anomaly-state { display: block; padding-block: 12px 0; color: var(--workspace-muted); font-size: 13px; }
-.holding-strip h2 { padding-bottom: 9px; border-bottom: 1px solid var(--workspace-line); }
+.workbench-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, .8fr); gap: var(--workspace-gap); align-items: start; }
+.workbench-primary, .anomaly-column { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--workspace-gap); }
+.chart-card, .structure-card, .data-card, .holding-strip, .anomaly-card, .workbench-loading { padding: var(--workspace-panel-padding); }
+.card-heading, .anomaly-heading { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 5px 8px; padding-bottom: 6px; border-bottom: 1px solid var(--workspace-line); }
+.card-heading small, .card-heading > span, .anomaly-heading small { display: block; margin-top: 2px; color: var(--workspace-muted); font-size: .72rem; }
+.holding-empty, .anomaly-state { display: block; padding-block: 6px 0; color: var(--workspace-muted); font-size: 13px; }
+.holding-strip h2 { padding-bottom: 6px; border-bottom: 1px solid var(--workspace-line); }
 .holding-chip, .anomaly-item {
   width: 100%;
-  padding: 9px 6px;
+  padding: 6px;
   color: var(--workspace-ink);
   background: transparent;
   border: 0;
@@ -352,10 +357,10 @@ function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?
   border-radius: var(--workspace-control-radius);
 }
 
-.holding-chip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; }
-.holding-chip span { font-size: 13px; font-weight: 630; overflow-wrap: anywhere; }
-.holding-chip small { grid-column: 1; color: var(--workspace-muted); font-size: 11px; }
-.holding-chip strong { grid-column: 2; grid-row: 1 / 3; align-self: center; font-size: 13px; }
+.holding-chip { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(4.5em, auto); align-items: baseline; gap: 6px; }
+.holding-chip span { font-size: 13px; font-weight: 630; }
+.holding-chip small { color: var(--workspace-muted); font-size: 11px; white-space: nowrap; }
+.holding-chip strong { justify-self: end; font-size: 13px; white-space: nowrap; }
 .anomaly-list { max-height: none; overflow-y: visible; }
 .anomaly-item { display: grid; gap: 5px; font-size: 13px; overflow-wrap: anywhere; }
 .anomaly-item span { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 8px; }
@@ -372,7 +377,7 @@ function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?
 .range-tabs button:hover, .range-tabs button[aria-pressed='true'] { color: var(--workspace-accent); background: var(--workspace-soft-accent); }
 .range-tabs button[aria-pressed='true'] { font-weight: 680; }
 
-.kline-chart { position: relative; height: clamp(263px, 33vw, 415px); margin-top: 14px; overflow: hidden; touch-action: pan-y; user-select: none; }
+.kline-chart { position: relative; height: clamp(204px, 26vw, 334px); margin-top: 7px; overflow: hidden; touch-action: pan-y; user-select: none; }
 .kline-chart svg { display: block; width: 100%; height: 100%; }
 .chart-grid line { stroke: var(--workspace-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .candle.up, .volume-bars .up { fill: var(--theme-red); stroke: var(--theme-red); }
@@ -387,39 +392,40 @@ function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?
 .chart-tooltip { position: absolute; top: 12px; z-index: 1; display: grid; gap: 3px; min-width: 112px; padding: 8px; color: var(--workspace-ink); font-size: 11px; pointer-events: none; background: var(--workspace-surface); border: 1px solid var(--workspace-line); border-radius: 7px; box-shadow: var(--workspace-shadow); transform: translateX(-50%); }
 .chart-legend { position: absolute; inset: auto 0 4px; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; font-variant-numeric: tabular-nums; }
 
-.structure-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 10px 0 0; }
-.structure-card dl div { min-width: 0; padding: 7px 9px; border-radius: 7px; background: var(--workspace-raised); }
+.structure-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin: 6px 0 0; }
+.structure-card dl div { min-width: 0; padding: 5px 7px; border-radius: 7px; background: var(--workspace-raised); }
 .structure-card dt { color: var(--workspace-muted); font-size: 11px; }
-.structure-card dd { margin: 3px 0 0; font-size: 13px; font-weight: 640; overflow-wrap: anywhere; }
+.structure-card dd { margin: 3px 0 0; font-size: 13px; font-weight: 640; white-space: nowrap; }
 
-.data-table-wrap { max-height: 460px; margin-top: 8px; overflow: auto; }
-.data-card table { width: 100%; min-width: 625px; border-spacing: 0; font-size: 13px; }
-.data-card th, .data-card td { padding: 10px 12px; border-bottom: 1px solid var(--workspace-line); text-align: right; white-space: nowrap; }
+.data-table-wrap { max-height: 390px; margin-top: 5px; overflow: auto; }
+.data-card table { width: 100%; min-width: 520px; border-spacing: 0; font-size: 13px; }
+.data-card th, .data-card td { padding: var(--workspace-table-padding-y) var(--workspace-table-padding-x); border-bottom: 1px solid var(--workspace-line); text-align: right; white-space: nowrap; }
 .data-card th { position: sticky; top: 0; color: var(--workspace-muted); background: var(--workspace-raised); font-size: 12px; }
 .data-card :is(th, td):first-child { text-align: left; }
 .data-card tbody tr:hover { background: var(--workspace-raised); }
 .data-disclaimer { display: flex; flex-wrap: wrap; gap: 5px 16px; color: var(--workspace-muted); font-size: 12px; }
 
-.workbench-empty { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 300px; padding: 22px; text-align: center; }
-.workbench-empty :deep(.anticon) { display: grid; place-items: center; width: 46px; height: 46px; color: var(--workspace-accent); background: var(--workspace-soft-accent); border-radius: 11px; font-size: 23px; }
-.workbench-empty h2 { margin: 9px 0 0; font-size: 19px; }
+.workbench-empty { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 155px; padding: var(--workspace-panel-padding); text-align: center; }
+.workbench-empty :deep(.anticon) { display: grid; place-items: center; width: 32px; height: 32px; color: var(--workspace-accent); background: var(--workspace-soft-accent); border-radius: 11px; font-size: 17px; }
+.workbench-empty h2 { margin: 3px 0 0; font-size: 1rem; }
 .workbench-empty p { margin: 0; color: var(--workspace-muted); font-size: 13px; }
 
-@media (max-width: 1000px) {
-  .quote-overview { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .drawdown-metrics { grid-column: span 2; }
-}
-
-@media (max-width: 810px) {
+@container (max-width: 830px) {
   .workbench-layout { grid-template-columns: minmax(0, 1fr); }
   .anomaly-column { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .anomaly-card { grid-column: 1 / -1; }
 }
 
-@media (max-width: 540px) {
+@container (max-width: 640px) {
+  .quote-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .quote-overview .drawdown-metrics, .quote-overview > .valuation-card { grid-column: 1 / -1; }
+  .quote-overview > * { padding: 7px 9px; }
+}
+
+@container (max-width: 540px) {
   .instrument-search { width: 100%; }
-  .account-summary-metrics, .quote-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .account-summary-metric, .quote-overview > div { padding: 10px 11px; }
+  .account-summary-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .account-summary-metric { padding: 6px 7px; }
   .anomaly-column { grid-template-columns: minmax(0, 1fr); }
   .chart-tooltip { display: none; }
 }

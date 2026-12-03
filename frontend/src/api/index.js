@@ -95,6 +95,8 @@ export const getStockBasicPage = (keyword, page, size) => service.get('/stock-ba
 export const syncStockBasic = () => service.post('/stock-basic/sync', null, { timeout: 180000 })
 export const getMarketWorkbenchOverview = thscode => service.get('/market-workbench/overview', { params: { thscode }, timeout: 90000 })
 export const getMarketWorkbenchIntraday = thscode => service.get('/market-workbench/intraday', { params: { thscode }, timeout: 90000 })
+export const getMarketWorkbenchValuation = (thscode, signal) =>
+  service.get('/market-workbench/valuation', { params: { thscode }, signal, timeout: 15000, silent: true })
 export const getMarketWorkbenchHoldings = () => service.get('/market-workbench/holdings')
 export const getMarketWorkbenchAccountSummary = () => service.get('/market-workbench/account-summary')
 export const getMarketWorkbenchAnomalies = () => service.get('/market-workbench/anomalies', { timeout: 90000 })

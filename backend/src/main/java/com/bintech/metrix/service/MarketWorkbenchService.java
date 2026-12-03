@@ -1,6 +1,7 @@
 package com.bintech.metrix.service;
 
 import com.bintech.metrix.dto.response.MarketWorkbenchResponse;
+import com.bintech.metrix.dto.response.MarketWorkbenchValuation;
 import com.bintech.metrix.dto.response.PortfolioAccountSummary;
 import com.bintech.metrix.dto.response.PortfolioHoldingVO;
 
@@ -13,6 +14,8 @@ public interface MarketWorkbenchService {
     MarketWorkbenchResponse load(String thscode, Long userId);
 
     Map<String, Object> intraday(String thscode);
+
+    MarketWorkbenchValuation valuation(String thscode);
 
     List<PortfolioHoldingVO> holdings();
 

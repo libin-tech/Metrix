@@ -21,7 +21,7 @@
       </template>
     </a-table>
 
-    <a-modal :title="editing ? $t('config.editTitle') : $t('config.addTitle')" v-model:visible="showAddModal" @ok="saveConfig" @cancel="showAddModal = false">
+    <a-modal :title="editing ? $t('config.editTitle') : $t('config.addTitle')" v-model:open="showAddModal" @ok="saveConfig" @cancel="showAddModal = false">
       <a-form :model="form" layout="vertical">
         <a-form-item :label="$t('notification.channelType')">
           <a-input v-model:value="form.channelType" disabled />

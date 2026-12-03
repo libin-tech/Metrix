@@ -298,7 +298,17 @@ public class MarketDataServiceImpl implements MarketDataService {
         return runAkShareScript("intraday", "--symbol", stockBasic.getTsCode());
     }
 
+    @Override
+    public Map<String, Object> fetchValuationHistory(StockBasic stockBasic) {
+        return runAkShareScript("valuation", SystemConstants.VALUATION_TIMEOUT_SECONDS,
+                "--symbol", stockBasic.getTsCode());
+    }
+
     private Map<String, Object> runAkShareScript(String scriptName, String... scriptArgs) {
+        return runAkShareScript(scriptName, SystemConstants.DEFAULT_TIMEOUT_SECONDS, scriptArgs);
+    }
+
+    private Map<String, Object> runAkShareScript(String scriptName, int timeoutSeconds, String... scriptArgs) {
         String scriptPath = akshareScriptPath.replace("akshare.py", "akshare_" + scriptName + ".py");
 
         List<String> command = new ArrayList<>();
@@ -308,8 +318,7 @@ public class MarketDataServiceImpl implements MarketDataService {
 
         log.info("执行AKShare脚本: {}", String.join(" ", command));
 
-        int defaultTimeout = SystemConstants.DEFAULT_TIMEOUT_SECONDS;
-        return runScript(command, "AKShare", defaultTimeout);
+        return runScript(command, "AKShare", timeoutSeconds);
     }
 
     private Map<String, Object> runScript(List<String> command, String sourceName, int timeoutSeconds) {

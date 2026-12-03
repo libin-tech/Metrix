@@ -11,71 +11,63 @@
       </div>
     </div>
 
-    <a-row :gutter="16">
-      <a-col :span="8">
-        <div class="table-container">
-          <div style="margin-bottom: 12px; font-weight: 600; color: #333;">{{ $t('admin.menuTree') }}</div>
-          <a-spin :spinning="loadingTree">
-            <a-tree
-              :tree-data="displayTree"
-              :replace-fields="{ title: 'menuName', key: 'id', children: 'children' }"
-              :selected-keys="[selectedMenuId]"
-              @select="onSelectMenu"
-              default-expand-all
-            >
-              <template #title="{ menuName }">
-                <span>{{ menuName || '---' }}</span>
-              </template>
-            </a-tree>
-          </a-spin>
-        </div>
-      </a-col>
-      <a-col :span="16">
-        <div class="table-container">
-          <div style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
-            <span style="font-weight: 600; color: #333;">
-              {{ selectedMenu ? selectedMenu.menuName : $t('admin.selectMenuHint') }}
-            </span>
-            <a-space v-if="selectedMenu">
-              <a-button size="small" @click="openEditModal(selectedMenu)">
-                <EditOutlined /> {{ $t('admin.edit') }}
+    <div class="menu-panels">
+      <section class="table-container menu-tree">
+        <h2 class="menu-panel-title">{{ $t('admin.menuTree') }}</h2>
+        <a-spin :spinning="loadingTree">
+          <a-tree
+            :tree-data="displayTree"
+            :field-names="{ title: 'menuName', key: 'id', children: 'children' }"
+            :selected-keys="[selectedMenuId]"
+            @select="onSelectMenu"
+            default-expand-all
+          >
+            <template #title="{ menuName }">
+              <span>{{ menuName || '---' }}</span>
+            </template>
+          </a-tree>
+        </a-spin>
+      </section>
+      <section class="table-container menu-detail">
+        <div v-if="selectedMenu" class="menu-detail-heading">
+          <h2 class="menu-panel-title">{{ selectedMenu.menuName }}</h2>
+          <a-space wrap>
+            <a-button size="small" @click="openEditModal(selectedMenu)">
+              <EditOutlined /> {{ $t('admin.edit') }}
+            </a-button>
+            <a-button size="small" @click="openApiDrawer(selectedMenu)">
+              <LinkOutlined /> {{ $t('admin.linkApis') }}
+            </a-button>
+            <a-popconfirm :title="$t('admin.confirmDelete')" @confirm="handleDelete(selectedMenu.id)">
+              <a-button size="small" type="text" danger>
+                <DeleteOutlined /> {{ $t('admin.delete') }}
               </a-button>
-              <a-button size="small" @click="openApiDrawer(selectedMenu)">
-                <LinkOutlined /> {{ $t('admin.linkApis') }}
-              </a-button>
-              <a-popconfirm :title="$t('admin.confirmDelete')" @confirm="handleDelete(selectedMenu.id)">
-                <a-button size="small" type="text" danger>
-                  <DeleteOutlined /> {{ $t('admin.delete') }}
-                </a-button>
-              </a-popconfirm>
-            </a-space>
-          </div>
-          <div v-if="selectedMenu">
-            <a-descriptions :column="2" size="small" bordered>
-              <a-descriptions-item :label="$t('admin.menuName')" :span="2">{{ selectedMenu.menuName }}</a-descriptions-item>
-              <a-descriptions-item :label="$t('admin.menuType')">
-                <a-tag>{{ selectedMenu.menuType }}</a-tag>
-              </a-descriptions-item>
-              <a-descriptions-item :label="$t('admin.permissionCode')">{{ selectedMenu.permissionCode || '-' }}</a-descriptions-item>
-              <a-descriptions-item :label="$t('admin.path')" :span="2">{{ selectedMenu.path || '-' }}</a-descriptions-item>
-              <a-descriptions-item :label="$t('admin.component')" :span="2">{{ selectedMenu.component || '-' }}</a-descriptions-item>
-              <a-descriptions-item :label="$t('admin.icon')"><component :is="resolveIcon(selectedMenu.icon)" v-if="selectedMenu.icon" style="margin-right: 6px;" />{{ selectedMenu.icon || '-' }}</a-descriptions-item>
-              <a-descriptions-item :label="$t('admin.sortOrder')">{{ selectedMenu.sortOrder }}</a-descriptions-item>
-              <a-descriptions-item :label="$t('admin.status')">
-                <a-tag :color="selectedMenu.status === 'ACTIVE' ? 'green' : 'red'">
-                  {{ selectedMenu.status === 'ACTIVE' ? $t('admin.active') : $t('admin.disabled') }}
-                </a-tag>
-              </a-descriptions-item>
-              <a-descriptions-item :label="$t('admin.visible')">{{ selectedMenu.visible ? $t('admin.yes') : $t('admin.no') }}</a-descriptions-item>
-              <a-descriptions-item :label="$t('admin.linkedApis')" :span="2">{{ selectedMenu.apiIds?.length || 0 }}{{ $t('admin.itemsCount') }}</a-descriptions-item>
-            </a-descriptions>
-          </div>
-          <div v-else style="text-align: center; padding: 60px 0; color: #999;">
-            {{ $t('admin.selectMenuHint') }}
-          </div>
+            </a-popconfirm>
+          </a-space>
         </div>
-      </a-col>
-    </a-row>
+        <div v-if="selectedMenu">
+          <a-descriptions :column="{xs: 1, sm: 1, md: 2}" size="small" bordered>
+            <a-descriptions-item :label="$t('admin.menuName')">{{ selectedMenu.menuName }}</a-descriptions-item>
+            <a-descriptions-item :label="$t('admin.menuType')">
+              <a-tag>{{ selectedMenu.menuType }}</a-tag>
+            </a-descriptions-item>
+            <a-descriptions-item :label="$t('admin.permissionCode')">{{ selectedMenu.permissionCode || '-' }}</a-descriptions-item>
+            <a-descriptions-item :label="$t('admin.path')">{{ selectedMenu.path || '-' }}</a-descriptions-item>
+            <a-descriptions-item :label="$t('admin.component')">{{ selectedMenu.component || '-' }}</a-descriptions-item>
+            <a-descriptions-item :label="$t('admin.icon')"><component :is="resolveIcon(selectedMenu.icon)" v-if="selectedMenu.icon" style="margin-right: 6px;" />{{ selectedMenu.icon || '-' }}</a-descriptions-item>
+            <a-descriptions-item :label="$t('admin.sortOrder')">{{ selectedMenu.sortOrder }}</a-descriptions-item>
+            <a-descriptions-item :label="$t('admin.status')">
+              <a-tag :color="selectedMenu.status === 'ACTIVE' ? 'green' : 'red'">
+                {{ selectedMenu.status === 'ACTIVE' ? $t('admin.active') : $t('admin.disabled') }}
+              </a-tag>
+            </a-descriptions-item>
+            <a-descriptions-item :label="$t('admin.visible')">{{ selectedMenu.visible ? $t('admin.yes') : $t('admin.no') }}</a-descriptions-item>
+            <a-descriptions-item :label="$t('admin.linkedApis')">{{ selectedMenu.apiIds?.length || 0 }}{{ $t('admin.itemsCount') }}</a-descriptions-item>
+          </a-descriptions>
+        </div>
+        <a-empty v-else :description="$t('admin.selectMenuHint')" />
+      </section>
+    </div>
 
     <a-modal
       v-model:open="showModal"
@@ -446,5 +438,17 @@ onMounted(() => {
 :deep(.ant-tree-title) {
   display: inline;
   white-space: nowrap;
+}
+.page-container { container-type: inline-size; }
+.menu-panels { display: grid; grid-template-columns: minmax(240px, .55fr) minmax(0, 1fr); gap: var(--workspace-gap); align-items: start; }
+.menu-tree, .menu-detail { min-width: 0; }
+.menu-panel-title { margin: 0 0 10px; color: var(--workspace-ink); font-size: 1rem; font-weight: 640; overflow-wrap: anywhere; }
+.menu-detail-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.menu-detail-heading .menu-panel-title { margin: 0; }
+.menu-tree :deep(.ant-tree) { background: transparent; }
+.menu-detail :deep(.ant-descriptions-item-content) { overflow-wrap: anywhere; }
+
+@container (max-width: 700px) {
+  .menu-panels { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

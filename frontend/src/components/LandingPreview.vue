@@ -47,9 +47,9 @@ const source = computed(() => {
 }
 
 .landing-preview figcaption {
-  margin-top: 7px;
+  margin-top: 12px;
   color: var(--workspace-muted);
   font-size: 12px;
-  text-align: end;
+  text-align: center;
 }
 </style>

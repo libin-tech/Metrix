@@ -21,7 +21,7 @@
       </template>
     </a-table>
 
-    <a-modal :title="editing ? $t('config.editTitle') : $t('config.addTitle')" v-model:visible="showAddModal" @ok="saveConfig" @cancel="showAddModal = false">
+    <a-modal :title="editing ? $t('config.editTitle') : $t('config.addTitle')" v-model:open="showAddModal" @ok="saveConfig" @cancel="showAddModal = false">
       <a-form :model="form" layout="vertical">
         <a-form-item :label="$t('aiModel.modelType')">
           <a-select v-model:value="form.modelType">

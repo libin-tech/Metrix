@@ -1,81 +1,98 @@
 :root {
   color-scheme: light;
-  --workspace-ink: #102348;
-  --workspace-muted: #526581;
-  --workspace-line: #dce6f5;
+  --workspace-ink: #191c23;
+  --workspace-muted: #566172;
+  --workspace-placeholder: #697588;
+  --workspace-line: #dce1e8;
   --workspace-surface: #fff;
-  --workspace-canvas: #f5f8fe;
-  --workspace-raised: #f0f5fc;
-  --workspace-primary: #082878;
-  --workspace-primary-hover: #123e9d;
-  --workspace-accent: #0858d8;
-  --workspace-soft-accent: #e5efff;
+  --workspace-canvas: #f4f6f9;
+  --workspace-raised: #eef1f6;
+  --workspace-material: rgb(252 253 255 / 88%);
+  --workspace-primary: #005bbb;
+  --workspace-primary-hover: #034b9b;
+  --workspace-accent: #005bb9;
+  --workspace-soft-accent: #deecff;
   --workspace-on-primary: #fff;
-  --workspace-chart: #0866df;
-  --workspace-halo: #aedaff;
-  --workspace-halo-cool: #dcf4ff;
-  --workspace-shadow: 0 1px 3px #1023480b;
-  --workspace-overlay-shadow: 0 20px 52px #183e861a;
+  --workspace-chart: #236fd4;
+  --workspace-halo: #c3dcfc;
+  --workspace-halo-cool: #e4eeff;
+  --workspace-shadow: 0 1px 2px rgb(22 40 70 / 4%), 0 8px 22px rgb(22 40 70 / 4%);
+  --workspace-overlay-shadow: 0 14px 52px rgb(23 43 76 / 14%);
   --workspace-radius: 14px;
-  --workspace-control-radius: 9px;
-  --workspace-gutter: clamp(14px, 3vw, 36px);
-  --workspace-font: "Source Sans 3 Variable", "Noto Sans SC Variable", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --workspace-title-size: clamp(1.6rem, 2.8vw, 2rem);
+  --workspace-control-radius: 8px;
+  --workspace-gutter: clamp(14px, 2.2vw, 32px);
+  --workspace-panel-padding: 12px;
+  --workspace-gap: 10px;
+  --workspace-detail-sidebar-width: 15.5rem;
+  --workspace-table-padding-y: 6px;
+  --workspace-table-padding-x: 10px;
+  --workspace-font: system-ui, "PingFang SC", "Microsoft YaHei", "Source Sans 3 Variable", "Noto Sans SC Variable", sans-serif;
+  --workspace-title-size: clamp(1.35rem, 2.2vw, 1.95rem);
+  --workspace-response: 140ms ease-out;
 
   --theme-surface: var(--workspace-surface);
   --theme-raised: var(--workspace-raised);
   --theme-text: var(--workspace-ink);
   --theme-muted: var(--workspace-muted);
   --theme-line: var(--workspace-line);
-  --theme-red: #b33a46;
-  --theme-green: #19734e;
-  --theme-amber: #8a5b12;
-  --theme-blue: #345f9f;
-  --theme-purple: #7046aa;
-  --theme-red-surface: #fbeced;
-  --theme-green-surface: #e8f5ed;
-  --theme-amber-surface: #fbf1dc;
-  --theme-blue-surface: #e9f0fb;
-  --theme-purple-surface: #f1eafb;
+  --theme-red: #ad334a;
+  --theme-green: #176846;
+  --theme-amber: #835613;
+  --theme-blue: #285b9c;
+  --theme-purple: #69439c;
+  --theme-red-surface: #faeaee;
+  --theme-green-surface: #e5f3ec;
+  --theme-amber-surface: #fbefda;
+  --theme-blue-surface: #e6effb;
+  --theme-purple-surface: #f0e9f9;
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --workspace-ink: #ecf3ff;
-  --workspace-muted: #adbeda;
-  --workspace-line: #2c4063;
-  --workspace-surface: #15213a;
-  --workspace-canvas: #0e172b;
-  --workspace-raised: #1a2c49;
-  --workspace-primary: #8cbaff;
-  --workspace-primary-hover: #b3d2ff;
-  --workspace-accent: #91c1ff;
-  --workspace-soft-accent: #203960;
-  --workspace-on-primary: #102348;
-  --workspace-chart: #78b8ff;
-  --workspace-halo: #224e85;
-  --workspace-halo-cool: #1b3d56;
-  --workspace-shadow: 0 1px 3px #0002;
-  --workspace-overlay-shadow: 0 20px 52px #060d2080;
+  --workspace-ink: #f0f3f8;
+  --workspace-muted: #aeb8c9;
+  --workspace-placeholder: #8f9bb0;
+  --workspace-line: #343e50;
+  --workspace-surface: #1c2330;
+  --workspace-canvas: #111620;
+  --workspace-raised: #252e3e;
+  --workspace-material: rgb(24 31 43 / 88%);
+  --workspace-primary: #8abaff;
+  --workspace-primary-hover: #accdff;
+  --workspace-accent: #a2caff;
+  --workspace-soft-accent: #263e60;
+  --workspace-on-primary: #13233c;
+  --workspace-chart: #82b8ff;
+  --workspace-halo: #274d83;
+  --workspace-halo-cool: #253953;
+  --workspace-shadow: 0 1px 2px rgb(0 0 0 / 18%);
+  --workspace-overlay-shadow: 0 20px 56px rgb(0 0 0 / 46%);
 
-  --theme-red: #ff9ca4;
-  --theme-green: #79d8ac;
-  --theme-amber: #f3c777;
-  --theme-blue: #a3c5ff;
-  --theme-purple: #d2b5fa;
-  --theme-red-surface: #3b2937;
-  --theme-green-surface: #1d3634;
-  --theme-amber-surface: #39312b;
-  --theme-blue-surface: #263550;
-  --theme-purple-surface: #352b4a;
+  --theme-red: #ff9eac;
+  --theme-green: #7bd8ae;
+  --theme-amber: #f5c87a;
+  --theme-blue: #a1c9ff;
+  --theme-purple: #d5bbf7;
+  --theme-red-surface: #412834;
+  --theme-green-surface: #203831;
+  --theme-amber-surface: #3b3325;
+  --theme-blue-surface: #283b58;
+  --theme-purple-surface: #382e4f;
 }
 
-/* Ant Design's static messages and confirmations are outside the app provider. */
-:root[data-theme='dark'] :is(.ant-modal-content, .ant-modal-header, .ant-message-notice-content, .ant-notification-notice) {
+/* Notifications and confirmations opened through static methods use a separate provider. */
+:is(.ant-modal-confirm .ant-modal-content, .ant-message-notice-content, .ant-notification-notice) {
+  font-family: var(--workspace-font);
   color: var(--workspace-ink);
   background: var(--workspace-surface);
+  border-radius: var(--workspace-control-radius);
 }
 
 :root[data-theme='dark'] :is(.ant-modal-confirm-title, .ant-modal-confirm-content, .ant-notification-notice-message, .ant-notification-notice-description) {
   color: var(--workspace-ink);
+}
+
+@media (prefers-contrast: more) {
+  :root { --workspace-line: #8793a5; }
+  :root[data-theme='dark'] { --workspace-line: #8897af; }
 }

@@ -1,7 +1,7 @@
 <template>
   <div class="page-container">
     <div class="page-header">
-      <h3 class="page-title"><FileTextOutlined /> 审计日志</h3>
+      <h3 class="page-title"><FileTextOutlined /> {{ $t('menu.auditLog') }}</h3>
     </div>
 
     <div class="table-container">
@@ -9,7 +9,7 @@
         <a-space>
           <a-input
             v-model:value="filters.action"
-            placeholder="操作类型"
+            :placeholder="$t('auditLog.action')"
             style="width: 160px;"
             allow-clear
             @press-enter="loadData"
@@ -18,11 +18,11 @@
             v-model:value="dateRange"
             show-time
             format="YYYY-MM-DD HH:mm"
-            :placeholder="['开始时间', '结束时间']"
+            :placeholder="[$t('auditLog.startTime'), $t('auditLog.endTime')]"
             style="width: 340px;"
           />
           <a-button type="primary" size="small" :loading="loading" @click="loadData">
-            <ReloadOutlined /> 查询
+            <ReloadOutlined /> {{ $t('auditLog.search') }}
           </a-button>
         </a-space>
       </div>
@@ -32,9 +32,9 @@
         :columns="columns"
         row-key="id"
         :loading="loading"
-        :pagination="{ current: page, pageSize: size, total, showSizeChanger: true, showTotal: t => `共 ${t} 条` }"
+        :pagination="{ current: page, pageSize: size, total, showSizeChanger: true, showTotal: count => $t('auditLog.total', {count}) }"
         @change="handleTableChange"
-        :locale="{ emptyText: '暂无数据' }"
+        :locale="{ emptyText: $t('auditLog.empty') }"
         size="small"
       >
         <template #bodyCell="{ column, record }">
@@ -58,12 +58,14 @@
 </template>
 
 <script setup>
-import {onMounted, reactive, ref} from 'vue'
+import {computed, onMounted, reactive, ref} from 'vue'
+import {useI18n} from 'vue-i18n'
 import dayjs from 'dayjs'
 import {message} from 'ant-design-vue'
 import {FileTextOutlined, ReloadOutlined} from '@ant-design/icons-vue'
 import {getAuditLogs} from '../../api'
 
+const {t} = useI18n()
 const loading = ref(false)
 const logs = ref([])
 const page = ref(1)
@@ -78,16 +80,16 @@ const filters = reactive({
   endTime: ''
 })
 
-const columns = [
-  { title: 'ID', dataIndex: 'id', key: 'id', width: 70 },
-  { title: '用户', dataIndex: 'username', key: 'username', width: 100 },
-  { title: '操作', dataIndex: 'action', key: 'action', width: 120 },
-  { title: '资源类型', dataIndex: 'resourceType', key: 'resourceType', width: 100 },
-  { title: '资源ID', dataIndex: 'resourceId', key: 'resourceId', width: 80 },
-  { title: '详情', dataIndex: 'detail', key: 'detail' },
-  { title: 'IP地址', dataIndex: 'ipAddress', key: 'ipAddress', width: 130 },
-  { title: '操作时间', dataIndex: 'createTime', key: 'createTime', width: 170 }
-]
+const columns = computed(() => [
+  { title: t('auditLog.id'), dataIndex: 'id', key: 'id', width: 70 },
+  { title: t('auditLog.user'), dataIndex: 'username', key: 'username', width: 100 },
+  { title: t('auditLog.operation'), dataIndex: 'action', key: 'action', width: 120 },
+  { title: t('auditLog.resourceType'), dataIndex: 'resourceType', key: 'resourceType', width: 100 },
+  { title: t('auditLog.resourceId'), dataIndex: 'resourceId', key: 'resourceId', width: 80 },
+  { title: t('auditLog.detail'), dataIndex: 'detail', key: 'detail' },
+  { title: t('auditLog.ip'), dataIndex: 'ipAddress', key: 'ipAddress', width: 130 },
+  { title: t('auditLog.time'), dataIndex: 'createTime', key: 'createTime', width: 170 }
+])
 
 const actionColor = (action) => {
   const map = {
@@ -129,7 +131,7 @@ const loadData = async () => {
     logs.value = res.data?.records || []
     total.value = res.data?.total || 0
   } catch {
-    message.error('加载审计日志失败')
+    message.error(t('auditLog.loadFailed'))
   } finally {
     loading.value = false
   }
@@ -140,6 +142,6 @@ onMounted(() => loadData())
 
 <style scoped>
 .toolbar {
-  margin-bottom: 16px; display: flex; align-items: center;
+  margin-bottom: 8px; display: flex; align-items: center;
 }
 </style>

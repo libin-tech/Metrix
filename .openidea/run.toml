@@ -1,0 +1,9 @@
+[[configurations]]
+id = "application:backend:com.bintech.metrix.MetrixServerSpringBootApplication"
+name = "MetrixServerSpringBootApplication"
+kind = "spring-boot"
+command = "/Users/wsw/Library/Java/JavaVirtualMachines/graalvm-jdk-21.0.7/Contents/Home/bin/java"
+args = ["-cp", "${classpath}", "com.bintech.metrix.MetrixServerSpringBootApplication"]
+module = "backend"
+debug-adapter = "java-debug"
+params = { classpath = "${classpath}", jre = "/Users/wsw/Library/Java/JavaVirtualMachines/graalvm-jdk-21.0.7/Contents/Home", mainClass = "com.bintech.metrix.MetrixServerSpringBootApplication", module = "backend", programArgs = "", vmOptions = "" }

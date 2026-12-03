@@ -8,15 +8,17 @@
     destroy-on-close
   >
     <a-row :gutter="[8, 8]">
-      <a-col v-for="name in iconNames" :key="name" :span="4">
-        <div
+      <a-col v-for="name in iconNames" :key="name" :xs="6" :sm="4">
+        <button
+          type="button"
           class="icon-item"
-          :class="{ selected: selected === name }"
-          @click="$emit('select', name)"
+          :aria-pressed="selected === name"
+          :aria-label="name"
           :title="name"
+          @click="$emit('select', name)"
         >
-          <component :is="iconMap[name]" style="font-size: 22px;" />
-        </div>
+          <component :is="iconMap[name]" aria-hidden="true" />
+        </button>
       </a-col>
     </a-row>
   </a-modal>
@@ -26,8 +28,8 @@
 import {iconMap} from '../composables/iconMap'
 
 defineProps({
-  visible: Boolean,
-  selected: String
+  visible: {type: Boolean, default: false},
+  selected: {type: String, default: ''}
 })
 
 defineEmits(['select', 'close'])
@@ -37,10 +39,26 @@ const iconNames = Object.keys(iconMap).sort()
 
 <style scoped>
 .icon-item {
-  display: flex; align-items: center; justify-content: center;
-  height: 48px; border: 1px solid var(--theme-line, #e8e8e8); border-radius: 6px;
-  cursor: pointer; transition: all 0.2s;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 48px;
+  color: var(--workspace-ink);
+  background: var(--workspace-surface);
+  border: 1px solid var(--workspace-line);
+  border-radius: var(--workspace-control-radius);
+  cursor: pointer;
+  font-size: 20px;
+  transition: background-color var(--workspace-response);
 }
-.icon-item:hover { border-color: var(--theme-line, #1890ff); color: var(--theme-blue, #1890ff); background: var(--theme-raised, #e6f7ff); }
-.icon-item.selected { border-color: var(--theme-line, #1890ff); color: var(--theme-blue, #1890ff); background: var(--theme-blue-surface, #bae7ff); }
+
+.icon-item:active, .icon-item[aria-pressed='true'] {
+  color: var(--workspace-accent);
+  background: var(--workspace-soft-accent);
+  border-color: var(--workspace-accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .icon-item:hover:not([aria-pressed='true']) { background: var(--workspace-raised); }
+}
 </style>

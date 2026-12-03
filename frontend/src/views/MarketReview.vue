@@ -1,19 +1,16 @@
 <template>
-  <div class="market-review-page">
-    <div class="market-review-layout">
+  <div class="workspace-records-page market-review-page">
+    <header class="workspace-page-header">
+      <h1 class="workspace-title">{{ $t('marketReview.title') }}</h1>
+      <a-button type="primary" :loading="triggerLoading" @click="handleTrigger">
+        <ReloadOutlined /> {{ $t('marketReview.trigger') }}
+      </a-button>
+    </header>
+    <div class="workspace-split workspace-records-split">
       <!-- 左侧：复盘记录列表 -->
       <div class="left-panel">
-        <a-card :bordered="false" class="records-card" :body-style="{ flex: '1', overflow: 'hidden', display: 'flex', flexDirection: 'column' }">
-          <template #title>
-            <div class="records-header">
-              <span>{{ $t('marketReview.title') }}</span>
-              <a-button type="primary" @click="handleTrigger" :loading="triggerLoading">
-                <ReloadOutlined /> {{ $t('marketReview.trigger') }}
-              </a-button>
-            </div>
-          </template>
-
-          <div class="records-list" v-if="reviews.length > 0" @scroll="handleScroll">
+        <a-card :title="$t('marketReview.history')" :bordered="false" class="workspace-records-card records-card">
+          <div v-if="reviews.length > 0" class="workspace-record-scroll records-list" tabindex="0" role="region" :aria-label="$t('marketReview.history')" @scroll="handleScroll">
             <a-list :data-source="reviews">
               <template #renderItem="{ item }">
                 <a-list-item
@@ -22,17 +19,15 @@
                 >
                   <a-list-item-meta>
                     <template #title>
-                      <div class="title-row">
+                      <button type="button" class="title-row record-open" :aria-current="selectedRecord?.id === item.id ? 'true' : undefined" @click.stop="selectRecord(item)">
                         <span class="status-dot" :style="{ backgroundColor: statusDotColor(item.status) }"></span>
                         <span class="review-name" :title="item.reviewName">{{ item.reviewName }}</span>
-                        <span class="summary-tag" v-if="item.summary">
-                          <a-tag :color="summaryColor(item.summary)" size="small">{{ item.summary }}</a-tag>
-                        </span>
-                      </div>
+                      </button>
                     </template>
                     <template #description>
-                      <span class="time-info">
-                        <ClockCircleOutlined /> {{ item.reviewDate }}
+                      <span class="record-meta">
+                        <span class="time-info"><ClockCircleOutlined /> {{ item.reviewDate }}</span>
+                        <a-tag v-if="item.summary" class="summary-tag" :color="summaryColor(item.summary)" :title="item.summary">{{ item.summary }}</a-tag>
                       </span>
                     </template>
                   </a-list-item-meta>
@@ -41,6 +36,7 @@
                     danger
                     size="small"
                     class="delete-btn"
+                    :aria-label="$t('marketReview.deleteRecord')"
                     @click.stop="handleDelete(item.id)"
                   >
                     <DeleteOutlined />
@@ -48,9 +44,9 @@
                 </a-list-item>
               </template>
             </a-list>
-            <div v-if="allLoaded" class="end-hint end-loaded">—— 已经到底了 ——</div>
-            <div v-else-if="loadingMore" class="end-hint"><ReloadOutlined /> 加载中...</div>
-            <div v-else class="end-hint end-more" @click="loadMore(false)">↓ 点击加载更多</div>
+            <div v-if="allLoaded" class="end-hint end-loaded">{{ $t('common.listEnd') }}</div>
+            <div v-else-if="loadingMore" class="end-hint"><ReloadOutlined /> {{ $t('common.listLoading') }}</div>
+            <button v-else type="button" class="end-hint end-more" @click="loadMore(false)">{{ $t('common.loadMore') }}</button>
           </div>
 
           <div v-if="reviews.length === 0" class="empty-tip">
@@ -63,50 +59,56 @@
 
       <!-- 右侧：复盘详情 -->
       <div class="right-panel">
-        <a-card v-if="selectedRecord" :bordered="false" class="detail-card">
-          <template #title>
+        <a-card :bordered="false" class="workspace-records-card detail-card">
+          <template v-if="selectedRecord" #title>
             <div class="review-brief-heading">
               <div>
                 <p class="review-kicker">{{ $t('marketReview.dailyBrief') }}</p>
-                <h1>{{ selectedRecord.reviewName }}</h1>
+                <h2 :title="selectedRecord.reviewName">{{ selectedRecord.reviewName }}</h2>
               </div>
               <time>{{ selectedRecord.reviewDate }}</time>
             </div>
           </template>
-          <template #extra>
-            <a-button type="text" class="review-refresh-button" @click="refreshCurrentRecord">
+          <template v-if="selectedRecord" #extra>
+            <a-button type="text" class="review-refresh-button" :aria-label="$t('analysis.refresh')" @click="refreshCurrentRecord">
               <ReloadOutlined />
             </a-button>
           </template>
 
-          <div class="review-meta">
-            <span class="review-meta-item">
-              <span class="status-dot" :style="{ backgroundColor: statusDotColor(selectedRecord.status) }"></span>
-              {{ statusText(selectedRecord.status) }}
-            </span>
-            <span class="review-meta-item" v-if="selectedRecord.summary">
-              <a-tag :color="summaryColor(selectedRecord.summary)">{{ selectedRecord.summary }}</a-tag>
-            </span>
+          <div
+            v-if="selectedRecord"
+            :key="`review-${selectedRecord.id}`"
+            class="workspace-record-scroll"
+            tabindex="0"
+            role="region"
+            :aria-label="selectedRecord.reviewName"
+          >
+            <div class="review-meta">
+              <span class="review-meta-item">
+                <span class="status-dot" :style="{ backgroundColor: statusDotColor(selectedRecord.status) }"></span>
+                {{ statusText(selectedRecord.status) }}
+              </span>
+              <span class="review-meta-item" v-if="selectedRecord.summary">
+                <a-tag :color="summaryColor(selectedRecord.summary)">{{ selectedRecord.summary }}</a-tag>
+              </span>
+            </div>
+
+            <div v-if="selectedRecord.status === 'FAILED'" class="review-error">
+              {{ selectedRecord.errorMessage }}
+            </div>
+
+            <div v-if="selectedRecord.status === 'REVIEWING'" class="review-loading">
+              <a-spin /> {{ $t('marketReview.reviewingHint') }}
+            </div>
+
+            <div v-if="selectedRecord.coreSummary" class="core-summary">
+              <div class="core-summary-title">{{ $t('marketReview.coreSummary') }}</div>
+              <div class="core-summary-content markdown-content" v-html="renderedCoreSummary"></div>
+            </div>
+
+            <div v-if="selectedRecord.detail" class="review-detail markdown-content" v-html="renderedDetail"></div>
           </div>
-
-          <div v-if="selectedRecord.status === 'FAILED'" class="review-error">
-            {{ selectedRecord.errorMessage }}
-          </div>
-
-          <div v-if="selectedRecord.status === 'REVIEWING'" class="review-loading">
-            <a-spin /> {{ $t('marketReview.reviewingHint') }}
-          </div>
-
-          <div v-if="selectedRecord.coreSummary" class="core-summary">
-            <div class="core-summary-title">{{ $t('marketReview.coreSummary') }}</div>
-            <div class="core-summary-content markdown-content" v-html="renderedCoreSummary"></div>
-          </div>
-
-          <div v-if="selectedRecord.detail" class="review-detail markdown-content" v-html="renderedDetail"></div>
-        </a-card>
-
-        <a-card v-else :bordered="false" class="detail-card">
-          <div class="empty-detail">
+          <div v-else class="empty-detail">
             <FundOutlined class="empty-detail-icon" />
             <p>{{ $t('marketReview.selectHint') }}</p>
           </div>
@@ -353,63 +355,14 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.market-review-page {
-  padding: 20px 24px;
-  height: calc(100dvh - 142px);
-  min-height: 540px;
-  overflow: hidden;
-  background: var(--theme-raised, #f7f9fc);
-}
-
-.market-review-layout {
-  display: grid;
-  grid-template-columns: 330px minmax(0, 1fr);
-  gap: 32px;
-  height: 100%;
-  overflow: hidden;
-}
-
-.left-panel {
-  height: 100%;
-  overflow: hidden;
-}
-
-.records-card {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--theme-line, #e1e7ef);
-  border-radius: 14px;
-  box-shadow: none;
-}
-
-.records-card :deep(.ant-card-head) { min-height: 62px; padding: 0 18px; border-bottom: 1px solid var(--theme-line, #e1e7ef); }
+.records-card :deep(.ant-card-head) { min-height: 40px; padding: 0 10px; border-bottom: 1px solid var(--theme-line, #e1e7ef); }
 .records-card :deep(.ant-card-head-title) { padding: 0; }
 
-.records-card :deep(.ant-card-body) {
-  flex: 1;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
+.records-card :deep(.ant-card-body) { padding: 6px; }
 
-.records-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  color: var(--theme-text, #1b2a42);
-  font-size: 15px;
-}
-
-.records-list {
-  flex: 1;
-  overflow-y: auto;
-  min-height: 0;
-}
-
-.records-list :deep(.ant-list-item) { padding: 14px 16px; margin: 2px 8px; border-radius: 10px; border-bottom: 0; transition: background .16s ease; }
+.records-list :deep(.ant-list-item) { gap: 4px; padding: 5px 6px; margin: 2px 0; border-radius: var(--workspace-control-radius); border-bottom: 0; transition: background var(--workspace-response); }
+.records-list :deep(.ant-list-item-meta), .records-list :deep(.ant-list-item-meta-content) { min-width: 0; }
+.records-list :deep(.ant-list-item-meta-title) { margin-bottom: 2px; }
 .records-list :deep(.ant-list-item:hover) { background: var(--theme-raised, #f2f6fb); }
 .records-list .active { background: var(--theme-raised, #eaf1fb); }
 
@@ -420,18 +373,12 @@ onUnmounted(() => {
   min-width: 0;
 }
 
-.summary-tag {
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
 .status-dot {
   display: inline-block;
   flex-shrink: 0;
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  margin-right: 6px;
   vertical-align: middle;
 }
 
@@ -444,13 +391,29 @@ onUnmounted(() => {
   vertical-align: middle;
 }
 
+.record-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
 .time-info {
-  font-size: 12px;
-  color: var(--theme-muted, #999);
+  flex: none;
+  font-size: 11px;
+  color: var(--workspace-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .summary-tag {
-  margin-left: 8px;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-inline: 4px;
+  font-size: 10px;
+  line-height: 15px;
 }
 
 .delete-btn {
@@ -459,13 +422,13 @@ onUnmounted(() => {
   transition: opacity 0.2s;
 }
 
-.records-list :deep(.ant-list-item:hover) .delete-btn {
+.records-list :deep(.ant-list-item:is(:hover, :focus-within)) .delete-btn {
   opacity: 1;
 }
 
 .empty-tip {
   text-align: center;
-  padding: 60px 0;
+  padding: 14px 0;
   color: var(--theme-muted, #bbb);
 }
 
@@ -495,32 +458,18 @@ onUnmounted(() => {
   color: var(--theme-blue, #1890ff);
 }
 
-.right-panel {
-  height: 100%;
-  overflow: hidden;
-}
-
 .detail-card {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: transparent;
   box-shadow: none;
 }
 
-.detail-card :deep(.ant-card-head) { min-height: 84px; padding: 0 16px 0 2px; border-bottom: 1px solid var(--theme-line, #dfe6ef); }
-.detail-card :deep(.ant-card-head-title) { padding: 18px 0; overflow: visible; white-space: normal; }
-.detail-card :deep(.ant-card-extra) { display: flex; align-items: center; padding: 0 0 0 20px; }
+.detail-card :deep(.ant-card-head) { min-height: 48px; padding: 0 2px; border-bottom: 1px solid var(--theme-line, #dfe6ef); }
+.detail-card :deep(.ant-card-head-title) { min-width: 0; padding: 7px 0; }
+.detail-card :deep(.ant-card-extra) { display: flex; align-items: center; padding: 0 0 0 8px; }
 
-.detail-card :deep(.ant-card-body) {
-  flex: 1;
-  overflow-y: auto;
-  min-height: 0;
-}
-
-.review-brief-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.review-brief-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.review-brief-heading > div { min-width: 0; }
 .review-kicker { margin: 0 0 5px; color: var(--theme-muted, #72809a); font-size: 10px; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
-.review-brief-heading h1 { margin: 0; color: var(--theme-text, #1a2a43); font-size: 23px; line-height: 1.3; letter-spacing: -.03em; }
+.review-brief-heading h2 { margin: 0; color: var(--theme-text, #1a2a43); font-size: 1.1rem; line-height: 1.3; letter-spacing: -.03em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review-brief-heading time { color: var(--theme-muted, #8491a5); font-size: 12px; white-space: nowrap; }
 .review-refresh-button { color: var(--theme-muted, #5a7198); }
 
@@ -529,17 +478,17 @@ onUnmounted(() => {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 24px 0 16px;
+  margin: 8px 0 7px;
   font-size: 12px;
 }
 
-.review-meta-item { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; color: var(--theme-muted, #60718a); background: var(--theme-raised, #eef3f9); border-radius: 999px; }
+.review-meta-item { display: inline-flex; align-items: center; min-height: 22px; padding: 0 7px; color: var(--theme-muted, #60718a); background: var(--theme-raised, #eef3f9); border-radius: 999px; }
 .review-meta-item .status-dot { margin-right: 7px; }
 .review-meta-item :deep(.ant-tag) { margin: 0; border: 0; border-radius: 999px; }
 
 .core-summary {
-  margin: 0 0 28px;
-  padding: 24px 26px;
+  margin: 0 0 var(--workspace-gap);
+  padding: var(--workspace-panel-padding);
   color: var(--theme-text, #e8effa);
   background: var(--workspace-soft-accent);
   border: 0;
@@ -584,14 +533,14 @@ onUnmounted(() => {
 
 .review-loading {
   text-align: center;
-  padding: 60px 0;
+  padding: 14px 0;
   color: var(--theme-muted, #999);
   font-size: 14px;
 }
 
 .empty-detail {
   text-align: center;
-  padding: 120px 0;
+  padding: 20px var(--workspace-panel-padding);
   color: var(--theme-muted, #bbb);
 }
 
@@ -601,7 +550,7 @@ onUnmounted(() => {
 }
 
 .review-detail {
-  padding: 6px 4px 32px;
+  padding: 2px 0 var(--workspace-panel-padding);
   line-height: 1.9;
   font-size: 14px;
   color: var(--theme-text, #38475e);
@@ -610,8 +559,8 @@ onUnmounted(() => {
 .review-detail :deep(h1),
 .review-detail :deep(h2),
 .review-detail :deep(h3) {
-  margin-top: 28px;
-  margin-bottom: 12px;
+  margin-top: 12px;
+  margin-bottom: 6px;
   color: var(--theme-text, #243652);
 }
 
@@ -653,33 +602,23 @@ onUnmounted(() => {
   overflow-x: auto;
 }
 
-@media (max-width: 900px) {
-  .market-review-page { height: auto; min-height: calc(100dvh - 142px); padding: 18px; overflow: visible; }
-  .market-review-layout { grid-template-columns: 1fr; gap: 20px; height: auto; }
-  .left-panel, .right-panel, .records-card, .detail-card { height: auto; }
-  .records-list { max-height: 360px; }
-}
-
 @media (max-width: 640px) {
   .detail-card :deep(.ant-card-head) { min-height: auto; padding: 0; }
-  .detail-card :deep(.ant-card-extra) { padding: 0 0 14px; }
+  .detail-card :deep(.ant-card-extra) { padding: 0 0 6px; }
   .review-brief-heading { align-items: start; flex-direction: column; gap: 4px; }
-  .review-brief-heading h1 { font-size: 20px; }
-  .core-summary { padding: 20px; }
+  .review-brief-heading h2 { font-size: 1rem; }
 }
 
-.market-review-page { padding: 0; background: transparent; }
-.market-review-layout { gap: 16px; }
-.records-card, .detail-card { background: var(--workspace-surface); }
-.records-list :deep(.ant-list-item) { margin: 3px 8px; padding: 10px; border-radius: var(--workspace-control-radius); }
+.records-card, .detail-card { background: var(--workspace-surface); border-radius: var(--workspace-radius); }
+.end-more { width: 100%; border: 0; background: transparent; }
+.record-open { max-width: 100%; padding: 0; background: transparent; border: 0; border-radius: 4px; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+
+@media (hover: none) { .delete-btn { opacity: 1; } }
 .records-list :deep(.ant-list-item.active) { background: var(--workspace-soft-accent); box-shadow: inset 2px 0 var(--workspace-accent); }
-.detail-card { padding-inline: clamp(12px, 2.2vw, 24px); }
-.detail-card :deep(.ant-card-body) { padding-inline: 4px; }
-.review-detail { max-width: 76ch; overflow-wrap: anywhere; }
-.empty-detail-icon { color: var(--workspace-accent); font-size: 42px; }
+.detail-card { padding-inline: var(--workspace-panel-padding); }
+.detail-card :deep(.ant-card-body) { padding: 4px 0 var(--workspace-panel-padding); }
+.review-detail { overflow-wrap: anywhere; }
+.review-detail :deep(p) { max-width: 90ch; }
+.empty-detail-icon { color: var(--workspace-accent); font-size: 25px; }
 
-@media (max-width: 900px) {
-  .market-review-page { min-height: 0; padding: 0; }
-  .market-review-layout { grid-template-columns: minmax(0, 1fr); }
-}
 </style>

@@ -8,62 +8,69 @@
       </div>
     </header>
 
-    <div class="login-shell">
-      <section class="auth-card" aria-labelledby="login-heading">
-        <MetrixBrand class="login-brand" />
-        <template v-if="mode === 'user'">
-          <h1 id="login-heading">{{ $t('login.userLoginTitle') }}</h1>
-          <p class="mode-description">{{ $t('login.userLoginDescription') }}</p>
-          <a-form layout="vertical" :model="userLoginForm" @finish="handleUserLogin">
-            <a-form-item :label="$t('login.email')" name="email" :rules="emailRules"><a-input v-model:value="userLoginForm.email" autocomplete="username" size="large" :placeholder="$t('login.emailPlaceholder')"><template #prefix><MailOutlined /></template></a-input></a-form-item>
-            <a-form-item :label="$t('login.password')" name="password" :rules="requiredRules"><a-input-password v-model:value="userLoginForm.password" autocomplete="current-password" size="large" :placeholder="$t('login.passwordPlaceholder')"><template #prefix><LockOutlined /></template></a-input-password></a-form-item>
-            <a-form-item v-if="captchaEnabled" :label="$t('login.captcha')" name="captchaCode" :rules="requiredRules"><div class="captcha-field"><a-input v-model:value="userLoginForm.captchaCode" size="large" :maxlength="4" :placeholder="$t('login.captchaPlaceholder')" /><button type="button" class="captcha-image" :aria-label="$t('login.refreshCaptcha')" @click="refreshCaptcha"><img v-if="captcha.image" :src="captcha.image" :alt="$t('login.captcha')" /><ReloadOutlined v-else /></button></div></a-form-item>
-            <div class="form-links"><button type="button" @click="changeMode('reset')">{{ $t('login.forgotPassword') }}</button></div>
-            <a-button type="primary" html-type="submit" block size="large" :loading="loading">{{ $t('login.login') }}</a-button>
-          </a-form>
-          <p class="mode-switch">{{ $t('login.noAccount') }} <button type="button" @click="changeMode('register')">{{ $t('login.registerNow') }}</button></p>
-        </template>
+    <div class="login-layout">
+      <aside v-if="!embedded" class="login-intro" aria-labelledby="login-intro-title">
+        <div>
+          <h2 id="login-intro-title">{{ $t('landing.featuresTitle') }}</h2>
+          <p>{{ $t('landing.description') }}</p>
+        </div>
+        <LandingPreview view="market" />
+      </aside>
+      <div class="login-shell">
+        <section class="auth-card" aria-labelledby="login-heading">
+          <template v-if="mode === 'user'">
+            <h1 id="login-heading">{{ $t('login.userLoginTitle') }}</h1>
+            <p class="mode-description">{{ $t('login.userLoginDescription') }}</p>
+            <a-form layout="vertical" :model="userLoginForm" @finish="handleUserLogin">
+              <a-form-item :label="$t('login.email')" name="email" :rules="emailRules"><a-input v-model:value="userLoginForm.email" inputmode="email" autocomplete="username" size="large" :placeholder="$t('login.emailPlaceholder')"><template #prefix><MailOutlined /></template></a-input></a-form-item>
+              <a-form-item :label="$t('login.password')" name="password" :rules="requiredRules"><a-input-password v-model:value="userLoginForm.password" autocomplete="current-password" size="large" :placeholder="$t('login.passwordPlaceholder')"><template #prefix><LockOutlined /></template></a-input-password></a-form-item>
+              <a-form-item v-if="captchaEnabled" :label="$t('login.captcha')" name="captchaCode" :rules="requiredRules"><div class="captcha-field"><a-input v-model:value="userLoginForm.captchaCode" size="large" :maxlength="4" :placeholder="$t('login.captchaPlaceholder')" /><button type="button" class="captcha-image" :aria-label="$t('login.refreshCaptcha')" @click="refreshCaptcha"><img v-if="captcha.image" :src="captcha.image" :alt="$t('login.captcha')" /><ReloadOutlined v-else /></button></div></a-form-item>
+              <div class="form-links"><button type="button" @click="changeMode('reset')">{{ $t('login.forgotPassword') }}</button></div>
+              <a-button type="primary" html-type="submit" block size="large" :loading="loading">{{ $t('login.login') }}</a-button>
+            </a-form>
+            <p class="mode-switch">{{ $t('login.noAccount') }} <button type="button" @click="changeMode('register')">{{ $t('login.registerNow') }}</button></p>
+          </template>
 
-        <template v-else-if="mode === 'register'">
-          <h1 id="login-heading">{{ $t('login.registerTitle') }}</h1><p class="mode-description">{{ $t('login.registerDescription') }}</p>
-          <a-form layout="vertical" :model="registerForm" @finish="handleRegister">
-            <a-form-item :label="$t('login.nickname')" name="nickname" :rules="nicknameRules"><a-input v-model:value="registerForm.nickname" size="large" :placeholder="$t('login.nicknamePlaceholder')"><template #prefix><UserOutlined /></template></a-input></a-form-item>
-            <a-form-item :label="$t('login.email')" name="email" :rules="emailRules"><a-input v-model:value="registerForm.email" autocomplete="email" size="large" :placeholder="$t('login.emailPlaceholder')"><template #prefix><MailOutlined /></template></a-input></a-form-item>
-            <a-form-item :label="$t('login.password')" name="password" :rules="passwordRules"><a-input-password v-model:value="registerForm.password" autocomplete="new-password" size="large" :placeholder="$t('login.passwordPolicy')"><template #prefix><LockOutlined /></template></a-input-password></a-form-item>
-            <VerificationFields v-model:email-code="registerForm.emailCode" :sending="sendingCode" :countdown="codeCountdown" @send="requestEmailCode('REGISTER', registerForm)" />
-            <a-checkbox v-model:checked="registerForm.privacyAgreed" class="privacy-agreement">{{ $t('login.privacyAgreementPrefix') }} <button type="button" @click.prevent.stop="showPrivacyPolicy = true">{{ $t('login.privacyPolicy') }}</button></a-checkbox>
-            <a-button type="primary" html-type="submit" block size="large" :loading="loading">{{ $t('login.register') }}</a-button>
-          </a-form>
-          <p class="mode-switch">{{ $t('login.hasAccount') }} <button type="button" @click="changeMode('user')">{{ $t('login.login') }}</button></p>
-        </template>
+          <template v-else-if="mode === 'register'">
+            <h1 id="login-heading">{{ $t('login.registerTitle') }}</h1><p class="mode-description">{{ $t('login.registerDescription') }}</p>
+            <a-form layout="vertical" :model="registerForm" @finish="handleRegister">
+              <a-form-item :label="$t('login.nickname')" name="nickname" :rules="nicknameRules"><a-input v-model:value="registerForm.nickname" size="large" :placeholder="$t('login.nicknamePlaceholder')"><template #prefix><UserOutlined /></template></a-input></a-form-item>
+              <a-form-item :label="$t('login.email')" name="email" :rules="emailRules"><a-input v-model:value="registerForm.email" inputmode="email" autocomplete="email" size="large" :placeholder="$t('login.emailPlaceholder')"><template #prefix><MailOutlined /></template></a-input></a-form-item>
+              <a-form-item :label="$t('login.password')" name="password" :rules="passwordRules"><a-input-password v-model:value="registerForm.password" autocomplete="new-password" size="large" :placeholder="$t('login.passwordPolicy')"><template #prefix><LockOutlined /></template></a-input-password></a-form-item>
+              <VerificationFields v-model:email-code="registerForm.emailCode" :sending="sendingCode" :countdown="codeCountdown" @send="requestEmailCode('REGISTER', registerForm)" />
+              <a-checkbox v-model:checked="registerForm.privacyAgreed" class="privacy-agreement">{{ $t('login.privacyAgreementPrefix') }} <button type="button" @click.prevent.stop="showPrivacyPolicy = true">{{ $t('login.privacyPolicy') }}</button></a-checkbox>
+              <a-button type="primary" html-type="submit" block size="large" :loading="loading">{{ $t('login.register') }}</a-button>
+            </a-form>
+            <p class="mode-switch">{{ $t('login.hasAccount') }} <button type="button" @click="changeMode('user')">{{ $t('login.login') }}</button></p>
+          </template>
 
-        <template v-else-if="mode === 'reset'">
-          <h1 id="login-heading">{{ $t('login.resetTitle') }}</h1><p class="mode-description">{{ $t('login.resetDescription') }}</p>
-          <a-form layout="vertical" :model="resetForm" @finish="handleReset">
-            <a-form-item :label="$t('login.email')" name="email" :rules="emailRules"><a-input v-model:value="resetForm.email" autocomplete="email" size="large" :placeholder="$t('login.emailPlaceholder')"><template #prefix><MailOutlined /></template></a-input></a-form-item>
-            <a-form-item :label="$t('login.newPassword')" name="password" :rules="passwordRules"><a-input-password v-model:value="resetForm.password" autocomplete="new-password" size="large" :placeholder="$t('login.passwordPolicy')"><template #prefix><LockOutlined /></template></a-input-password></a-form-item>
-            <a-form-item :label="$t('login.confirmPassword')" name="confirmPassword" :rules="confirmPasswordRules"><a-input-password v-model:value="resetForm.confirmPassword" autocomplete="new-password" size="large" :placeholder="$t('login.confirmPasswordPlaceholder')"><template #prefix><LockOutlined /></template></a-input-password></a-form-item>
-            <VerificationFields v-model:email-code="resetForm.emailCode" :sending="sendingCode" :countdown="codeCountdown" @send="requestEmailCode('RESET_PASSWORD', resetForm)" />
-            <a-button type="primary" html-type="submit" block size="large" :loading="loading">{{ $t('login.resetPassword') }}</a-button>
-          </a-form>
-          <p class="mode-switch"><button type="button" @click="changeMode('user')">{{ $t('login.backToLogin') }}</button></p>
-        </template>
+          <template v-else-if="mode === 'reset'">
+            <h1 id="login-heading">{{ $t('login.resetTitle') }}</h1><p class="mode-description">{{ $t('login.resetDescription') }}</p>
+            <a-form layout="vertical" :model="resetForm" @finish="handleReset">
+              <a-form-item :label="$t('login.email')" name="email" :rules="emailRules"><a-input v-model:value="resetForm.email" inputmode="email" autocomplete="email" size="large" :placeholder="$t('login.emailPlaceholder')"><template #prefix><MailOutlined /></template></a-input></a-form-item>
+              <a-form-item :label="$t('login.newPassword')" name="password" :rules="passwordRules"><a-input-password v-model:value="resetForm.password" autocomplete="new-password" size="large" :placeholder="$t('login.passwordPolicy')"><template #prefix><LockOutlined /></template></a-input-password></a-form-item>
+              <a-form-item :label="$t('login.confirmPassword')" name="confirmPassword" :rules="confirmPasswordRules"><a-input-password v-model:value="resetForm.confirmPassword" autocomplete="new-password" size="large" :placeholder="$t('login.confirmPasswordPlaceholder')"><template #prefix><LockOutlined /></template></a-input-password></a-form-item>
+              <VerificationFields v-model:email-code="resetForm.emailCode" :sending="sendingCode" :countdown="codeCountdown" @send="requestEmailCode('RESET_PASSWORD', resetForm)" />
+              <a-button type="primary" html-type="submit" block size="large" :loading="loading">{{ $t('login.resetPassword') }}</a-button>
+            </a-form>
+            <p class="mode-switch"><button type="button" @click="changeMode('user')">{{ $t('login.backToLogin') }}</button></p>
+          </template>
 
-        <template v-else>
-          <h1 id="login-heading">{{ $t('login.adminLoginTitle') }}</h1><p class="mode-description">{{ $t('login.adminLoginDescription') }}</p>
-          <a-form layout="vertical" :model="adminForm" @finish="handleAdminLogin">
-            <a-form-item :label="$t('login.username')" name="username" :rules="requiredRules"><a-input v-model:value="adminForm.username" autocomplete="username" size="large" :placeholder="$t('login.usernamePlaceholder')"><template #prefix><UserOutlined /></template></a-input></a-form-item>
-            <a-form-item :label="$t('login.password')" name="password" :rules="requiredRules"><a-input-password v-model:value="adminForm.password" autocomplete="current-password" size="large" :placeholder="$t('login.passwordPlaceholder')"><template #prefix><LockOutlined /></template></a-input-password></a-form-item>
-            <a-form-item v-if="captchaEnabled" :label="$t('login.captcha')" name="captchaCode" :rules="requiredRules"><div class="captcha-field"><a-input v-model:value="adminForm.captchaCode" size="large" :maxlength="4" :placeholder="$t('login.captchaPlaceholder')" /><button type="button" class="captcha-image" :aria-label="$t('login.refreshCaptcha')" @click="refreshCaptcha"><img v-if="captcha.image" :src="captcha.image" :alt="$t('login.captcha')" /><ReloadOutlined v-else /></button></div></a-form-item>
-            <a-button type="primary" html-type="submit" block size="large" :loading="loading">{{ $t('login.adminLogin') }}</a-button>
-          </a-form>
-          <p class="mode-switch"><button type="button" @click="changeMode('user')">{{ $t('login.userLogin') }}</button></p>
-        </template>
+          <template v-else>
+            <h1 id="login-heading">{{ $t('login.adminLoginTitle') }}</h1><p class="mode-description">{{ $t('login.adminLoginDescription') }}</p>
+            <a-form layout="vertical" :model="adminForm" @finish="handleAdminLogin">
+              <a-form-item :label="$t('login.username')" name="username" :rules="requiredRules"><a-input v-model:value="adminForm.username" autocomplete="username" size="large" :placeholder="$t('login.usernamePlaceholder')"><template #prefix><UserOutlined /></template></a-input></a-form-item>
+              <a-form-item :label="$t('login.password')" name="password" :rules="requiredRules"><a-input-password v-model:value="adminForm.password" autocomplete="current-password" size="large" :placeholder="$t('login.passwordPlaceholder')"><template #prefix><LockOutlined /></template></a-input-password></a-form-item>
+              <a-form-item v-if="captchaEnabled" :label="$t('login.captcha')" name="captchaCode" :rules="requiredRules"><div class="captcha-field"><a-input v-model:value="adminForm.captchaCode" size="large" :maxlength="4" :placeholder="$t('login.captchaPlaceholder')" /><button type="button" class="captcha-image" :aria-label="$t('login.refreshCaptcha')" @click="refreshCaptcha"><img v-if="captcha.image" :src="captcha.image" :alt="$t('login.captcha')" /><ReloadOutlined v-else /></button></div></a-form-item>
+              <a-button type="primary" html-type="submit" block size="large" :loading="loading">{{ $t('login.adminLogin') }}</a-button>
+            </a-form>
+            <p class="mode-switch"><button type="button" @click="changeMode('user')">{{ $t('login.userLogin') }}</button></p>
+          </template>
 
-        <div class="legal-row">{{ $t('login.legalPrefix') }} <button type="button" @click="showDisclaimer = true">{{ $t('login.disclaimer') }}</button></div>
-        <button v-if="mode !== 'admin'" type="button" class="admin-entry" @click="changeMode('admin')"><SafetyCertificateOutlined />{{ $t('login.adminEntry') }}</button>
-      </section>
-
+          <div class="legal-row">{{ $t('login.legalPrefix') }} <button type="button" @click="showDisclaimer = true">{{ $t('login.disclaimer') }}</button></div>
+          <button v-if="mode !== 'admin'" type="button" class="admin-entry" @click="changeMode('admin')"><SafetyCertificateOutlined />{{ $t('login.adminEntry') }}</button>
+        </section>
+      </div>
     </div>
 
     <footer v-if="!embedded">{{ $t('common.copyright', { year: new Date().getFullYear() }) }}</footer>
@@ -82,6 +89,7 @@ import {LockOutlined, MailOutlined, ReloadOutlined, SafetyCertificateOutlined, U
 import {getCaptcha, getVerificationConfig, loginAdmin, loginUser, registerUser, resetUserPassword, sendEmailCode} from '../api'
 import {marked} from 'marked'
 import LanguageToggle from '../components/LanguageToggle.vue'
+import LandingPreview from '../components/LandingPreview.vue'
 import MetrixBrand from '../components/MetrixBrand.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
 
@@ -107,11 +115,11 @@ const resetForm = reactive({email: '', password: '', confirmPassword: '', emailC
 const EMAIL_CODE_COOLDOWN_SECONDS = 60
 let codeCountdownTimer
 
-const requiredRules = [{required: true, message: t('login.required')}]
-const emailRules = [{required: true, message: t('login.emailRequired')}, {type: 'email', message: t('login.emailInvalid')}]
-const nicknameRules = [{required: true, message: t('login.nicknameRequired')}, {pattern: /^[A-Za-z\u4E00-\u9FFF]+$/, message: t('login.nicknameInvalid')}]
-const passwordRules = [{required: true, message: t('login.passwordRequired')}, {pattern: /^(?=.{8,20}$)(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9\s])(?!.*\s).*$/, message: t('login.passwordPolicy')}]
-const confirmPasswordRules = [{required: true, message: t('login.confirmPasswordRequired')}, {validator: (_rule, value) => value === resetForm.password ? Promise.resolve() : Promise.reject(t('login.passwordMismatch'))}]
+const requiredRules = computed(() => [{required: true, message: t('login.required')}])
+const emailRules = computed(() => [{required: true, message: t('login.emailRequired')}, {type: 'email', message: t('login.emailInvalid')}])
+const nicknameRules = computed(() => [{required: true, message: t('login.nicknameRequired')}, {pattern: /^[A-Za-z\u4E00-\u9FFF]+$/, message: t('login.nicknameInvalid')}])
+const passwordRules = computed(() => [{required: true, message: t('login.passwordRequired')}, {pattern: /^(?=.{8,20}$)(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9\s])(?!.*\s).*$/, message: t('login.passwordPolicy')}])
+const confirmPasswordRules = computed(() => [{required: true, message: t('login.confirmPasswordRequired')}, {validator: (_rule, value) => value === resetForm.password ? Promise.resolve() : Promise.reject(t('login.passwordMismatch'))}])
 const renderedDisclaimer = computed(() => marked(t('login.disclaimerContent')))
 const renderedPrivacyPolicy = computed(() => marked(t('login.privacyPolicyContent')))
 
@@ -150,33 +158,50 @@ onBeforeUnmount(() => clearInterval(codeCountdownTimer))
   flex-direction: column;
   min-height: 100dvh;
   color: var(--workspace-ink);
-  background: radial-gradient(ellipse at 50% 82%, var(--workspace-soft-accent), transparent 68%), var(--workspace-surface);
+  background: var(--workspace-canvas);
 }
 
-.login-shell {
-  width: min(100% - 2 * var(--workspace-gutter), 420px);
+.login-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(340px, .85fr);
+  align-items: center;
+  gap: clamp(12px, 2vw, 28px);
+  width: min(100%, 1180px);
   margin: auto;
-  background: var(--workspace-surface);
-  border: 1px solid var(--workspace-line);
-  border-radius: var(--workspace-radius);
-  box-shadow: var(--workspace-overlay-shadow);
+  padding: 12px var(--workspace-gutter);
 }
 
-.auth-card { padding: clamp(22px, 4.6vw, 36px); }
-.login-brand { display: flex; margin: 0 auto 20px; }
-.auth-card h1 { margin: 0 0 7px; font-size: 1.55rem; line-height: 1.25; letter-spacing: -.025em; text-align: center; }
-.mode-description { margin: 0 0 22px; color: var(--workspace-muted); font-size: 14px; line-height: 1.6; text-align: center; }
+.login-intro {
+  align-self: stretch;
+  display: grid;
+  align-content: center;
+  gap: 14px;
+  min-width: 0;
+  overflow: hidden;
+  padding: clamp(16px, 3vw, 38px);
+  background: radial-gradient(ellipse at 30% 100%, var(--workspace-halo), transparent 75%), var(--workspace-raised);
+  border: 1px solid var(--workspace-line);
+  border-radius: 28px;
+}
+
+.login-intro h2 { margin: 0; font-size: clamp(1.75rem, 3.2vw, 3.1rem); line-height: 1.15; letter-spacing: -.056em; text-wrap: balance; }
+.login-intro p { max-width: 43ch; margin: 12px 0 0; color: var(--workspace-muted); line-height: 1.65; }
+.login-shell { min-width: 0; background: var(--workspace-surface); border: 1px solid var(--workspace-line); border-radius: var(--workspace-radius); box-shadow: var(--workspace-shadow); }
+.auth-card { padding: clamp(16px, 2.5vw, 27px); }
+.auth-card h1 { margin: 0 0 5px; font-size: var(--workspace-title-size); line-height: 1.2; letter-spacing: -.05em; text-align: center; }
+.mode-description { margin: 0 0 12px; color: var(--workspace-muted); font-size: 14px; line-height: 1.6; text-align: center; }
 
 .login-page.embedded { min-height: 0; border-radius: inherit; background: transparent; }
+.embedded .login-layout { display: block; max-width: none; padding: 0; }
 .embedded .login-shell { width: 100%; margin: 0; background: transparent; border: 0; box-shadow: none; }
 
-.auth-card :deep(.ant-form-item) { margin-bottom: 16px; }
+.auth-card :deep(.ant-form-item) { margin-bottom: 10px; }
 .auth-card :deep(.ant-form-item-label > label), .field-label { color: var(--workspace-ink); font-size: 13px; font-weight: 630; }
 .auth-card :deep(.ant-form-item-label) { padding-bottom: 5px; }
 .auth-card :deep(.ant-form-item-control-input) { min-height: 42px; }
 .auth-card :deep(.ant-btn-primary) { height: 43px; border-radius: 999px; font-weight: 630; }
 
-.form-links { display: flex; justify-content: flex-end; margin: -5px 0 13px; }
+.form-links { display: flex; justify-content: flex-end; margin: -3px 0 8px; }
 :is(.form-links, .mode-switch, .legal-row, .privacy-agreement) button, .admin-entry {
   padding: 2px 0;
   color: var(--workspace-accent);
@@ -215,6 +240,14 @@ onBeforeUnmount(() => clearInterval(codeCountdownTimer))
 .privacy-agreement { display: flex; align-items: center; margin: 0 0 16px; color: var(--workspace-muted); font-size: 12px; }
 .captcha-dialog-description { margin: 0 0 16px; color: var(--workspace-muted); font-size: 13px; line-height: 1.6; }
 .disclaimer-content { max-height: 60dvh; overflow: auto; color: var(--workspace-ink); font-size: 14px; line-height: 1.75; }
-footer { padding: 24px var(--workspace-gutter); color: var(--workspace-muted); font-size: 12px; text-align: center; }
+footer { padding: 24px var(--workspace-gutter) max(24px, env(safe-area-inset-bottom)); color: var(--workspace-muted); font-size: 12px; text-align: center; }
 
+@media (max-width: 780px) {
+  .login-layout { display: block; max-width: 32rem; padding-inline: max(var(--workspace-gutter), env(safe-area-inset-left)) max(var(--workspace-gutter), env(safe-area-inset-right)); }
+  .login-intro { display: none; }
+}
+
+@media (pointer: coarse) {
+  .auth-card :deep(input.ant-input) { font-size: max(16px, 1rem); }
+}
 </style>

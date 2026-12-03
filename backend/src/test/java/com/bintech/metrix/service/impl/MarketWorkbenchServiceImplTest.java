@@ -40,6 +40,50 @@ class MarketWorkbenchServiceImplTest {
     private static final String CACHE_PAYLOAD_KEY = "payload";
 
     @Test
+    void shouldLoadValuationWithMissingMultiplesAndUseSuccessfulCache() {
+        StockBasicDao stockDao = mock(StockBasicDao.class);
+        MarketDataService marketData = mock(MarketDataService.class);
+        RedisCacheService cache = mock(RedisCacheService.class);
+        StockBasic stock = new StockBasic();
+        stock.setTsCode("600519.SH");
+        when(stockDao.selectByTsCode(stock.getTsCode())).thenReturn(stock);
+        String cacheKey = CacheConstants.MARKET_WORKBENCH_VALUATION_KEY_PREFIX + stock.getTsCode();
+        String payload = """
+                {"status":"success","data":[{"date":"2026-09-07","close":13,"peTtm":null,"pb":1.5}]}
+                """;
+        var response = JSONUtil.parseObj(payload);
+        when(marketData.fetchValuationHistory(stock)).thenReturn(response);
+        var service = new MarketWorkbenchServiceImpl(stockDao, mock(PortfolioHoldingDao.class), marketData,
+                mock(PortfolioHoldingService.class), cache, mock(MarketTradingSession.class));
+
+        var result = service.valuation(stock.getTsCode());
+        assertEquals(LocalDate.of(2026, 9, 7), result.date());
+        assertNull(result.peTtm());
+        assertEquals(new BigDecimal("1.5"), result.pb());
+        assertEquals(List.of(), result.priceCutoffs());
+        verify(cache).setJson(eq(cacheKey), any(), any());
+
+        when(cache.get(cacheKey)).thenReturn(response.getJSONArray("data").toString());
+        assertEquals(result, service.valuation(stock.getTsCode()));
+        verify(marketData).fetchValuationHistory(stock);
+    }
+
+    @Test
+    void shouldKeepValuationUpstreamFailureLocalToThatSection() {
+        StockBasicDao stockDao = mock(StockBasicDao.class);
+        MarketDataService marketData = mock(MarketDataService.class);
+        StockBasic stock = new StockBasic();
+        stock.setTsCode("600519.SH");
+        when(stockDao.selectByTsCode(stock.getTsCode())).thenReturn(stock);
+        when(marketData.fetchValuationHistory(stock)).thenThrow(new IllegalStateException("upstream"));
+        var service = workbenchService(stockDao, mock(PortfolioHoldingDao.class),
+                marketData, mock(PortfolioHoldingService.class));
+
+        assertNull(service.valuation(stock.getTsCode()));
+        verify(marketData, never()).fetchRealTimeData(any(), any());
+    }
+
+    @Test
     void shouldLoadIntradayIndependentlyAndRejectInvalidPayloads() {
         StockBasicDao stockDao = mock(StockBasicDao.class);
         MarketDataService marketData = mock(MarketDataService.class);

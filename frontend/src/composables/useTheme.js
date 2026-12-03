@@ -9,6 +9,9 @@ export const setTheme = value => {
   currentTheme.value = normalizeTheme(value)
   document.documentElement.dataset.theme = currentTheme.value
   document.documentElement.style.colorScheme = currentTheme.value
+  document.querySelector?.('meta[name="theme-color"]')?.setAttribute(
+    'content', currentTheme.value === 'dark' ? '#181f2b' : '#fcfdff'
+  )
   try {
     localStorage.setItem(themeStorageKey, currentTheme.value)
   } catch {

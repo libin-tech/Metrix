@@ -255,6 +255,6 @@ onMounted(() => {
   display: flex;
   justify-content: center;
   align-items: center;
-  min-height: 300px;
+  min-height: 120px;
 }
 </style>

@@ -9,6 +9,7 @@ public final class SystemConstants {
 
     /* ==================== 超时时间（秒） ==================== */
     public static final int DEFAULT_TIMEOUT_SECONDS = 60;
+    public static final int VALUATION_TIMEOUT_SECONDS = 10;
     public static final int AI_MODEL_TIMEOUT_SECONDS = 120;
     public static final int CHROME_TIMEOUT_SECONDS = 60;
     public static final int POLL_TIMEOUT_SECONDS = 3;

@@ -1,16 +1,35 @@
 <template>
   <main class="research-desk">
     <section class="market-pulse" :aria-label="$t('homeDesk.marketPulse')">
-      <div class="pulse-heading"><div><h1 class="workspace-title">{{ $t('homeDesk.marketPulseTitle') }}</h1></div><div class="pulse-actions"><span role="status" class="connection-status" :class="marketDashboardConnectionState">{{ $t(`homeDesk.connection${marketDashboardConnectionState}`) }}</span><a-button type="link" @click="goToMarketReview">{{ $t('homeDesk.readReview') }} <ArrowRightOutlined /></a-button></div></div>
+      <header class="pulse-heading">
+        <h1 class="workspace-title">{{ $t('homeDesk.marketPulse') }}</h1>
+        <div class="pulse-actions">
+          <span role="status" class="connection-status" :class="marketDashboardConnectionState" :title="$t(`homeDesk.connection${marketDashboardConnectionState}`)">
+            <span>{{ $t(`homeDesk.connection${marketDashboardConnectionState}`) }}</span>
+          </span>
+          <a-button type="link" :aria-label="$t('homeDesk.readReview')" @click="goToMarketReview">
+            <span class="review-link-label">{{ $t('homeDesk.readReview') }}</span><ArrowRightOutlined aria-hidden="true" />
+          </a-button>
+        </div>
+      </header>
       <div class="market-dashboard">
         <div class="overview-grid">
           <article class="pulse-card turnover-card">
-            <div class="card-heading"><div><p>{{ $t('homeDesk.marketTurnover') }}</p><small>{{ marketTurnoverAsOf ? $t('homeDesk.asOf', {date: formatTurnoverDate(marketTurnoverAsOf)}) : $t('homeDesk.marketTurnoverHint') }}</small></div><div v-if="marketTurnoverHistory.length" class="turnover-summary"><strong>{{ formatTurnover(marketTurnover?.amount) }}</strong><small>{{ $t('homeDesk.turnoverComparedPrevious') }}<span :class="{'positive': marketTurnoverDifference > 0, 'negative': marketTurnoverDifference < 0}">{{ turnoverDifferenceText }}</span></small></div></div>
+            <div class="card-heading turnover-heading">
+              <div class="turnover-meta">
+                <p>{{ $t('homeDesk.marketTurnover') }}</p>
+                <small v-if="marketTurnoverAsOf">{{ $t('homeDesk.asOf', {date: formatTurnoverDate(marketTurnoverAsOf)}) }}</small>
+              </div>
+              <div v-if="marketTurnoverHistory.length" class="turnover-summary">
+                <strong>{{ formatTurnover(marketTurnover?.amount) }}</strong>
+                <small :title="`${$t('homeDesk.turnoverComparedPrevious')}${turnoverDifferenceText}`">{{ $t('homeDesk.turnoverComparedPrevious') }}<span :class="{'positive': marketTurnoverDifference > 0, 'negative': marketTurnoverDifference < 0}">{{ turnoverDifferenceText }}</span></small>
+              </div>
+            </div>
             <div v-if="marketTurnoverHistory.length" ref="marketTurnoverChartRef" class="market-turnover-chart" />
-            <a-skeleton v-else :paragraph="{rows: 5}" active />
+            <a-skeleton v-else :paragraph="{rows: 2}" active />
           </article>
           <article class="pulse-card index-card">
-            <div class="card-heading"><div><p>{{ $t('homeDesk.marketSnapshot') }}</p><small>{{ $t('homeDesk.indexesHint') }}</small></div></div>
+            <div class="card-heading"><div><p>{{ $t('homeDesk.marketSnapshot') }}</p></div></div>
             <div v-if="marketIndexList.length" class="quick-index-list">
               <div v-for="index in marketIndexList" :key="index.symbol" class="index-quote" :class="{'index-quote-up': index.changePct > 0, 'index-quote-down': index.changePct < 0}">
                 <span class="index-quote-name" :title="index.name">{{ index.name }}</span>
@@ -21,80 +40,78 @@
             <a-skeleton v-else :paragraph="{rows: 3}" active />
           </article>
           <article class="pulse-card breadth-card">
-            <div class="card-heading"><div><p>{{ $t('homeDesk.marketBreadth') }}</p><small>{{ $t('homeDesk.marketActivityHint') }}</small></div></div>
+            <div class="card-heading"><div><p>{{ $t('homeDesk.marketBreadth') }}</p></div></div>
             <div class="breadth-values">
               <div class="breadth-metric breadth-positive"><span>{{ $t('home.up') }}</span><strong>{{ marketActivity?.up ?? '--' }}</strong></div>
               <div class="breadth-metric breadth-negative"><span>{{ $t('home.down') }}</span><strong>{{ marketActivity?.down ?? '--' }}</strong></div>
-              <div class="breadth-metric breadth-positive breadth-limit"><span>{{ $t('home.limitUp') }}</span><strong>{{ marketActivity?.limitUp ?? '--' }}</strong></div>
-              <div class="breadth-metric breadth-negative breadth-limit"><span>{{ $t('home.limitDown') }}</span><strong>{{ marketActivity?.limitDown ?? '--' }}</strong></div>
+              <div class="breadth-metric breadth-positive"><span>{{ $t('home.limitUp') }}</span><strong>{{ marketActivity?.limitUp ?? '--' }}</strong></div>
+              <div class="breadth-metric breadth-negative"><span>{{ $t('home.limitDown') }}</span><strong>{{ marketActivity?.limitDown ?? '--' }}</strong></div>
             </div>
             <div class="market-breadth-bar" :aria-label="$t('homeDesk.marketBreadth')"><i class="breadth-up" :style="{width: `${marketUpRatio}%`}" /><i class="breadth-down" :style="{width: `${marketDownRatio}%`}" /></div>
             <small v-if="marketActivity?.stale" class="breadth-cache-note">{{ $t('homeDesk.marketBreadthCached') }}</small>
           </article>
         </div>
-        <aside class="intelligence-column" :aria-label="$t('dailyMarket.title')">
-          <DailyMarketIntelligenceCard />
-        </aside>
+        <DailyMarketIntelligenceCard />
         <article class="pulse-card sector-card">
-          <div class="card-heading"><div><p>{{ $t('homeDesk.industrySectors') }}</p><small>{{ $t('homeDesk.industrySectorsHint') }}</small></div><span class="sector-sort-label">{{ $t('homeDesk.industrySortByChange') }}</span></div>
+          <div class="card-heading"><div><p>{{ $t('homeDesk.industrySectors') }}</p></div><span class="sector-sort-label">{{ $t('homeDesk.industrySortByChange') }}</span></div>
           <div v-if="sectorPulse.length" class="sector-grid" tabindex="0" role="region" :aria-label="$t('homeDesk.industrySectors')">
             <div v-for="sector in sectorPulse" :key="sector.name" :title="`${sector.name} · ${formatChange(sector.changePct)}`" class="sector-tile" :class="{'sector-up': sector.changePct > 0, 'sector-down': sector.changePct < 0}">
               <strong>{{ sector.name }}</strong>
               <span class="sector-change">{{ formatChange(sector.changePct) }}</span>
             </div>
           </div>
-          <a-empty v-else :description="$t('homeDesk.noMarketData')" :image="aEmptyImage" />
+          <p v-else class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
         </article>
       </div>
       <div class="signals-grid">
         <article class="market-data-card">
-          <div class="card-heading"><div><p>{{ $t('homeDesk.fundFlow') }}</p><small>{{ $t('homeDesk.fundFlowHint') }}</small></div><span>{{ $t('homeDesk.mainNetInflow') }}</span></div>
-          <a-skeleton v-if="!fundFlowList.length && isLoadingMarketInsights" :paragraph="{rows: 4}" active />
-          <div v-else-if="fundFlowList.length" class="market-data-list"><div v-for="item in pagedFundFlowList" :key="item.code" class="market-data-row"><div><strong>{{ item.name }}</strong><small>{{ item.code }}{{ item.sector ? ` · ${item.sector}` : '' }}</small></div><p>{{ $t('homeDesk.latestPrice') }} {{ formatPrice(item.price) }}</p><b :class="item.netAmount >= 0 ? 'positive' : 'negative'">{{ formatAmount(item.netAmount) }}</b></div></div>
+          <div class="card-heading"><div><p>{{ $t('homeDesk.fundFlow') }}</p><small :title="$t('homeDesk.fundFlowHint')">{{ $t('homeDesk.fundFlowHint') }}</small></div><span>{{ $t('homeDesk.mainNetInflow') }}</span></div>
+          <a-skeleton v-if="!fundFlowList.length && isLoadingMarketInsights" :paragraph="{rows: 2}" active />
+          <div v-else-if="fundFlowList.length" class="market-data-list"><div v-for="item in pagedFundFlowList" :key="item.code" class="market-data-row"><div :title="`${item.name} · ${item.code}${item.sector ? ` · ${item.sector}` : ''}`"><strong :title="item.name">{{ item.name }}</strong><small>{{ item.code }}{{ item.sector ? ` · ${item.sector}` : '' }}</small></div><p>{{ $t('homeDesk.latestPrice') }} {{ formatPrice(item.price) }}</p><b :class="item.netAmount >= 0 ? 'positive' : 'negative'">{{ formatAmount(item.netAmount) }}</b></div></div>
           <a-pagination v-if="fundFlowList.length > insightPageSize" v-model:current="fundFlowPage" simple size="small" :page-size="insightPageSize" :total="fundFlowList.length" :show-size-changer="false" />
-          <a-empty v-if="!fundFlowList.length && !isLoadingMarketInsights" :description="$t('homeDesk.noMarketData')" :image="aEmptyImage" />
+          <p v-if="!fundFlowList.length && !isLoadingMarketInsights" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
         </article>
         <article class="market-data-card">
-          <div class="card-heading"><div><p>{{ $t('homeDesk.dragonTiger') }}</p><small>{{ $t('homeDesk.dragonTigerHint') }}</small></div><span>{{ $t('homeDesk.netBuy') }}</span></div>
-          <a-skeleton v-if="!dragonTigerList.length && isLoadingMarketInsights" :paragraph="{rows: 4}" active />
-          <div v-else-if="dragonTigerList.length" class="market-data-list"><div v-for="(item, rowIndex) in pagedDragonTigerList" :key="`${item.code}-${item.listedDate}-${rowIndex}`" class="market-data-row"><div><strong>{{ item.name }}</strong><small>{{ item.code }} · {{ item.listedDate }}</small></div><p>{{ item.reason || '-' }}</p><b :class="item.netAmount >= 0 ? 'positive' : 'negative'">{{ formatAmount(item.netAmount) }}</b></div></div>
+          <div class="card-heading"><div><p>{{ $t('homeDesk.dragonTiger') }}</p><small :title="$t('homeDesk.dragonTigerHint')">{{ $t('homeDesk.dragonTigerHint') }}</small></div><span>{{ $t('homeDesk.netBuy') }}</span></div>
+          <a-skeleton v-if="!dragonTigerList.length && isLoadingMarketInsights" :paragraph="{rows: 2}" active />
+          <div v-else-if="dragonTigerList.length" class="market-data-list"><div v-for="(item, rowIndex) in pagedDragonTigerList" :key="`${item.code}-${item.listedDate}-${rowIndex}`" class="market-data-row"><div :title="`${item.name} · ${item.code} · ${item.listedDate}`"><strong :title="item.name">{{ item.name }}</strong><small>{{ item.code }} · {{ item.listedDate }}</small></div><p :title="item.reason">{{ item.reason || '–' }}</p><b :class="item.netAmount >= 0 ? 'positive' : 'negative'">{{ formatAmount(item.netAmount) }}</b></div></div>
           <a-pagination v-if="dragonTigerList.length > insightPageSize" v-model:current="dragonTigerPage" simple size="small" :page-size="insightPageSize" :total="dragonTigerList.length" :show-size-changer="false" />
-          <a-empty v-if="!dragonTigerList.length && !isLoadingMarketInsights" :description="$t('homeDesk.noMarketData')" :image="aEmptyImage" />
+          <p v-if="!dragonTigerList.length && !isLoadingMarketInsights" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
         </article>
         <article class="market-data-card">
-          <div class="card-heading"><div><p>{{ $t('homeDesk.limitUpPool') }}</p><small>{{ $t('homeDesk.limitPoolHint') }}</small></div></div>
-          <a-skeleton v-if="!limitUpPoolList.length && isLoadingMarketInsights" :paragraph="{rows: 4}" active />
-          <div v-else-if="limitUpPoolList.length" class="market-data-list"><div v-for="item in pagedLimitUpPoolList" :key="item.code" class="market-data-row"><div><strong>{{ item.name }}</strong><small>{{ item.code }}{{ item.industry ? ` · ${item.industry}` : '' }}</small></div><p>{{ item.detail || '-' }}</p><b class="positive">{{ formatChange(item.changePct) }}</b></div></div>
+          <div class="card-heading"><div><p>{{ $t('homeDesk.limitUpPool') }}</p><small :title="$t('homeDesk.limitPoolHint')">{{ $t('homeDesk.limitPoolHint') }}</small></div></div>
+          <a-skeleton v-if="!limitUpPoolList.length && isLoadingMarketInsights" :paragraph="{rows: 2}" active />
+          <div v-else-if="limitUpPoolList.length" class="market-data-list"><div v-for="item in pagedLimitUpPoolList" :key="item.code" class="market-data-row"><div><strong :title="item.name">{{ item.name }}</strong><small>{{ item.code }}{{ item.industry ? ` · ${item.industry}` : '' }}</small></div><p :title="item.detail">{{ item.detail || '–' }}</p><b class="positive">{{ formatChange(item.changePct) }}</b></div></div>
           <a-pagination v-if="limitUpPoolList.length > insightPageSize" v-model:current="limitUpPoolPage" simple size="small" :page-size="insightPageSize" :total="limitUpPoolList.length" :show-size-changer="false" />
-          <a-empty v-if="!limitUpPoolList.length && !isLoadingMarketInsights" :description="$t('homeDesk.noMarketData')" :image="aEmptyImage" />
+          <p v-if="!limitUpPoolList.length && !isLoadingMarketInsights" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
         </article>
         <article class="market-data-card">
-          <div class="card-heading"><div><p>{{ $t('homeDesk.limitDownPool') }}</p><small>{{ $t('homeDesk.limitPoolHint') }}</small></div></div>
-          <a-skeleton v-if="!limitDownPoolList.length && isLoadingMarketInsights" :paragraph="{rows: 4}" active />
-          <div v-else-if="limitDownPoolList.length" class="market-data-list"><div v-for="item in pagedLimitDownPoolList" :key="item.code" class="market-data-row"><div><strong>{{ item.name }}</strong><small>{{ item.code }}{{ item.industry ? ` · ${item.industry}` : '' }}</small></div><p>{{ item.detail || '-' }}</p><b class="negative">{{ formatChange(item.changePct) }}</b></div></div>
+          <div class="card-heading"><div><p>{{ $t('homeDesk.limitDownPool') }}</p><small :title="$t('homeDesk.limitPoolHint')">{{ $t('homeDesk.limitPoolHint') }}</small></div></div>
+          <a-skeleton v-if="!limitDownPoolList.length && isLoadingMarketInsights" :paragraph="{rows: 2}" active />
+          <div v-else-if="limitDownPoolList.length" class="market-data-list"><div v-for="item in pagedLimitDownPoolList" :key="item.code" class="market-data-row"><div><strong :title="item.name">{{ item.name }}</strong><small>{{ item.code }}{{ item.industry ? ` · ${item.industry}` : '' }}</small></div><p :title="item.detail">{{ item.detail || '–' }}</p><b class="negative">{{ formatChange(item.changePct) }}</b></div></div>
           <a-pagination v-if="limitDownPoolList.length > insightPageSize" v-model:current="limitDownPoolPage" simple size="small" :page-size="insightPageSize" :total="limitDownPoolList.length" :show-size-changer="false" />
-          <a-empty v-if="!limitDownPoolList.length && !isLoadingMarketInsights" :description="$t('homeDesk.noMarketData')" :image="aEmptyImage" />
+          <p v-if="!limitDownPoolList.length && !isLoadingMarketInsights" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
         </article>
         <article class="market-data-card">
-          <div class="card-heading"><div><p>{{ $t('homeDesk.strongPool') }}</p><small>{{ $t('homeDesk.limitPoolHint') }}</small></div></div>
-          <a-skeleton v-if="!strongPoolList.length && isLoadingMarketInsights" :paragraph="{rows: 4}" active />
-          <div v-else-if="strongPoolList.length" class="market-data-list"><div v-for="item in pagedStrongPoolList" :key="item.code" class="market-data-row"><div><strong>{{ item.name }}</strong><small>{{ item.code }}{{ item.industry ? ` · ${item.industry}` : '' }}</small></div><p>{{ item.detail || '-' }}</p><b :class="item.changePct >= 0 ? 'positive' : 'negative'">{{ formatChange(item.changePct) }}</b></div></div>
+          <div class="card-heading"><div><p>{{ $t('homeDesk.strongPool') }}</p><small :title="$t('homeDesk.limitPoolHint')">{{ $t('homeDesk.limitPoolHint') }}</small></div></div>
+          <a-skeleton v-if="!strongPoolList.length && isLoadingMarketInsights" :paragraph="{rows: 2}" active />
+          <div v-else-if="strongPoolList.length" class="market-data-list"><div v-for="item in pagedStrongPoolList" :key="item.code" class="market-data-row"><div><strong :title="item.name">{{ item.name }}</strong><small>{{ item.code }}{{ item.industry ? ` · ${item.industry}` : '' }}</small></div><p :title="item.detail">{{ item.detail || '–' }}</p><b :class="item.changePct >= 0 ? 'positive' : 'negative'">{{ formatChange(item.changePct) }}</b></div></div>
           <a-pagination v-if="strongPoolList.length > insightPageSize" v-model:current="strongPoolPage" simple size="small" :page-size="insightPageSize" :total="strongPoolList.length" :show-size-changer="false" />
-          <a-empty v-if="!strongPoolList.length && !isLoadingMarketInsights" :description="$t('homeDesk.noMarketData')" :image="aEmptyImage" />
+          <p v-if="!strongPoolList.length && !isLoadingMarketInsights" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
         </article>
         <article class="market-data-card">
-          <div class="card-heading"><div><p>{{ $t('homeDesk.popularityRank') }}</p><small>{{ $t('homeDesk.popularityRankHint') }}</small></div><span>{{ $t('homeDesk.currentRank') }}</span></div>
-          <a-skeleton v-if="!popularityRankList.length && isLoadingMarketInsights" :paragraph="{rows: 4}" active />
-          <div v-else-if="popularityRankList.length" class="market-data-list"><div v-for="item in pagedPopularityRankList" :key="item.code" class="market-data-row popularity-row"><span class="rank-number">{{ item.rank }}</span><div><strong>{{ item.name }}</strong><small>{{ item.code }}</small></div><b :class="item.changePct >= 0 ? 'positive' : 'negative'">{{ formatChange(item.changePct) }}</b></div></div>
+          <div class="card-heading"><div><p>{{ $t('homeDesk.popularityRank') }}</p><small :title="$t('homeDesk.popularityRankHint')">{{ $t('homeDesk.popularityRankHint') }}</small></div><span>{{ $t('homeDesk.currentRank') }}</span></div>
+          <a-skeleton v-if="!popularityRankList.length && isLoadingMarketInsights" :paragraph="{rows: 2}" active />
+          <div v-else-if="popularityRankList.length" class="market-data-list"><div v-for="item in pagedPopularityRankList" :key="item.code" class="market-data-row popularity-row"><span class="rank-number">{{ item.rank }}</span><div><strong :title="item.name">{{ item.name }}</strong><small>{{ item.code }}</small></div><b :class="item.changePct >= 0 ? 'positive' : 'negative'">{{ formatChange(item.changePct) }}</b></div></div>
           <a-pagination v-if="popularityRankList.length > insightPageSize" v-model:current="popularityRankPage" simple size="small" :page-size="insightPageSize" :total="popularityRankList.length" :show-size-changer="false" />
-          <a-empty v-if="!popularityRankList.length && !isLoadingMarketInsights" :description="$t('homeDesk.noMarketData')" :image="aEmptyImage" />
+          <p v-if="!popularityRankList.length && !isLoadingMarketInsights" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
         </article>
         <article class="market-data-card">
-          <div class="card-heading"><div><p>{{ $t('homeDesk.brokenPool') }}</p><small>{{ $t('homeDesk.limitPoolHint') }}</small></div></div>
-          <a-skeleton v-if="!brokenPoolList.length && isLoadingMarketInsights" :paragraph="{rows: 4}" active />
-          <div v-else-if="brokenPoolList.length" class="market-data-list"><div v-for="item in pagedBrokenPoolList" :key="item.code" class="market-data-row"><div><strong>{{ item.name }}</strong><small>{{ item.code }}{{ item.industry ? ` · ${item.industry}` : '' }}</small></div><p>{{ item.detail || '-' }}</p><b :class="item.changePct >= 0 ? 'positive' : 'negative'">{{ formatChange(item.changePct) }}</b></div></div>
+          <div class="card-heading"><div><p>{{ $t('homeDesk.brokenPool') }}</p><small :title="$t('homeDesk.limitPoolHint')">{{ $t('homeDesk.limitPoolHint') }}</small></div></div>
+          <a-skeleton v-if="!brokenPoolList.length && isLoadingMarketInsights" :paragraph="{rows: 2}" active />
+          <div v-else-if="brokenPoolList.length" class="market-data-list"><div v-for="item in pagedBrokenPoolList" :key="item.code" class="market-data-row"><div><strong :title="item.name">{{ item.name }}</strong><small>{{ item.code }}{{ item.industry ? ` · ${item.industry}` : '' }}</small></div><p :title="item.detail">{{ item.detail || '–' }}</p><b :class="item.changePct >= 0 ? 'positive' : 'negative'">{{ formatChange(item.changePct) }}</b></div></div>
           <a-pagination v-if="brokenPoolList.length > insightPageSize" v-model:current="brokenPoolPage" simple size="small" :page-size="insightPageSize" :total="brokenPoolList.length" :show-size-changer="false" />
-          <a-empty v-if="!brokenPoolList.length && !isLoadingMarketInsights" :description="$t('homeDesk.noMarketData')" :image="aEmptyImage" />
+          <p v-if="!brokenPoolList.length && !isLoadingMarketInsights" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
         </article>
       </div>
     </section>
@@ -107,7 +124,6 @@ import {useTheme} from '../composables/useTheme'
 import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue'
 import {useRouter} from 'vue-router'
 import {useI18n} from 'vue-i18n'
-import {Empty} from 'ant-design-vue'
 import {ArrowRightOutlined} from '@ant-design/icons-vue'
 import {init, use} from 'echarts/core'
 import {BarChart, LineChart} from 'echarts/charts'
@@ -120,7 +136,6 @@ use([BarChart, LineChart, CanvasRenderer, GridComponent, LegendComponent, Toolti
 const {isDark} = useTheme()
 const router = useRouter()
 const {t} = useI18n()
-const aEmptyImage = Empty.PRESENTED_IMAGE_SIMPLE
 const marketActivity = ref(null)
 const marketIndex = ref(null)
 const marketTurnover = ref(null)
@@ -243,7 +258,7 @@ const renderMarketTurnoverChart = () => {
   const color = name => styles.getPropertyValue(name).trim()
   marketTurnoverChart.setOption({
     animation: false,
-    grid: {top: 28, right: 8, bottom: 18, left: 14},
+    grid: {top: 22, right: 8, bottom: 17, left: 10},
     legend: {data: [t('homeDesk.turnoverThreshold'), t('homeDesk.turnoverAverage60')], top: 0, right: 0, itemWidth: 14, itemHeight: 2, textStyle: {color: color('--workspace-muted'), fontSize: 10}},
     tooltip: {trigger: 'axis', axisPointer: {type: 'shadow'}, backgroundColor: color('--workspace-surface'), borderColor: color('--workspace-line'), borderWidth: 1, padding: [8, 10], textStyle: {color: color('--workspace-ink'), fontSize: 12}, formatter: params => {
       const bar = params.find(param => param.seriesType === 'bar')
@@ -285,122 +300,113 @@ onUnmounted(() => {
 
 <style scoped>
 .research-desk {
-  --home-card-padding: clamp(16px, 1.5vw, 22px);
-  --home-card-gap: clamp(16px, 1.5vw, 22px);
+  --home-card-padding: var(--workspace-panel-padding);
+  --home-card-gap: var(--workspace-gap);
+  --home-card-radius: var(--workspace-radius);
   color: var(--workspace-ink);
+  container-type: inline-size;
 }
 
-.market-pulse { display: grid; gap: clamp(18px, 1.65vw, 24px); }
+.market-pulse, .market-dashboard, .overview-grid {
+  display: grid;
+  min-width: 0;
+  gap: var(--home-card-gap);
+}
+
+.market-pulse, .market-dashboard { grid-template-columns: minmax(0, 1fr); }
 
 .pulse-heading, .card-heading {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px 14px;
+  min-width: 0;
+  gap: 8px;
 }
 
-.pulse-heading { align-items: center; }
-.pulse-heading :deep(.ant-btn-link) { padding-inline-end: 0; }
-.pulse-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; }
-.connection-status { display: inline-flex; align-items: center; gap: 6px; color: var(--workspace-muted); font-size: 13px; }
-.connection-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--theme-amber); }
+.pulse-heading h1 {
+  min-width: 0;
+  margin: 0;
+  font-size: clamp(1.35rem, 2.2cqi, 1.95rem);
+  white-space: nowrap;
+}
+
+.pulse-heading :deep(.ant-btn-link) { min-height: 34px; padding-inline: 7px 0; }
+.pulse-actions { display: flex; align-items: center; flex: none; gap: 10px; }
+.connection-status { display: inline-flex; align-items: center; gap: 5px; color: var(--workspace-muted); font-size: .75rem; white-space: nowrap; }
+.connection-status::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--theme-amber); }
 .connection-status.Connected::before { background: var(--theme-green); }
 
-.market-dashboard, .overview-grid, .signals-grid { display: grid; gap: var(--home-card-gap); min-width: 0; }
-
-.market-dashboard {
-  grid-template-columns: minmax(0, 2.65fr) minmax(320px, 1.4fr);
-  grid-template-rows: auto 1fr;
-  grid-template-areas:
-    'overview intelligence'
-    'industry intelligence';
-  align-items: start;
-}
-
-.overview-grid {
-  grid-area: overview;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, .7fr);
-}
-
-.sector-card { grid-area: industry; }
-.intelligence-column { grid-area: intelligence; min-width: 0; }
+.overview-grid { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, .8fr); }
 
 .pulse-card, .market-data-card {
   min-width: 0;
   padding: var(--home-card-padding);
   background: var(--workspace-surface);
   border: 1px solid var(--workspace-line);
-  border-radius: var(--workspace-radius);
+  border-radius: var(--home-card-radius);
   box-shadow: var(--workspace-shadow);
 }
 
-.card-heading { align-items: start; padding-bottom: 13px; border-bottom: 1px solid var(--workspace-line); }
-.card-heading p { margin: 0; font-size: 15px; font-weight: 680; }
-.card-heading small { display: block; margin-top: 4px; color: var(--workspace-muted); font-size: 11px; line-height: 1.5; }
-.card-heading > span { color: var(--workspace-muted); font-size: 11px; }
-.turnover-summary { text-align: end; }
-.turnover-summary strong { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.turnover-summary small { margin-top: 4px; }
-
-.market-turnover-chart { width: 100%; height: 162px; margin-top: 12px; }
-.turnover-card > :deep(.ant-skeleton), .index-card > :deep(.ant-skeleton) { margin-top: 14px; }
-
-.quick-index-list, .breadth-values {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 14px;
-}
-
-.index-quote, .breadth-metric, .sector-tile {
+.card-heading { min-height: 26px; padding-bottom: 5px; border-bottom: 1px solid var(--workspace-line); }
+.card-heading > div { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.card-heading p { margin: 0; font-size: .875rem; font-weight: 670; white-space: nowrap; }
+.card-heading small, .card-heading > span { color: var(--workspace-muted); font-size: .7rem; }
+.card-heading small, .card-heading > span, .index-quote-name, .sector-tile strong,
+.market-data-row strong, .market-data-row small, .market-data-row p {
   min-width: 0;
-  padding: 9px;
-  background: var(--workspace-raised);
-  border: 1px solid var(--workspace-line);
-  border-radius: var(--workspace-control-radius);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+
+.turnover-heading .turnover-meta, .turnover-heading .turnover-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+.turnover-summary { justify-items: end; text-align: end; }
+.turnover-summary strong { font-size: clamp(1.15rem, 2cqi, 1.65rem); font-weight: 690; line-height: 1.1; letter-spacing: -.035em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.turnover-summary small { max-width: 100%; }
+.market-turnover-chart { width: 100%; height: clamp(99px, 9cqi, 114px); margin-top: 4px; }
+.turnover-card > :deep(.ant-skeleton), .index-card > :deep(.ant-skeleton) { margin-top: 8px; }
+
+.quick-index-list, .breadth-values { display: grid; margin-top: 2px; }
+.index-quote, .breadth-metric { min-height: 30px; padding: 3px 0; }
+.index-quote + .index-quote, .breadth-metric + .breadth-metric { border-top: 1px solid var(--workspace-line); }
 
 .index-quote {
   --quote-color: var(--workspace-muted);
   display: grid;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
 }
 
 .index-quote-up { --quote-color: var(--theme-red); }
 .index-quote-down { --quote-color: var(--theme-green); }
-.index-quote-name { min-width: 0; color: var(--workspace-muted); font-size: 12px; overflow-wrap: anywhere; }
-.index-quote-value { font-size: clamp(16px, 1.2vw, 23px); line-height: 1.15; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.index-quote-change { display: inline-flex; align-items: center; gap: 5px; color: var(--quote-color); font-size: 12px; font-style: normal; font-weight: 630; font-variant-numeric: tabular-nums; }
+.index-quote-name, .breadth-metric span { color: var(--workspace-muted); font-size: .75rem; }
+.index-quote-value, .breadth-metric strong { font-size: .875rem; font-weight: 680; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.index-quote-change { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 4.45em; color: var(--quote-color); font-size: .75rem; font-style: normal; font-weight: 620; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .index-quote-direction { width: 6px; height: 2px; background: currentColor; }
 .index-quote-up .index-quote-direction, .index-quote-down .index-quote-direction { width: 0; height: 0; border-inline: 3px solid transparent; background: transparent; }
 .index-quote-up .index-quote-direction { border-bottom: 5px solid currentColor; }
 .index-quote-down .index-quote-direction { border-top: 5px solid currentColor; }
 
-.breadth-metric {
-  display: grid;
-  gap: 8px;
-  color: var(--breadth-color);
-}
-
+.breadth-metric { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--breadth-color); }
 .breadth-positive { --breadth-color: var(--theme-red); }
 .breadth-negative { --breadth-color: var(--theme-green); }
-.breadth-metric span { display: inline-flex; align-items: center; gap: 5px; color: var(--workspace-muted); font-size: 11px; }
-.breadth-metric span::before { content: ''; width: 5px; height: 5px; flex-shrink: 0; border-radius: 50%; background: var(--breadth-color); }
-.breadth-metric strong { justify-self: end; font-size: clamp(19px, 1.6vw, 25px); line-height: 1; font-variant-numeric: tabular-nums; }
-.breadth-limit strong { font-size: 19px; }
-.market-breadth-bar { display: flex; height: 8px; overflow: hidden; margin-top: 14px; background: var(--workspace-raised); border-radius: 999px; }
-.market-breadth-bar i { min-width: 0; transition: width .2s ease; }
+.breadth-metric span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.breadth-metric span::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--breadth-color); }
+.market-breadth-bar { display: flex; height: 5px; overflow: hidden; margin-top: 5px; background: var(--workspace-raised); border-radius: 999px; }
+.market-breadth-bar i { flex: none; min-width: 0; transition: width var(--workspace-response); }
+@media (prefers-reduced-motion: reduce) { .market-breadth-bar i { transition: none; } }
 .breadth-up { background: var(--theme-red); }
 .breadth-down { background: var(--theme-green); }
-.breadth-cache-note { display: block; margin-top: 8px; color: var(--workspace-muted); font-size: 12px; }
+.breadth-cache-note { display: block; margin-top: 4px; color: var(--workspace-muted); font-size: .68rem; }
 
 .sector-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 110px), 1fr));
-  gap: 8px;
-  max-height: 240px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+  gap: 5px;
+  max-height: 155px;
   padding: 1px;
-  margin-top: 14px;
+  margin-top: 7px;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--workspace-line) transparent;
@@ -408,65 +414,68 @@ onUnmounted(() => {
 }
 
 .sector-grid:focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: 3px; border-radius: 7px; }
-.sector-tile { --sector-color: var(--workspace-muted); display: grid; align-content: center; gap: 6px; min-height: 54px; color: var(--sector-color); }
+.sector-tile {
+  --sector-color: var(--workspace-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  min-width: 0;
+  min-height: 27px;
+  padding: 3px 6px;
+  color: var(--sector-color);
+  background: var(--workspace-raised);
+  border: 1px solid var(--workspace-line);
+  border-radius: 7px;
+}
 .sector-up { --sector-color: var(--theme-red); }
 .sector-down { --sector-color: var(--theme-green); }
-.sector-tile strong { overflow: hidden; color: var(--workspace-ink); font-size: 11px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
-.sector-change { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 12px; font-weight: 680; font-variant-numeric: tabular-nums; }
-.sector-change::before { content: ''; width: 12px; height: 3px; border-radius: 999px; background: currentColor; opacity: .55; }
-.sector-sort-label { padding: 4px 8px; background: var(--workspace-raised); border-radius: 5px; }
-@media (hover: hover) { .sector-tile:hover { border-color: var(--sector-color); } }
-@media (prefers-reduced-motion: reduce) { .market-breadth-bar i { transition: none; } }
+.sector-tile strong { color: var(--workspace-ink); font-size: .73rem; font-weight: 550; }
+.sector-change { flex: none; font-size: .73rem; font-weight: 660; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) { .sector-tile:hover { border-color: var(--sector-color); } }
 
-.signals-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.market-data-card { min-height: 300px; padding: clamp(14px, 1.2vw, 18px); }
-.market-data-card :deep(.ant-pagination) { display: flex; justify-content: end; margin: 16px 0 0; }
-.market-data-card :deep(.ant-empty), .sector-card :deep(.ant-empty) { margin: 30px 0 8px; }
-.market-data-card :deep(.ant-empty-description), .sector-card :deep(.ant-empty-description) { color: var(--workspace-muted); font-size: 13px; }
+.signals-grid { columns: 4 295px; column-gap: var(--home-card-gap); }
+.market-data-card { break-inside: avoid; margin-bottom: var(--home-card-gap); }
+.market-data-card :deep(.ant-pagination) { display: flex; justify-content: end; margin: 6px 0 0; }
+.market-data-card > :deep(.ant-skeleton) { margin-top: 7px; }
+.market-empty { margin: 5px 0 0; color: var(--workspace-muted); font-size: .75rem; }
 
 .market-data-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, .9fr) auto;
   align-items: baseline;
-  gap: 6px 14px;
-  padding: 13px 0;
+  gap: 6px;
+  padding: 6px 0;
   border-bottom: 1px solid var(--workspace-line);
 }
 
-.market-data-row:last-child { border-bottom: 0; }
-.market-data-row > div { grid-column: 1 / -1; }
-.market-data-row strong, .market-data-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.market-data-row strong { font-size: 14px; }
-.market-data-row small, .market-data-row p { color: var(--workspace-muted); font-size: 12px; line-height: 1.5; }
-.market-data-row small { margin-top: 3px; }
-.market-data-row p { grid-column: 1; margin: 0; overflow-wrap: anywhere; }
-.market-data-row b { grid-column: 2; justify-self: end; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-
-.popularity-row { grid-template-columns: 25px minmax(0, 1fr); }
-.popularity-row > div, .popularity-row b { grid-column: 2; }
-.rank-number { display: grid; place-items: center; width: 24px; height: 24px; color: var(--workspace-muted); background: var(--workspace-raised); border-radius: 50%; font-size: 12px; font-weight: 650; }
+.market-data-row:last-child { padding-bottom: 0; border-bottom: 0; }
+.market-data-row > div { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+.market-data-row strong { flex: none; max-width: 68%; font-size: .8rem; }
+.market-data-row small, .market-data-row p { margin: 0; color: var(--workspace-muted); font-size: .72rem; }
+.market-data-row b { justify-self: end; font-size: .75rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.popularity-row { grid-template-columns: 22px minmax(0, 1fr) auto; }
+.rank-number { display: grid; place-items: center; width: 21px; height: 21px; color: var(--workspace-muted); background: var(--workspace-raised); border-radius: 50%; font-size: .7rem; font-weight: 650; }
 .positive { color: var(--theme-red); }
 .negative { color: var(--theme-green); }
 
-@media (max-width: 1600px) {
-  .signals-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
-
-@media (max-width: 1200px) {
-  .market-dashboard { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: 'overview' 'intelligence' 'industry'; }
+@container (max-width: 880px) {
   .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .turnover-card { grid-column: 1 / -1; }
-  .signals-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-@media (max-width: 720px) {
+@container (max-width: 500px) {
+  .overview-grid { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+  .pulse-actions { gap: 6px; }
+  .connection-status span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .card-heading > div { gap: 4px; }
+  .index-quote { gap: 4px; }
+  .index-quote-change { min-width: 0; }
+  .index-quote-direction { display: none; }
+}
+
+@container (max-width: 350px) {
   .overview-grid { grid-template-columns: minmax(0, 1fr); }
-  .signals-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sector-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .market-turnover-chart { height: 145px; }
-}
-
-@media (max-width: 420px) {
-  .signals-grid { grid-template-columns: minmax(0, 1fr); }
+  .review-link-label { display: none; }
 }
 </style>

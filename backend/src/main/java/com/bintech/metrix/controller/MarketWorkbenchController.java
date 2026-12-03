@@ -6,6 +6,7 @@ import cn.dev33.satoken.stp.StpUtil;
 import com.bintech.metrix.annotation.CheckConfig;
 import com.bintech.metrix.dto.response.ApiResponse;
 import com.bintech.metrix.dto.response.MarketWorkbenchResponse;
+import com.bintech.metrix.dto.response.MarketWorkbenchValuation;
 import com.bintech.metrix.dto.response.PortfolioAccountSummary;
 import com.bintech.metrix.dto.response.PortfolioHoldingVO;
 import com.bintech.metrix.enums.ConfigType;
@@ -39,6 +40,12 @@ public class MarketWorkbenchController {
     @SaCheckPermission("market:workbench:view")
     public ApiResponse<Map<String, Object>> intraday(@RequestParam String thscode) {
         return ApiResponse.success(marketWorkbenchService.intraday(thscode));
+    }
+
+    @GetMapping("/valuation")
+    @SaCheckPermission("market:workbench:view")
+    public ApiResponse<MarketWorkbenchValuation> valuation(@RequestParam String thscode) {
+        return ApiResponse.success(marketWorkbenchService.valuation(thscode));
     }
 
     @GetMapping("/holdings")

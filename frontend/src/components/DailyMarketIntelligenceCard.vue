@@ -1,21 +1,35 @@
 <template>
-  <article class="intelligence-card" :aria-label="t('dailyMarket.title')" :aria-busy="pending">
-    <header><div><p class="eyebrow">{{ t('dailyMarket.eyebrow') }}</p><h3>{{ t('dailyMarket.title') }}</h3></div><a-tag v-if="report" :color="riskColor(effectiveRisk)">{{ t('dailyMarket.risk') }} · {{ label(effectiveRisk) }}</a-tag></header>
-    <a-skeleton v-if="!report && pending" active :paragraph="{ rows: 6 }" />
-    <div v-else-if="!report" role="status" class="empty-state"><p>{{ t('dailyMarket.unavailable') }}</p><a-button size="small" @click="load">{{ t('dailyMarket.retry') }}</a-button></div>
+  <article class="intelligence-card" :class="{'intelligence-status': !report}" :aria-label="t('dailyMarket.title')" :aria-busy="pending">
+    <header><h3>{{ t('dailyMarket.title') }}</h3><a-tag v-if="report" :color="riskColor(effectiveRisk)">{{ t('dailyMarket.risk') }} · {{ label(effectiveRisk) }}</a-tag></header>
+    <a-skeleton v-if="!report && pending" class="summary-skeleton" active :title="false" :paragraph="{rows: 1, width: '100%'}" />
+    <div v-else-if="!report" class="empty-state">
+      <p role="status" :title="t('dailyMarket.unavailable')">{{ t('dailyMarket.unavailable') }}</p>
+      <a-button size="small" @click="load">{{ t('dailyMarket.retry') }}</a-button>
+    </div>
     <template v-if="report">
       <p v-if="stale || error" class="quality-warning" role="status">{{ t(stale ? 'dailyMarket.stale' : 'dailyMarket.refreshFailed') }}</p>
-      <div class="core-judgment"><strong>{{ label(market.marketBreadth) }}</strong><span>{{ label(market.sentiment) }}</span></div>
-      <p class="cycle-line">{{ label(regime.label) }} <small>{{ t('dailyMarket.confidence') }} · {{ label(unreliable ? 'LOW' : regime.confidence) }}</small></p>
-      <dl class="metrics-grid">
-        <div><dt><router-link to="/market-review">{{ t('dailyMarket.turnover') }}</router-link></dt><dd>{{ compactMoney(market.totalTurnover) }}</dd><small>{{ t('dailyMarket.previous') }} {{ pct(market.turnoverChangePct) }}</small></div>
-        <div><dt>{{ t('dailyMarket.upDown') }}</dt><dd>{{ number(market.upCount, 0) }} / {{ number(market.downCount, 0) }}</dd><small>{{ t('dailyMarket.flat') }} {{ number(market.flatCount, 0) }} · {{ t('dailyMarket.ratio') }} {{ number(market.upDownRatio) }}</small></div>
-      </dl>
-      <div class="indices-strip"><span v-for="index in market.indices" :key="index.symbol">{{ t(`dailyMarket.indices.${index.symbol}`) }} <b :class="tone(index.changePct)">{{ pct(index.changePct) }}</b><small v-if="index.date !== market.date">{{ index.date || t('dailyMarket.missing') }}</small></span></div>
-      <div class="portfolio-block"><router-link to="/portfolio">{{ t('dailyMarket.portfolio') }}</router-link><p v-if="!portfolio.holdingCount">{{ t('dailyMarket.noHoldings') }}</p><template v-else><dl class="metrics-grid"><div><dt>{{ t('dailyMarket.marketValue') }}</dt><dd>{{ compactMoney(portfolio.marketValue) }}</dd></div><div><dt>{{ t('dailyMarket.dailyPnl') }}</dt><dd :class="tone(portfolio.dailyPnl)">{{ compactMoney(portfolio.dailyPnl) }}</dd></div></dl><p>{{ t('dailyMarket.dailyReturn') }} {{ pct(portfolio.dailyReturnPct) }} · {{ t('dailyMarket.floatingReturn') }} {{ pct(portfolio.floatingPnlPct) }}</p><small>{{ label(portfolio.relativeStrength) }} · {{ label(portfolio.riskExposure) }}</small></template></div>
-      <div class="action-block"><strong>{{ label(unreliable ? 'WAIT_CONFIRMATION' : report.todayAction.label) }}</strong><p>{{ note(unreliable ? 'REASON_WAIT_CONFIRMATION' : report.todayAction.reason) }}</p></div>
-      <ul class="highlights"><li v-for="code in report.highlights.slice(0, 3)" :key="code">{{ note(code) }}</li></ul>
-      <footer><small>{{ market.date }} · {{ label(market.phase) }}<br>{{ t('dailyMarket.scope') }} · {{ t('dailyMarket.updated') }} {{ timestamp(report.asOf) }}</small><a-button type="link" size="small" @click="expanded = true">{{ t('dailyMarket.details') }}</a-button></footer>
+      <div class="intelligence-summary">
+        <div class="market-summary">
+          <div class="core-judgment"><strong>{{ label(market.marketBreadth) }}</strong><span>{{ label(market.sentiment) }}</span></div>
+          <p class="cycle-line">{{ label(regime.label) }} <small>{{ t('dailyMarket.confidence') }} · {{ label(unreliable ? 'LOW' : regime.confidence) }}</small></p>
+          <dl class="metrics-grid">
+            <div><dt><router-link to="/market-review">{{ t('dailyMarket.turnover') }}</router-link></dt><dd>{{ compactMoney(market.totalTurnover) }}</dd><small>{{ t('dailyMarket.previous') }} {{ pct(market.turnoverChangePct) }}</small></div>
+            <div><dt>{{ t('dailyMarket.upDown') }}</dt><dd>{{ number(market.upCount, 0) }} / {{ number(market.downCount, 0) }}</dd><small>{{ t('dailyMarket.flat') }} {{ number(market.flatCount, 0) }} · {{ t('dailyMarket.ratio') }} {{ number(market.upDownRatio) }}</small></div>
+          </dl>
+          <div class="indices-strip"><span v-for="index in market.indices" :key="index.symbol">{{ t(`dailyMarket.indices.${index.symbol}`) }} <b :class="tone(index.changePct)">{{ pct(index.changePct) }}</b><small v-if="index.date !== market.date">{{ index.date || t('dailyMarket.missing') }}</small></span></div>
+        </div>
+        <div class="portfolio-block"><router-link to="/portfolio">{{ t('dailyMarket.portfolio') }}</router-link><p v-if="!portfolio.holdingCount">{{ t('dailyMarket.noHoldings') }}</p><template v-else><dl class="metrics-grid"><div><dt>{{ t('dailyMarket.marketValue') }}</dt><dd>{{ compactMoney(portfolio.marketValue) }}</dd></div><div><dt>{{ t('dailyMarket.dailyPnl') }}</dt><dd :class="tone(portfolio.dailyPnl)">{{ compactMoney(portfolio.dailyPnl) }}</dd></div></dl><p>{{ t('dailyMarket.dailyReturn') }} {{ pct(portfolio.dailyReturnPct) }} · {{ t('dailyMarket.floatingReturn') }} {{ pct(portfolio.floatingPnlPct) }}</p><small>{{ label(portfolio.relativeStrength) }} · {{ label(portfolio.riskExposure) }}</small></template></div>
+        <div class="action-summary">
+          <div class="action-block"><strong>{{ label(unreliable ? 'WAIT_CONFIRMATION' : report.todayAction.label) }}</strong><p>{{ note(unreliable ? 'REASON_WAIT_CONFIRMATION' : report.todayAction.reason) }}</p></div>
+          <ul class="highlights"><li v-for="code in report.highlights.slice(0, 3)" :key="code">{{ note(code) }}</li></ul>
+        </div>
+      </div>
+      <footer>
+        <small :title="`${market.date} · ${label(market.phase)} · ${t('dailyMarket.scope')} · ${t('dailyMarket.updated')} ${timestamp(report.asOf)}`">
+          {{ market.date }} · {{ label(market.phase) }} · {{ t('dailyMarket.scope') }} · {{ t('dailyMarket.updated') }} {{ timestamp(report.asOf) }}
+        </small>
+        <a-button type="link" size="small" @click="expanded = true">{{ t('dailyMarket.details') }}</a-button>
+      </footer>
       <small v-if="report.dataQuality.missingFields.length" class="missing-note">{{ t('dailyMarket.partial') }}</small>
     </template>
   </article>
@@ -143,17 +157,64 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer); controller?.abort(
 </script>
 
 <style scoped>
-.intelligence-card { min-width: 0; padding: var(--home-card-padding, 18px); background: var(--theme-surface, #fff); border: 1px solid var(--theme-line, #e1e7f0); border-top: 3px solid var(--workspace-chart); border-radius: var(--workspace-radius); box-shadow: var(--workspace-shadow); color: var(--theme-text, #263957); }
-header, footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-h3, p { margin: 0; } h3 { font-size: 17px; } .eyebrow, small, dt, .muted { color: var(--theme-muted, #7c899d); font-size: 11px; } .eyebrow { letter-spacing: .06em; margin-bottom: 4px; }
-.core-judgment { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; margin-top: 12px; } .core-judgment strong { min-width: 0; font-size: 25px; overflow-wrap: anywhere; } .core-judgment span { font-size: 12px; }
-.cycle-line { margin: 3px 0 12px; font-size: 13px; } .cycle-line small { margin-left: 5px; }
-.metrics-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0; } .metrics-grid div { min-width: 0; } dd { margin: 3px 0; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.indices-strip { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 10px; font-size: 10px; padding-bottom: 10px; } .indices-strip b { font-weight: 500; } .indices-strip small { display: block; }
-.portfolio-block { border-top: 1px solid var(--theme-line, #e1e7f0); padding-top: 9px; font-size: 11px; } .portfolio-block > a { font-size: 12px; font-weight: 600; } .portfolio-block p { line-height: 1.8; }
-.action-block { background: var(--workspace-soft-accent); padding: 12px; margin: 14px 0; border-radius: 8px; font-size: 12px; } .action-block p { color: var(--theme-muted, #7c899d); margin-top: 4px; font-size: 11px; line-height: 1.6; }
-.highlights { padding-left: 15px; font-size: 11px; line-height: 1.7; margin: 10px 0; } .highlights li + li { margin-top: 4px; }
-footer { border-top: 1px solid var(--theme-line, #e1e7f0); padding-top: 9px; } .missing-note { display: block; margin-top: 6px; } .quality-warning { color: var(--theme-amber); background: var(--theme-amber-surface); border-radius: 6px; padding: 7px; font-size: 11px; margin-top: 10px; } .empty-state { padding: 50px 10px; text-align: center; } .empty-state p { margin-bottom: 16px; }
+.intelligence-card { min-width: 0; padding: var(--home-card-padding, 18px); background: var(--theme-surface, #fff); border: 1px solid var(--theme-line, #e1e7f0); border-radius: var(--home-card-radius, var(--workspace-radius)); box-shadow: var(--workspace-shadow); color: var(--theme-text, #263957); }
+header, footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+h3, p { margin: 0; }
+h3 { font-size: .875rem; font-weight: 670; white-space: nowrap; }
+small, dt, .muted { color: var(--workspace-muted); font-size: .75rem; }
+
+.intelligence-status { display: flex; align-items: center; gap: 12px; }
+.intelligence-status header { flex: none; }
+.summary-skeleton { flex: 1; min-width: 0; }
+.summary-skeleton :deep(.ant-skeleton-paragraph) { margin: 0; }
+.summary-skeleton :deep(.ant-skeleton-paragraph > li) { height: 12px; }
+.empty-state { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
+.empty-state p, footer small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty-state p { flex: 1; color: var(--workspace-muted); font-size: .75rem; }
+.empty-state :deep(.ant-btn) { flex: none; }
+
+.intelligence-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, .9fr) minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.market-summary, .portfolio-block, .action-summary {
+  min-width: 0;
+  padding: 8px;
+  background: var(--workspace-raised);
+  border-radius: var(--workspace-control-radius);
+}
+
+.core-judgment { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 7px; }
+.core-judgment strong { min-width: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.core-judgment span, .cycle-line { font-size: .75rem; }
+.cycle-line small { margin-left: 4px; }
+.metrics-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 5px 0; }
+dd { margin: 2px 0; font-size: .875rem; font-weight: 640; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.indices-strip { display: flex; flex-wrap: wrap; gap: 3px 8px; font-size: .7rem; }
+.indices-strip span { white-space: nowrap; }
+.indices-strip b { font-weight: 570; }
+.indices-strip small { margin-inline-start: 3px; }
+.portfolio-block { font-size: .75rem; }
+.portfolio-block > a { font-weight: 650; }
+.action-block { font-size: .75rem; }
+.action-block p { margin-top: 2px; color: var(--workspace-muted); }
+.highlights { padding-inline-start: 15px; margin: 4px 0 0; font-size: .7rem; line-height: 1.45; }
+footer { margin-top: 5px; }
+footer :deep(.ant-btn) { flex: none; }
+.missing-note { display: block; margin-top: 2px; }
+.quality-warning { color: var(--theme-amber); background: var(--theme-amber-surface); border-radius: 6px; padding: 4px 6px; font-size: .75rem; margin-top: 5px; }
+
+@container (max-width: 800px) {
+  .intelligence-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .action-summary { grid-column: 1 / -1; }
+}
+
+@container (max-width: 500px) {
+  .intelligence-summary { grid-template-columns: minmax(0, 1fr); }
+}
 .positive { color: var(--theme-red); } .negative { color: var(--theme-green); }
 .intelligence-details { color: var(--theme-text, #263957); line-height: 1.7; } .intelligence-details section { padding: 18px 0; border-bottom: 1px solid var(--theme-line, #e1e7f0); } .intelligence-details h3 { margin-bottom: 12px; } .intelligence-details p { margin: 10px 0; } .intelligence-details ul { padding-left: 20px; } .intelligence-details small { display: block; } .intelligence-details .muted { font-size: 12px; }
 .details-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } .table-scroll { overflow-x: auto; max-width: 100%; } table { width: 100%; border-collapse: collapse; font-size: 12px; } td, th { text-align: left; padding: 10px; border-bottom: 1px solid var(--theme-line, #e1e7f0); white-space: nowrap; } th { background: var(--workspace-soft-accent); } .history-chart { height: 260px; width: 100%; }

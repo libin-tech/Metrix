@@ -1,9 +1,12 @@
 <template>
-  <div class="analysis-page">
-    <div class="analysis-layout">
+  <div class="workspace-records-page analysis-page">
+    <header class="workspace-page-header">
+      <h1 class="workspace-title">{{ $t('menu.analysis') }}</h1>
+    </header>
+    <div class="workspace-split workspace-records-split">
       <!-- 左侧：分析记录列表 -->
       <div class="left-panel">
-        <a-card :title="$t('analysis.records')" :bordered="false" class="records-card" :body-style="{ flex: '1', overflow: 'hidden', display: 'flex', flexDirection: 'column' }">
+        <a-card :title="$t('analysis.records')" :bordered="false" class="workspace-records-card records-card">
           <template #extra>
             <a-button type="text" size="small" class="records-refresh-button" @click="refreshRecords">
               <ReloadOutlined /> {{ $t('analysis.refresh') }}
@@ -11,7 +14,7 @@
           </template>
 
           <!-- 分析记录列表 -->
-          <div v-if="analysisRecords.length > 0" class="records-list" role="region" :aria-label="$t('analysis.records')" tabindex="0" @scroll="handleScroll">
+          <div v-if="analysisRecords.length > 0" class="workspace-record-scroll records-list" role="region" :aria-label="$t('analysis.records')" tabindex="0" @scroll="handleScroll">
             <a-list :data-source="analysisRecords">
               <template #renderItem="{ item }">
                 <a-list-item
@@ -21,26 +24,28 @@
                   }"
                   @click="selectRecord(item)"
                 >
-                  <div class="record-title">
-                    <LoadingOutlined v-if="item.status === 'ANALYZING'" class="loading-spinner" />
-                    <span v-else :class="['status-dot', item.status.toLowerCase()]"></span>
-                    <span class="stock-code">{{ item.stockCode }}</span>
-                    <span class="stock-name" :title="item.stockName">{{ item.stockName }}</span>
-                    <a-tag v-if="item.isHolding" color="blue" class="holding-tag">{{ $t('analysis.holdingTag') }}</a-tag>
-                  </div>
-                  <div class="record-details">
-                    <time class="time-info" :datetime="item.createTime">{{ formatTime(item.createTime) }}</time>
-                    <span v-if="item.duration" class="duration">{{ item.duration }}{{ $t('analysis.seconds') }}</span>
-                    <a-button type="text" danger size="small" class="delete-btn" :aria-label="$t('analysis.deleteRecord')" @click.stop="handleDelete(item.id)">
-                      <DeleteOutlined />
-                    </a-button>
-                  </div>
+                  <button type="button" class="record-open" :aria-current="selectedRecord?.id === item.id ? 'true' : undefined" @click.stop="selectRecord(item)">
+                    <span class="record-title">
+                      <LoadingOutlined v-if="item.status === 'ANALYZING'" class="loading-spinner" />
+                      <span v-else :class="['status-dot', item.status.toLowerCase()]" aria-hidden="true"></span>
+                      <span class="stock-name" :title="item.stockName">{{ item.stockName }}</span>
+                      <a-tag v-if="item.isHolding" color="blue" class="holding-tag">{{ $t('analysis.holdingTag') }}</a-tag>
+                    </span>
+                    <span class="record-details">
+                      <span class="stock-code">{{ item.stockCode }}</span>
+                      <time class="time-info" :datetime="item.createTime" :title="formatTime(item.createTime)">{{ formatTime(item.createTime, recordTimeOptions) }}</time>
+                      <span v-if="item.duration" class="duration">{{ item.duration }}{{ $t('analysis.seconds') }}</span>
+                    </span>
+                  </button>
+                  <a-button type="text" danger size="small" class="delete-btn" :aria-label="$t('analysis.deleteRecord')" @click.stop="handleDelete(item.id)">
+                    <DeleteOutlined />
+                  </a-button>
                 </a-list-item>
               </template>
             </a-list>
-            <div v-if="allLoaded" class="end-hint end-loaded">—— 已经到底了 ——</div>
-            <div v-else-if="loadingMore" class="end-hint"><LoadingOutlined /> 加载中...</div>
-            <div v-else class="end-hint end-more" @click="loadMore(false)">↓ 点击加载更多</div>
+            <div v-if="allLoaded" class="end-hint end-loaded">{{ $t('common.listEnd') }}</div>
+            <div v-else-if="loadingMore" class="end-hint"><LoadingOutlined /> {{ $t('common.listLoading') }}</div>
+            <button v-else type="button" class="end-hint end-more" @click="loadMore(false)">{{ $t('common.loadMore') }}</button>
           </div>
 
           <div v-if="analysisRecords.length === 0" class="empty-tip">
@@ -55,7 +60,7 @@
       <div class="right-panel">
         <!-- 右上：分析操作区 -->
         <div class="top-section">
-          <a-card :title="$t('menu.analysis')" class="analysis-form-card">
+          <a-card :title="$t('analysis.startAnalysis')" class="analysis-form-card">
             <a-form :model="form" layout="horizontal" class="analysis-form-inline">
               <a-form-item class="form-item-compact">
                 <a-auto-complete
@@ -89,24 +94,20 @@
 
         <!-- 右下：分析结果概览 -->
         <div class="bottom-section">
-          <a-card 
-            v-if="selectedRecord" 
-            :bordered="false"
-            class="result-card"
-          >
-            <template #title>
+          <a-card :bordered="false" class="workspace-records-card result-card">
+            <template v-if="selectedRecord" #title>
               <div class="brief-heading">
                 <div>
                   <p class="brief-kicker">{{ $t('analysis.researchBrief') }}</p>
                   <div class="brief-identity">
                     <span>{{ selectedRecord.stockCode }}</span>
-                    <strong>{{ selectedRecord.stockName }}</strong>
+                    <strong :title="selectedRecord.stockName">{{ selectedRecord.stockName }}</strong>
                   </div>
                 </div>
                 <time>{{ formatTime(selectedRecord.createTime) }}</time>
               </div>
             </template>
-            <template #extra>
+            <template v-if="selectedRecord" #extra>
               <a-space class="brief-actions">
                 <a-button
                   v-if="selectedRecord?.status === 'COMPLETED'"
@@ -121,7 +122,14 @@
                 </a-button>
               </a-space>
             </template>
-            <div v-if="analysisOverview" class="overview-content">
+            <div
+              v-if="selectedRecord && analysisOverview"
+              :key="`analysis-${selectedRecord.id}`"
+              class="workspace-record-scroll overview-content"
+              tabindex="0"
+              role="region"
+              :aria-label="$t('analysis.researchBrief')"
+            >
 
               <!-- ===== 全宽：价格概览条 ===== -->
               <div class="price-hero" v-if="analysisOverview.realTimeMarket">
@@ -828,10 +836,11 @@ const handleDelete = async (id) => {
  }
 };
 
-const formatTime = (time) => {
- if (!time)
- return '-';
- return new Date(time).toLocaleString('zh-CN');
+const recordTimeOptions = {
+  year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
+};
+const formatTime = (time, options) => {
+  return time ? new Date(time).toLocaleString('zh-CN', options) : '-';
 };
 const formatDateTime = (time) => {
  if (!time) return '-';
@@ -1141,39 +1150,7 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.analysis-page {
-  height: calc(100dvh - 142px);
-  min-height: 540px;
-}
-
-.analysis-layout {
-  display: grid;
-  grid-template-columns: clamp(400px, 44%, 438px) minmax(0, 1fr);
-  gap: 16px;
-  height: 100%;
-  overflow: hidden;
-}
-
-/* 左侧面板 */
-.left-panel {
-  height: 100%;
-  overflow: hidden;
-}
-
-.records-card {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-.records-card :deep(.ant-card-body) {
-  flex: 1;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: 14px;
-}
+.records-card :deep(.ant-card-body) { padding: 7px; }
 
 .queue-status {
   font-size: 12px;
@@ -1252,18 +1229,10 @@ onUnmounted(() => {
   background: var(--theme-raised, #fffbe6) !important;
 }
 
-.records-list {
-  flex: 1;
-  overflow: auto;
-  min-height: 0;
-}
-
-.records-list :deep(.ant-list-items) { min-width: 390px; }
-
 .records-list :deep(.ant-list-item) {
-  gap: 8px;
-  margin: 3px 0;
-  padding: 10px;
+  gap: 4px;
+  margin: 2px 0;
+  padding: 5px 6px;
   cursor: pointer;
   transition: all 0.3s;
   border-radius: var(--workspace-control-radius);
@@ -1283,45 +1252,52 @@ onUnmounted(() => {
   align-items: center;
   flex: 1;
   min-width: 0;
-  gap: 6px;
+  gap: 4px;
   white-space: nowrap;
 }
 
 .stock-code {
   flex-shrink: 0;
-  font-weight: bold;
-  color: var(--theme-text, #333);
+  color: var(--workspace-muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
 }
 
 .stock-name {
   min-width: 0;
   overflow: hidden;
   color: var(--theme-text, #666);
-  font-size: 14px;
+  font-size: .875rem;
+  font-weight: 650;
   text-overflow: ellipsis;
 }
 
 .holding-tag {
   flex-shrink: 0;
-  margin-inline: auto 0;
-  font-size: 11px;
-  line-height: 18px;
-  vertical-align: middle;
+  margin: 0;
+  padding-inline: 4px;
+  font-size: 10px;
+  line-height: 15px;
 }
 
 .record-details {
   display: flex;
   align-items: center;
-  flex-shrink: 0;
-  gap: 6px;
+  min-width: 0;
+  gap: 4px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.time-info {
-  color: var(--theme-muted, #999);
-  font-size: 12px;
+.record-details .time-info {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--workspace-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
 }
+
+.record-details .duration { flex: none; font-size: 11px; }
 
 .duration {
  color: var(--theme-blue, #1890ff);
@@ -1351,8 +1327,8 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 40px;
-  color: var(--theme-muted, #999);
+  padding: 16px var(--workspace-panel-padding);
+  color: var(--workspace-muted);
 }
 
 .end-hint {
@@ -1372,8 +1348,8 @@ onUnmounted(() => {
 }
 
 .empty-tip :deep(.anticon) {
-  font-size: 48px;
-  margin-bottom: 16px;
+  font-size: 25px;
+  margin-bottom: 5px;
 }
 
 .empty-tip p {
@@ -1388,10 +1364,7 @@ onUnmounted(() => {
 .right-panel {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  height: 100%;
-  min-height: 500px;
-  overflow: hidden;
+  gap: var(--workspace-gap);
 }
 
 .top-section {
@@ -1487,34 +1460,7 @@ onUnmounted(() => {
 }
 
 /* 右下：分析结果概览 */
-.bottom-section {
-  flex: 1;
-  overflow-y: auto;
-  min-height: 300px;
-}
-
-.result-card {
-  height: 100%;
-  min-height: 300px;
-  border-radius: 12px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.result-card :deep(.ant-card-body) {
-  flex: 1;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
-.overview-content {
-  flex: 1;
-  overflow-y: auto;
-  padding: 6px 8px;
-}
+.bottom-section { flex: 1; min-width: 0; min-height: 0; }
 
 /* ===== 三栏布局 ===== */
 .overview-cols {
@@ -2362,8 +2308,8 @@ onUnmounted(() => {
 }
 
 .empty-result :deep(.anticon) {
-  font-size: 48px;
-  margin-bottom: 16px;
+  font-size: 25px;
+  margin-bottom: 5px;
 }
 
 .empty-result p {
@@ -2555,15 +2501,6 @@ onUnmounted(() => {
 }
 
 @media (max-width: 768px) {
-  .analysis-layout {
-    grid-template-columns: 1fr;
-  }
-  
-  .left-panel,
-  .right-panel {
-    height: auto;
-  }
-  
   .metrics-grid {
     grid-template-columns: 1fr;
   }
@@ -2973,27 +2910,27 @@ onUnmounted(() => {
 .records-card,
 .analysis-form-card,
 .result-card { box-shadow: none; }
-.analysis-form-card { border: 1px solid var(--theme-line, #e2e8f1); border-radius: 14px; }
+.analysis-form-card { border-radius: var(--workspace-radius); }
 .result-card { background: transparent; }
-.right-panel { gap: 28px; }
-.result-card :deep(.ant-card-head) { min-height: 82px; padding: 0 16px 0 4px; border-bottom: 1px solid var(--theme-line, #dfe6ef); }
-.result-card :deep(.ant-card-head-title) { padding: 18px 0; overflow: visible; white-space: normal; }
+.result-card :deep(.ant-card-head) { min-height: 48px; padding: 0 2px; border-bottom: 1px solid var(--theme-line, #dfe6ef); }
+.result-card :deep(.ant-card-head-title) { min-width: 0; padding: 7px 0; }
 .result-card :deep(.ant-card-extra), .records-card :deep(.ant-card-extra) { display: flex; align-items: center; padding: 0; }
-.result-card :deep(.ant-card-extra) { padding-left: 24px; }
-.result-card :deep(.ant-card-body) { overflow: hidden; padding: 0; }
-.brief-heading { display: flex; align-items: center; justify-content: space-between; gap: 28px; }
+.result-card :deep(.ant-card-extra) { padding-left: 8px; }
+.result-card :deep(.ant-card-body) { padding: 0; }
+.brief-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.brief-heading > div { min-width: 0; }
 .brief-kicker { margin: 0 0 5px; color: var(--theme-muted, #72809a); font-size: 10px; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
-.brief-identity { display: flex; align-items: baseline; gap: 10px; color: var(--theme-text, #17263d); }
+.brief-identity { display: flex; align-items: baseline; gap: 6px; min-width: 0; color: var(--theme-text, #17263d); }
 .brief-identity span { color: var(--theme-muted, #667894); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
-.brief-identity strong { font-size: 23px; letter-spacing: -.035em; }
+.brief-identity strong { font-size: 1.1rem; letter-spacing: -.025em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brief-heading time { color: var(--theme-muted, #8491a5); font-size: 12px; white-space: nowrap; }
 .brief-actions :deep(.ant-btn) { margin-left: 2px; }
-.records-card :deep(.ant-card-head) { display: flex; align-items: center; min-height: 62px; padding: 0 18px; border-bottom: 1px solid var(--theme-line, #e1e7ef); }
+.records-card :deep(.ant-card-head) { display: flex; align-items: center; min-height: 40px; padding: 0 10px; border-bottom: 1px solid var(--theme-line, #e1e7ef); }
 .records-card :deep(.ant-card-head-title) { padding: 0; }
-.records-card :deep(.ant-card-extra) { padding-left: 18px; }
+.records-card :deep(.ant-card-extra) { padding-left: 6px; }
 .records-refresh-button { color: var(--theme-muted, #5a7198); }
-.overview-content { padding: 28px 4px 0; }
-.price-hero { padding: 23px 26px; margin: 0 0 26px; color: var(--theme-text, #182a45); background: var(--workspace-soft-accent); border: 1px solid var(--theme-line, #dbe5f1); border-radius: 16px; }
+.overview-content { padding: 9px 0 0; }
+.price-hero { padding: var(--workspace-panel-padding); margin: 0 0 var(--workspace-gap); color: var(--theme-text, #182a45); background: var(--workspace-soft-accent); border: 1px solid var(--theme-line, #dbe5f1); border-radius: 16px; }
 .ph-label, .ph-stat-label, .ph-vol-label { color: var(--theme-muted, #72819a); }
 .ph-price { color: var(--theme-text, #1f3151); }
 .ph-price.up, .ph-change-pct.up, .ph-change-amt.up, .ph-stat-value.high { color: var(--theme-red, #c94755); }
@@ -3001,14 +2938,16 @@ onUnmounted(() => {
 .ph-change-amt { color: var(--theme-muted, #697b94); opacity: 1; }
 .price-hero-change, .price-hero-stats, .price-hero-volume { border-left-color: var(--theme-line, #ced9e8); }
 .ph-stock-code, .ph-stock-name { color: var(--theme-text, #263a59); }
-.overview-cols { grid-template-columns: minmax(0, 1.12fr) minmax(300px, .88fr); gap: 38px; }
+.overview-cols { grid-template-columns: minmax(0, 1.12fr) minmax(300px, .88fr); gap: var(--workspace-gap); }
 .overview-col { gap: 0; }
-.overview-col:nth-child(3) { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(280px, .8fr); gap: 38px; }
-.overview-section { padding: 22px 0; background: transparent; border: 0; border-top: 1px solid var(--theme-line, #dfe6ef); border-radius: 0; }
-.overview-col:first-child .overview-section:first-child { padding: 22px; background: var(--theme-raised, #f0f4fa); border: 0; border-radius: 15px; }
-.section-title { gap: 8px; margin-bottom: 14px; color: var(--theme-text, #40536f); font-size: 11px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; }
+.overview-col:nth-child(3) { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(280px, .8fr); gap: var(--workspace-gap); }
+.overview-col:empty { display: none; }
+.overview-cols:has(> .overview-col:nth-child(2):empty) > .overview-col:first-child { grid-column: 1 / -1; }
+.overview-section { padding: 8px 0; background: transparent; border: 0; border-top: 1px solid var(--theme-line, #dfe6ef); border-radius: 0; }
+.overview-col:first-child .overview-section:first-child { padding: var(--workspace-panel-padding); background: var(--theme-raised, #f0f4fa); border: 0; border-radius: 15px; }
+.section-title { gap: 5px; margin-bottom: 6px; color: var(--theme-text, #40536f); font-size: 11px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; }
 .section-title :deep(svg) { color: var(--theme-blue, #6884b9); font-size: 15px; }
-.core-insight-text { color: var(--theme-text, #35445b); font-size: 14px; line-height: 1.82; }
+.core-insight-text { padding: 7px; color: var(--workspace-ink); font-size: .85rem; line-height: 1.65; }
 .sectors-inline :deep(.ant-tag) { padding: 3px 9px; margin: 0; color: var(--theme-blue, #49658f); background: var(--theme-raised, #edf3fb); border: 0; border-radius: 999px; }
 .sr-card, .cc-cell { background: var(--theme-raised, #f5f7fa); }
 .bp-grid { gap: 9px; }
@@ -3028,28 +2967,34 @@ onUnmounted(() => {
 }
 
 @media (max-width: 768px) {
-  .analysis-page { height: auto; min-height: calc(100vh - 76px); overflow: visible; }
-  .analysis-layout, .right-panel { gap: 20px; }
   .brief-heading { align-items: start; flex-direction: column; gap: 4px; }
-  .brief-identity strong { font-size: 20px; }
+  .brief-identity strong { font-size: 1rem; }
   .result-card :deep(.ant-card-head) { min-height: auto; padding: 0; }
-  .result-card :deep(.ant-card-extra) { padding: 0 0 14px; }
-  .result-card :deep(.ant-card-extra) { padding-left: 0; }
-  .overview-content { padding: 22px 0 0; }
-  .price-hero { padding: 20px; }
+  .result-card :deep(.ant-card-extra) { padding: 0 0 7px; }
 }
 
-.records-card, .analysis-form-card, .result-card { background: var(--workspace-surface); }
+.records-card, .analysis-form-card, .result-card { background: var(--workspace-surface); border-radius: var(--workspace-radius); }
+.end-more { width: 100%; border: 0; background: transparent; }
+.record-open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+  padding: 2px 0;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+@media (hover: none) { .delete-btn { opacity: 1; } }
 .records-refresh-button { color: var(--workspace-accent); }
-.analysis-form-card :deep(.ant-card-body) { padding: 16px clamp(12px, 2vw, 22px); }
-.result-card { padding-inline: clamp(12px, 2vw, 20px); }
-
-@media (max-width: 900px) {
-  .analysis-page { height: auto; min-height: 0; }
-  .analysis-layout { grid-template-columns: minmax(0, 1fr); height: auto; overflow: visible; }
-  .left-panel, .right-panel, .records-card { height: auto; }
-  .records-list { max-height: 320px; }
-}
+.analysis-form-card :deep(.ant-card-body) { padding: 7px var(--workspace-panel-padding); }
+.result-card { padding: 0 var(--workspace-panel-padding) var(--workspace-panel-padding); }
 
 </style>
 

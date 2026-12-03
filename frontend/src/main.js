@@ -1,4 +1,4 @@
-import {createApp} from 'vue'
+import {createApp, watch} from 'vue'
 import App from './App.vue'
 import router from './router'
 import Antd from 'ant-design-vue'
@@ -15,6 +15,7 @@ import 'markstream-vue/index.css'
 marked.use({gfm: true, breaks: true})
 
 initializeTheme()
+watch(i18n.global.locale, language => { document.documentElement.lang = language }, {immediate: true})
 
 const app = createApp(App)
 app.use(router)
