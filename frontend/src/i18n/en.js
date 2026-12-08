@@ -1,7 +1,4 @@
-import dailyMarket from './dailyMarket.en.js'
-
 export default {
-  dailyMarket,
   landing: {
     navigation: 'Website navigation', navigationFeatures: 'Features', navigationAdvantages: 'Why Metrix', navigationGuide: 'Quick start',
     login: 'Log in', startNow: 'Get started', exploreFeatures: 'Explore Metrix online',
@@ -269,6 +266,15 @@ export default {
     shenzhenIndex: 'Shenzhen Component',
     chinextIndex: 'ChiNext',
     star50Index: 'STAR 50',
+    csi300Index: 'CSI 300',
+    indexDailyCharts: 'Index daily candlestick charts',
+    indexChartKeyboardHint: '{name} daily candlestick chart. Use the left and right arrow keys or drag to browse history.',
+    noIndexHistory: 'No daily index data available',
+    retryIndexHistory: 'Reload index history',
+    limitUpLadder: 'Limit-up ladder',
+    firstLimitUp: 'First limit-up',
+    limitUpStreak: '{count}-day streak',
+    ladderStockCount: '{count} stock | {count} stocks',
     marketInsights: 'Market insights',
     capitalSignals: 'Capital and active seats',
     asOf: 'As of {date}',

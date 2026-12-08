@@ -7,6 +7,7 @@ import com.bintech.metrix.config.MarketTurnoverProperties;
 import com.bintech.metrix.constants.ApiConstants;
 import com.bintech.metrix.constants.CacheConstants;
 import com.bintech.metrix.constants.SystemConstants;
+import com.bintech.metrix.core.analysis.MarketReviewDataFetcher;
 import com.bintech.metrix.service.MarketDataService;
 import com.bintech.metrix.service.MarketIndexService;
 import com.bintech.metrix.service.RedisCacheService;
@@ -19,6 +20,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -45,6 +47,8 @@ public class MarketIndexServiceImpl implements MarketIndexService {
     private final RedisCacheService redisCacheService;
     private final MarketTurnoverProperties marketTurnoverProperties;
     private final MarketDataService marketDataService;
+    private final MarketReviewDataFetcher marketReviewDataFetcher;
+    private final Object indexHistoryLock = new Object();
 
     @Override
     public Map<String, Object> getMarketIndex() {
@@ -59,6 +63,33 @@ public class MarketIndexServiceImpl implements MarketIndexService {
         log.info("执行大盘指数实时行情脚本: {}", String.join(" ", command));
 
         return runScript(command, "MarketIndex", SystemConstants.DEFAULT_TIMEOUT_SECONDS);
+    }
+
+    /** 首页指数日 K 为公共行情，短时复用缓存并合并并发加载。 */
+    @Override
+    public Map<String, Object> getIndexHistory() {
+        synchronized (indexHistoryLock) {
+            String cacheKey = CacheConstants.MARKET_DASHBOARD_INDEX_HISTORY_KEY;
+            try {
+                String cached = redisCacheService.get(cacheKey);
+                if (cached != null && !cached.isBlank()) {
+                    return JSONUtil.parseObj(cached);
+                }
+            } catch (RuntimeException error) {
+                log.warn("读取首页指数日 K 缓存失败: {}", error.getMessage());
+            }
+            JSONObject history = marketReviewDataFetcher.fetchIndexHistory(
+                    SystemConstants.HOME_INDEX_SYMBOLS, SystemConstants.HOME_INDEX_HISTORY_COUNT);
+            if (!history.isEmpty()) {
+                try {
+                    redisCacheService.setJson(cacheKey, history,
+                            Duration.ofMinutes(CacheConstants.MARKET_INDEX_HISTORY_TTL_MINUTES));
+                } catch (RuntimeException error) {
+                    log.warn("保存首页指数日 K 缓存失败: {}", error.getMessage());
+                }
+            }
+            return history;
+        }
     }
 
     /**

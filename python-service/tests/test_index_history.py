@@ -22,3 +22,10 @@ class IndexHistoryTest(unittest.TestCase):
         history = indexData.selectHistory(frame, "2026-01-05", 130)
         self.assertEqual(list(history["close"]), [9, 11])
         self.assertTrue(indexData.selectHistory(frame, "2025-01-01", 130).empty)
+
+    def testOneYearIncludesWarmupForFirstMovingAverage(self):
+        dates = pd.bdate_range("2025-01-01", periods=350).strftime("%Y-%m-%d")
+        frame = pd.DataFrame({"date": dates, "close": range(350)})
+        history = indexData.selectHistory(frame, None, 311)
+        self.assertEqual(len(history), 311)
+        self.assertEqual(history.iloc[-252]["date"], dates[-252])

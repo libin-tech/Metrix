@@ -1,5 +1,7 @@
 package com.bintech.metrix.constants;
 
+import java.util.List;
+
 /**
  * 系统配置常量
  */
@@ -39,6 +41,8 @@ public final class SystemConstants {
     /* ==================== K线相关 ==================== */
     public static final String KLINE_PERIOD_DAY = "1d";
     public static final int KLINE_DISPLAY_COUNT = 30;
+    public static final int HOME_INDEX_HISTORY_COUNT = 252 + 60 - 1;
+    public static final List<String> HOME_INDEX_SYMBOLS = List.of("sh000001", "sz399001", "sz399006", "sh000688", "sh000300");
     public static final int MARKET_TURNOVER_HISTORY_SIZE = 60;
     public static final String MARKET_TURNOVER_SHANGHAI_SYMBOL = "000001.SH";
     public static final String MARKET_TURNOVER_SHENZHEN_SYMBOL = "399001.SZ";

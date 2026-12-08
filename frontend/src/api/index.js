@@ -67,7 +67,7 @@ export const pushToFeishu = id => service.post(`/analysis/${id}/push-feishu`)
 export const getAnalysisDetail = id => service.get(`/analysis/${id}/detail`)
 export const getQueueStatus = () => service.get('/analysis/queue/status')
 
-export const searchStocks = keyword => service.get('/stocks/search', { params: { keyword } })
+export const searchStocks = (keyword, signal) => service.get('/stocks/search', { params: { keyword }, signal })
 
 export const getAiModelConfigs = () => service.get('/ai-model')
 export const createAiModelConfig = data => service.post('/ai-model', data)
@@ -93,7 +93,8 @@ export const testAiModelConfig = data => service.post('/ai-model/test', data)
 
 export const getStockBasicPage = (keyword, page, size) => service.get('/stock-basic/page', { params: { keyword, page, size } })
 export const syncStockBasic = () => service.post('/stock-basic/sync', null, { timeout: 180000 })
-export const getMarketWorkbenchOverview = thscode => service.get('/market-workbench/overview', { params: { thscode }, timeout: 90000 })
+export const getMarketIndexHistory = signal => service.get('/market-index/history', { signal, timeout: 130000, silent: true })
+export const getMarketWorkbenchOverview = (thscode, signal) => service.get('/market-workbench/overview', { params: { thscode }, signal, timeout: 90000 })
 export const getMarketWorkbenchIntraday = thscode => service.get('/market-workbench/intraday', { params: { thscode }, timeout: 90000 })
 export const getMarketWorkbenchValuation = (thscode, signal) =>
   service.get('/market-workbench/valuation', { params: { thscode }, signal, timeout: 15000, silent: true })
@@ -187,5 +188,3 @@ export const getCurrentUser = () => service.get('/auth/me')
 
 export const getAuditLogs = (page, size, userId, action, startTime, endTime) =>
   service.get('/admin/audit-logs', { params: { page, size, userId, action, startTime, endTime } })
-
-export const getDailyMarketIntelligence = signal => service.get('/market-intelligence', { signal, silent: true })

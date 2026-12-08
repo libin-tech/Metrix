@@ -1,5 +1,32 @@
 export const MARKET_TURNOVER_THRESHOLD = 2_000_000_000_000
 
+const exchangeByCode = [[/^6/, 'SH'], [/^[03]/, 'SZ'], [/^(?:[48]|92)/, 'BJ']]
+
+export function normalizeAStockCode(value) {
+  const code = String(value ?? '').trim().toUpperCase()
+  if (/^\d{6}\.(SH|SZ|BJ)$/.test(code)) return code
+  const prefixed = /^(SH|SZ|BJ)\.?([0-9]{6})$/.exec(code)
+  if (prefixed) return `${prefixed[2]}.${prefixed[1]}`
+  if (!/^\d{6}$/.test(code)) return null
+
+  const exchange = exchangeByCode.find(([pattern]) => pattern.test(code))?.[1]
+  return exchange ? `${code}.${exchange}` : null
+}
+
+export function groupLimitUpStreaks(items) {
+  const tiers = new Map()
+  const codes = new Set()
+  for (const item of items) {
+    const streak = Number(item.detail)
+    if (!Number.isInteger(streak) || streak < 1 || !item.code || codes.has(item.code)) continue
+    codes.add(item.code)
+    const stocks = tiers.get(streak) ?? []
+    stocks.push(item)
+    tiers.set(streak, stocks)
+  }
+  return [...tiers.entries()].sort(([left], [right]) => right - left)
+}
+
 export const unwrapMarketTurnover = turnover => {
   if (!turnover || typeof turnover !== 'object') return null
   return Array.isArray(turnover.history) ? turnover : turnover.data

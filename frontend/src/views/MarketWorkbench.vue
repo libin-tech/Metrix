@@ -50,39 +50,16 @@
         <article v-else class="chart-card">
           <div class="card-heading"><div><h2>{{ $t(chartMode === 'intraday' ? 'marketWorkbench.intraday' : 'marketWorkbench.priceTrend') }}</h2><small>{{ $t(chartMode === 'intraday' ? 'marketWorkbench.intradayHint' : 'marketWorkbench.chartHint') }}</small></div><div class="range-tabs" role="group" :aria-label="$t('marketWorkbench.range')"><button type="button" :aria-pressed="chartMode === 'intraday'" @click="chartMode = 'intraday'">{{ $t('marketWorkbench.intraday') }}</button><button v-for="window in windows" :key="window.key" type="button" :aria-pressed="chartMode === 'daily' && selectedWindow === window.key" @click="selectWindow(window)">{{ window.label }}</button></div></div>
           <IntradayChart v-if="chartMode === 'intraday'" :thscode="overview.instrument.thscode" />
-          <div
+          <DailyCandlestickChart
             v-else
-            ref="chartRoot"
-            class="kline-chart"
-            tabindex="0"
-            role="application"
-            :aria-label="$t('marketWorkbench.chartKeyboardHint')"
-            @pointerdown="startPan"
-            @pointermove="moveChart"
-            @pointerup="endPan"
-            @pointercancel="endPan"
-            @pointerleave="endPan"
-            @wheel.prevent="zoomChart"
-            @keydown="handleChartKey"
-          >
-            <svg v-if="chartModel.candles.length" viewBox="0 0 1000 500" preserveAspectRatio="none" aria-hidden="true">
-              <g class="chart-grid"><line v-for="line in chartModel.grid" :key="line" x1="52" :y1="line" x2="986" :y2="line" /></g>
-              <g v-for="line in chartModel.maLines" :key="line.key" :class="`ma-line ${line.key}`"><polyline :points="line.points" /></g>
-              <g v-for="candle in chartModel.candles" :key="candle.timestamp" :class="candle.up ? 'candle up' : 'candle down'"><line :x1="candle.x" :x2="candle.x" :y1="candle.highY" :y2="candle.lowY" /><rect :x="candle.x - candle.width / 2" :y="candle.bodyY" :width="candle.width" :height="candle.bodyHeight" /></g>
-              <g class="volume-bars"><rect v-for="candle in chartModel.candles" :key="`volume-${candle.timestamp}`" :class="candle.up ? 'up' : 'down'" :x="candle.x - candle.width / 2" :y="candle.volumeY" :width="candle.width" :height="candle.volumeHeight" /></g>
-              <g v-if="activeCandle" class="crosshair"><line :x1="activeCandle.x" :x2="activeCandle.x" y1="24" y2="470" /><line x1="52" :y1="activeCandle.closeY" x2="986" :y2="activeCandle.closeY" /></g>
-            </svg>
-            <div v-if="activeCandle" class="chart-tooltip" :style="tooltipStyle">
-              <strong>{{ activeCandle.date }}</strong>
-              <span>{{ $t('marketWorkbench.open') }} {{ formatPrice(activeCandle.open) }}</span>
-              <span>{{ $t('marketWorkbench.high') }} {{ formatPrice(activeCandle.high) }}</span>
-              <span>{{ $t('marketWorkbench.low') }} {{ formatPrice(activeCandle.low) }}</span>
-              <span>{{ $t('marketWorkbench.close') }} {{ formatPrice(activeCandle.close) }}</span>
-              <span>{{ $t('marketWorkbench.change') }} <strong :class="changeClass(activeCandle.changePct)">{{ signedPercent(activeCandle.changePct) }}</strong></span>
-              <span>{{ $t('marketWorkbench.amount') }} {{ formatAmount(activeCandle.amount) }}</span>
-            </div>
-            <div class="chart-legend"><span class="ma5">MA5 {{ formatPrice(overview.metrics.ma5) }}</span><span class="ma20">MA20 {{ formatPrice(overview.metrics.ma20) }}</span><span class="ma30">MA30 {{ formatPrice(overview.metrics.ma30) }}</span><span class="ma60">MA60 {{ formatPrice(overview.metrics.ma60) }}</span></div>
-          </div>
+            v-model:range-start="rangeStart"
+            :bars="bars"
+            :range-count="rangeCount"
+            :latest-averages="overview.metrics"
+            :label="$t('marketWorkbench.chartKeyboardHint')"
+            zoomable
+            @zoom="zoomChart"
+          />
         </article>
         <section v-if="overview" class="data-card" aria-labelledby="recent-data-heading">
           <div class="card-heading">
@@ -151,15 +128,19 @@
 </template>
 
 <script setup>
-import {computed, onBeforeUnmount, onMounted, ref} from 'vue'
+import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {useI18n} from 'vue-i18n'
+import {useRoute} from 'vue-router'
 import {ExclamationCircleOutlined, FundOutlined} from '@ant-design/icons-vue'
 import {getMarketWorkbenchAnomalies, getMarketWorkbenchHoldings, getMarketWorkbenchOverview, searchStocks} from '../api'
 
+import DailyCandlestickChart from '../components/DailyCandlestickChart.vue'
 import IntradayChart from '../components/IntradayChart.vue'
+import {changeClass, formatPercent, formatPrice, formatQuoteAmount, signedPercent, withDailyChanges} from '../composables/dailyCandles'
 import MarketWorkbenchValuation from '../components/MarketWorkbenchValuation.vue'
 
 const {t} = useI18n()
+const route = useRoute()
 const RECENT_SEARCHES_STORAGE_KEY = 'metrix:market-workbench:recent-searches'
 const MAX_RECENT_SEARCHES = 8
 const chartMode = ref('daily')
@@ -174,49 +155,71 @@ const anomalyLoading = ref(false)
 const error = ref('')
 const loading = ref(false)
 const stockOptions = ref([])
-const chartRoot = ref(null)
 const selectedWindow = ref('1Y')
 const rangeStart = ref(0)
-const activeIndex = ref(null)
-const pan = ref(null)
 let searchTimer
+let overviewRequest
 const windows = computed(() => [{key: '1M', label: t('marketWorkbench.oneMonth'), count: 21}, {key: '3M', label: t('marketWorkbench.threeMonths'), count: 63}, {key: '6M', label: t('marketWorkbench.sixMonths'), count: 126}, {key: '1Y', label: t('marketWorkbench.oneYear'), count: 252}])
-const bars = computed(() => (overview.value?.bars || []).map((bar, index, rows) => ({
-  ...bar,
-  changePct: percentChange(rows[index - 1]?.close, bar.close)
-})))
+const bars = computed(() => withDailyChanges(overview.value?.bars || []))
 const displayedHoldings = computed(() => (overview.value?.holdings || holdingSnapshot.value).slice(0, 8))
 const rangeCount = computed(() => windows.value.find(window => window.key === selectedWindow.value)?.count || 252)
 const visibleBars = computed(() => bars.value.slice(rangeStart.value, Math.min(bars.value.length, rangeStart.value + rangeCount.value)))
 const recentBars = computed(() => visibleBars.value.slice(-60).reverse())
 
-const selectWindow = (window, mode = 'daily') => { chartMode.value = mode; selectedWindow.value = window.key; rangeStart.value = Math.max(0, bars.value.length - window.count); activeIndex.value = null }
+const selectWindow = (window, mode = 'daily') => { chartMode.value = mode; selectedWindow.value = window.key; rangeStart.value = Math.max(0, bars.value.length - window.count) }
 const searchStocksDebounced = value => { clearTimeout(searchTimer); if (!value?.trim()) { stockOptions.value = []; return } searchTimer = setTimeout(async () => { try { const response = await searchStocks(value); stockOptions.value = (response.data || []).map(stock => ({value: stock.stockCode, label: `${stock.stockName} · ${stock.stockCode}`})) } catch { stockOptions.value = [] } }, 180) }
-const loadOverview = async value => { let thscode = String(value || query.value).trim().toUpperCase(); if (!thscode) return; loading.value = true; error.value = ''; try { if (!/^[0-9]{6}\.(SH|SZ|BJ)$/.test(thscode)) { const response = await searchStocks(thscode); const candidates = response.data || []; const match = candidates.find(stock => stock.stockName === thscode) || candidates[0]; if (!match) throw new Error(t('marketWorkbench.notFound')); thscode = match.stockCode } query.value = thscode; const response = await getMarketWorkbenchOverview(thscode); overview.value = response.data; saveRecentSearch(response.data.instrument); selectWindow(windows.value.at(-1), chartMode.value); } catch (requestError) { overview.value = null; error.value = requestError.message || t('marketWorkbench.loadFailed') } finally { loading.value = false } }
+
+async function resolveStockCode(value, signal) {
+  if (/^[0-9]{6}\.(SH|SZ|BJ)$/.test(value)) return value
+  const response = await searchStocks(value, signal)
+  const candidates = response.data || []
+  const match = candidates.find(stock => stock.stockName === value) || candidates[0]
+  if (!match) throw new Error(t('marketWorkbench.notFound'))
+  return match.stockCode
+}
+
+async function loadOverview(value) {
+  const input = String(value || query.value).trim().toUpperCase()
+  if (!input) return
+
+  overviewRequest?.abort()
+  const request = new AbortController()
+  overviewRequest = request
+  query.value = input
+  loading.value = true
+  error.value = ''
+  try {
+    const thscode = await resolveStockCode(input, request.signal)
+    if (request.signal.aborted) return
+    query.value = thscode
+    const response = await getMarketWorkbenchOverview(thscode, request.signal)
+    if (request.signal.aborted) return
+    overview.value = response.data
+    saveRecentSearch(response.data.instrument)
+    selectWindow(windows.value.at(-1), chartMode.value)
+  } catch (requestError) {
+    if (request.signal.aborted) return
+    overview.value = null
+    error.value = requestError.message || t('marketWorkbench.loadFailed')
+  } finally {
+    if (!request.signal.aborted) loading.value = false
+  }
+}
 const anomalyKeywords = anomaly => Array.isArray(anomaly.keyword_list) ? anomaly.keyword_list.join(' · ') : ''
 const loadAnomalies = async () => { anomalyLoading.value = true; anomalyError.value = ''; try { const response = await getMarketWorkbenchAnomalies(); anomalies.value = response.data?.items || []; anomalyDataTime.value = response.data?.dataTime || '' } catch (requestError) { anomalies.value = []; anomalyError.value = requestError.message || t('marketWorkbench.anomalyLoadFailed') } finally { anomalyLoading.value = false } }
-const formatPrice = value => value == null ? '—' : Number(value).toFixed(2)
-const formatPercent = value => value == null ? '—' : `${Number(value).toFixed(2)}%`
-const signedPercent = value => value == null ? '—' : `${Number(value) >= 0 ? '+' : ''}${formatPercent(value)}`
 const signedNumber = value => value == null ? '—' : `${Number(value) >= 0 ? '+' : ''}${Number(value).toFixed(2)}`
-const formatAmount = value => value == null ? '—' : `${(Number(value) / 100000000).toFixed(2)}${t('marketWorkbench.hundredMillion')}`
+const formatAmount = value => formatQuoteAmount(value, t('marketWorkbench.hundredMillion'))
 const formatVolume = value => value == null ? '—' : `${(Number(value) / 10000).toFixed(2)}${t('marketWorkbench.tenThousandShares')}`
-const changeClass = value => value == null || Number(value) === 0 ? '' : Number(value) > 0 ? 'positive' : 'negative'
-const percentChange = (start, end) => start == null || end == null || Number(start) === 0 ? null : (Number(end) / Number(start) - 1) * 100
-const movingAverage = (rows, index, period) => index < period - 1 ? null : rows.slice(index - period + 1, index + 1).reduce((sum, item) => sum + Number(item.close), 0) / period
-const chartModel = computed(() => {
-  const rows = visibleBars.value.map((bar, index) => ({...bar, sourceIndex: rangeStart.value + index})).filter(bar => [bar.open, bar.high, bar.low, bar.close].every(value => value != null)); if (!rows.length) return {candles: [], maLines: [], grid: []}
-  const lows = rows.map(row => Number(row.low)); const highs = rows.map(row => Number(row.high)); const min = Math.min(...lows); const max = Math.max(...highs); const span = max - min || Math.max(max * .02, 1); const y = price => 25 + (max - Number(price)) / span * 325; const volumeMax = Math.max(...rows.map(row => Number(row.volume) || 0), 1); const step = 934 / rows.length; const width = Math.max(1.4, Math.min(8, step * .62)); const candles = rows.map((bar, index) => { const openY = y(bar.open); const closeY = y(bar.close); const volumeHeight = (Number(bar.volume) || 0) / volumeMax * 82; return {...bar, x: 52 + step * (index + .5), width, highY: y(bar.high), lowY: y(bar.low), closeY, bodyY: Math.min(openY, closeY), bodyHeight: Math.max(1.4, Math.abs(closeY - openY)), up: Number(bar.close) >= Number(bar.open), volumeY: 470 - volumeHeight, volumeHeight} }); const maLines = [{key:'ma5', period:5}, {key:'ma20', period:20}, {key:'ma30', period:30}, {key:'ma60', period:60}].map(line => ({...line, points: rows.map((bar, index) => { const ma = movingAverage(bars.value, bar.sourceIndex, line.period); return ma == null ? null : `${52 + step * (index + .5)},${y(ma)}` }).filter(Boolean).join(' ')})); return {candles, maLines, grid: [25, 106, 187, 268, 350, 470]} })
-const activeCandle = computed(() => activeIndex.value == null ? null : chartModel.value.candles[activeIndex.value] || null)
-const tooltipStyle = computed(() => !activeCandle.value ? {} : {left: `${Math.min(78, Math.max(4, (activeCandle.value.x / 1000) * 100))}%`})
-const clampStart = next => Math.max(0, Math.min(Math.max(0, bars.value.length - rangeCount.value), next))
-const startPan = event => { event.currentTarget.setPointerCapture?.(event.pointerId); pan.value = {x: event.clientX, start: rangeStart.value}; activeIndex.value = chartIndex(event) }
-const moveChart = event => { activeIndex.value = chartIndex(event); if (!pan.value || !chartRoot.value) return; const moved = Math.round((pan.value.x - event.clientX) / chartRoot.value.getBoundingClientRect().width * rangeCount.value); rangeStart.value = clampStart(pan.value.start + moved) }
-const endPan = () => { pan.value = null }
-const chartIndex = event => { if (!chartRoot.value || !chartModel.value.candles.length) return null; const rect = chartRoot.value.getBoundingClientRect(); return Math.max(0, Math.min(chartModel.value.candles.length - 1, Math.floor((event.clientX - rect.left) / rect.width * chartModel.value.candles.length))) }
-const zoomChart = event => { const candidates = windows.value.map(window => window.count); const current = candidates.indexOf(rangeCount.value); const next = Math.max(0, Math.min(candidates.length - 1, current + (event.deltaY > 0 ? 1 : -1))); selectWindow(windows.value[next]) }
-const handleChartKey = event => { if (event.key === 'ArrowLeft') rangeStart.value = clampStart(rangeStart.value - 5); else if (event.key === 'ArrowRight') rangeStart.value = clampStart(rangeStart.value + 5); else if (event.key === '+' || event.key === '=') zoomChart({deltaY: -1}); else if (event.key === '-') zoomChart({deltaY: 1}); else return; event.preventDefault() }
-onBeforeUnmount(() => clearTimeout(searchTimer))
+const zoomChart = direction => {
+  const candidates = windows.value
+  const current = candidates.findIndex(window => window.key === selectedWindow.value)
+  const next = Math.max(0, Math.min(candidates.length - 1, current + direction))
+  selectWindow(candidates[next])
+}
+onBeforeUnmount(() => {
+  clearTimeout(searchTimer)
+  overviewRequest?.abort()
+})
 const loadHoldings = async () => {
   try {
     const response = await getMarketWorkbenchHoldings()
@@ -229,6 +232,9 @@ onMounted(() => {
   loadHoldings()
   loadAnomalies()
 })
+watch(() => route.query.stock, stock => {
+  if (typeof stock === 'string' && stock.trim()) loadOverview(stock)
+}, {immediate: true})
 
 function readRecentSearches() { try { const items = JSON.parse(localStorage.getItem(RECENT_SEARCHES_STORAGE_KEY) || '[]'); return Array.isArray(items) ? items.filter(item => item?.thscode && item?.name).slice(0, MAX_RECENT_SEARCHES) : [] } catch { return [] } }
 function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?.name) return; const next = [{thscode: instrument.thscode, name: instrument.name}, ...recentSearches.value.filter(item => item.thscode !== instrument.thscode)].slice(0, MAX_RECENT_SEARCHES); recentSearches.value = next; try { localStorage.setItem(RECENT_SEARCHES_STORAGE_KEY, JSON.stringify(next)) } catch { /* 浏览器禁用本地存储时仅保留当前会话内容 */ } }
@@ -348,21 +354,6 @@ function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?
 .range-tabs button:hover, .range-tabs button[aria-pressed='true'] { color: var(--workspace-accent); background: var(--workspace-soft-accent); }
 .range-tabs button[aria-pressed='true'] { font-weight: 680; }
 
-.kline-chart { position: relative; height: clamp(204px, 26vw, 334px); margin-top: 7px; overflow: hidden; touch-action: pan-y; user-select: none; }
-.kline-chart svg { display: block; width: 100%; height: 100%; }
-.chart-grid line { stroke: var(--workspace-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.candle.up, .volume-bars .up { fill: var(--theme-red); stroke: var(--theme-red); }
-.candle.down, .volume-bars .down { fill: var(--theme-green); stroke: var(--theme-green); }
-.volume-bars rect { opacity: .38; }
-.ma-line polyline { fill: none; stroke: currentColor; stroke-width: 1.65; vector-effect: non-scaling-stroke; }
-.ma5 { color: var(--theme-blue); }
-.ma20 { color: var(--theme-amber); }
-.ma30 { color: var(--theme-purple); }
-.ma60 { color: var(--theme-green); }
-.crosshair line { stroke: var(--workspace-muted); stroke-width: 1; stroke-dasharray: 3 4; opacity: .75; }
-.chart-tooltip { position: absolute; top: 12px; z-index: 1; display: grid; gap: 3px; min-width: 112px; padding: 8px; color: var(--workspace-ink); font-size: 11px; pointer-events: none; background: var(--workspace-surface); border: 1px solid var(--workspace-line); border-radius: 7px; box-shadow: var(--workspace-shadow); transform: translateX(-50%); }
-.chart-legend { position: absolute; inset: auto 0 4px; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; font-variant-numeric: tabular-nums; }
-
 .structure-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin: 6px 0 0; }
 .structure-card dl div { min-width: 0; padding: 5px 7px; border-radius: 7px; background: var(--workspace-raised); }
 .structure-card dt { color: var(--workspace-muted); font-size: 11px; }
@@ -396,6 +387,5 @@ function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?
 @container (max-width: 540px) {
   .instrument-search { width: 100%; }
   .anomaly-column { grid-template-columns: minmax(0, 1fr); }
-  .chart-tooltip { display: none; }
 }
 </style>

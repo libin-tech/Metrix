@@ -6,6 +6,7 @@ import com.bintech.metrix.config.MarketTurnoverProperties;
 import com.bintech.metrix.constants.ApiConstants;
 import com.bintech.metrix.constants.CacheConstants;
 import com.bintech.metrix.constants.SystemConstants;
+import com.bintech.metrix.core.analysis.MarketReviewDataFetcher;
 import com.bintech.metrix.service.MarketDataService;
 import com.bintech.metrix.service.RedisCacheService;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +36,27 @@ class MarketIndexServiceImplTest {
 
     @TempDir
     Path tempDir;
+
+    @Test
+    void shouldServeAvailableIndexHistoryAndCacheItSeparatelyFromQuotes() throws IOException {
+        Map<String, String> cache = new HashMap<>();
+        MarketTurnoverProperties properties = new MarketTurnoverProperties();
+        MarketReviewDataFetcher fetcher = new MarketReviewDataFetcher(properties);
+        ReflectionTestUtils.setField(fetcher, "pythonExecutable", "/bin/sh");
+        ReflectionTestUtils.setField(fetcher, "akshareScriptPath", tempDir.resolve("akshare.py").toString());
+        String payload = """
+                {"status":"success","data":{"sh000001":{"records":[{"date":"2026-12-08","close":3900}]},"sh000300":{"error":"unavailable"}}}
+                """;
+        Path script = Files.writeString(tempDir.resolve("akshare_index.py"), "printf '%s\\n' '" + payload + "'\n");
+        MarketIndexServiceImpl service = new MarketIndexServiceImpl(createRedisCacheService(cache), properties, null, fetcher);
+
+        Map<String, Object> history = service.getIndexHistory();
+        assertEquals(List.of("sh000001"), history.keySet().stream().toList());
+        assertEquals(3900, JSONUtil.parseObj(history).getJSONArray("sh000001").getJSONObject(0).getInt("close"));
+        Files.delete(script);
+        assertEquals(history, service.getIndexHistory());
+        assertFalse(cache.containsKey(CacheConstants.MARKET_DASHBOARD_INDEX_LAST_SUCCESS_KEY));
+    }
 
     @Test
     @DisplayName("当天成交额与缓存相同时，刷新仍应补上历史缺失的交易日")
@@ -218,7 +240,7 @@ class MarketIndexServiceImplTest {
         MarketTurnoverProperties properties = new MarketTurnoverProperties();
         properties.setBaostockMarketTurnoverScriptPath(script.toString());
         MarketIndexServiceImpl service = new MarketIndexServiceImpl(createRedisCacheService(cache),
-                properties, createMarketDataService(marketDataRequested, live));
+                properties, createMarketDataService(marketDataRequested, live), new MarketReviewDataFetcher(properties));
         ReflectionTestUtils.setField(service, "pythonExecutable", "/bin/sh");
         return service;
     }

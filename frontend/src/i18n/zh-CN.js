@@ -1,7 +1,4 @@
-import dailyMarket from './dailyMarket.zh-CN.js'
-
 export default {
-  dailyMarket,
   landing: {
     navigation: '官网导航', navigationFeatures: '功能场景', navigationAdvantages: '产品特点', navigationGuide: '使用指南',
     login: '登录', startNow: '开始使用', exploreFeatures: '在线了解 Metrix',
@@ -269,6 +266,15 @@ export default {
     shenzhenIndex: '深证成指',
     chinextIndex: '创业板指',
     star50Index: '科创50',
+    csi300Index: '沪深300',
+    indexDailyCharts: '指数日 K 线',
+    indexChartKeyboardHint: '{name}日 K 线。使用左右方向键或拖动查看历史行情。',
+    noIndexHistory: '暂无指数日线数据',
+    retryIndexHistory: '重新加载指数日线',
+    limitUpLadder: '连板天梯',
+    firstLimitUp: '首板',
+    limitUpStreak: '{count} 连板',
+    ladderStockCount: '{count} 只',
     marketInsights: '市场洞察',
     capitalSignals: '资金与活跃席位',
     asOf: '数据截至 {date}',

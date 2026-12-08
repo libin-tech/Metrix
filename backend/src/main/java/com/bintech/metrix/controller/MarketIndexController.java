@@ -25,6 +25,11 @@ public class MarketIndexController {
         return ApiResponse.success(result);
     }
 
+    @GetMapping("/history")
+    public ApiResponse<Map<String, Object>> getIndexHistory() {
+        return ApiResponse.success(marketIndexService.getIndexHistory());
+    }
+
     @GetMapping("/turnover")
     public ApiResponse<Map<String, Object>> getMarketTurnover() {
         Map<String, Object> result = marketIndexService.getMarketTurnover(StpUtil.getLoginIdAsLong());

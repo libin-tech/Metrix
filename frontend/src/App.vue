@@ -327,6 +327,7 @@ watch(() => route.path, () => {
 .mobile-navigation { display: none; }
 .mobile-nav-link { display: flex; align-items: center; gap: 10px; color: inherit; }
 .content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--workspace-gap); align-content: start; padding-block: clamp(10px, 1.3vw, 18px) max(10px, env(safe-area-inset-bottom)); }
+.content:has(> .research-desk) { max-width: 144rem; }
 .app-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; padding: 8px 0 0; color: var(--workspace-muted); border-top: 1px solid var(--workspace-line); font-size: .75rem; }
 
 @media (width > 56rem) {

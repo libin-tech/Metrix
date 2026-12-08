@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {calculateMarketTurnoverAverage, getLatestTurnoverItem, getUpdatedMarketTurnover, hasMarketInsightsData, MARKET_TURNOVER_THRESHOLD, unwrapMarketTurnover} from './marketData.js'
+import {calculateMarketTurnoverAverage, getLatestTurnoverItem, getUpdatedMarketTurnover, groupLimitUpStreaks, hasMarketInsightsData, MARKET_TURNOVER_THRESHOLD, normalizeAStockCode, unwrapMarketTurnover} from './marketData.js'
+
+test('连板天梯按连板数而非文本排序，并过滤缺失或重复记录', () => {
+  const first = {code: '000001', detail: '1'}
+  const second = {code: '600001', detail: '2'}
+  const highest = {code: '600002', detail: '10'}
+  const rows = [first, second, highest, second, {code: '600003', detail: ''}]
+
+  assert.deepEqual(groupLimitUpStreaks(rows), [[10, [highest]], [2, [second]], [1, [first]]])
+})
+
+test('榜单代码按交易所转换为行情工作台可读的完整代码', () => {
+  assert.equal(normalizeAStockCode('600280'), '600280.SH')
+  assert.equal(normalizeAStockCode('002055'), '002055.SZ')
+  assert.equal(normalizeAStockCode('920001'), '920001.BJ')
+  assert.equal(normalizeAStockCode('SH601579'), '601579.SH')
+  assert.equal(normalizeAStockCode('300686.sz'), '300686.SZ')
+  assert.equal(normalizeAStockCode(''), null)
+})
 
 test('部分市场洞察数据也应视为可展示', () => {
   const insights = {

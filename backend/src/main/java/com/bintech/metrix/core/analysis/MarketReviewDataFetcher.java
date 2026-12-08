@@ -1,7 +1,7 @@
 package com.bintech.metrix.core.analysis;
 
+import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
-import com.bintech.metrix.constants.MarketIntelligenceConstants;
 import com.bintech.metrix.constants.SystemConstants;
 import com.bintech.metrix.config.MarketTurnoverProperties;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +13,7 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.LinkedHashMap;
@@ -47,28 +48,7 @@ public class MarketReviewDataFetcher {
 
     /** 复用指数采集脚本，允许 Agent 在已校验目录中按需选择指数。 */
     public Map<String, Object> fetchIndexData(String reviewDate, Map<String, String> selectedIndices) {
-        return fetchIndexData(reviewDate, selectedIndices, MarketIntelligenceConstants.DEFAULT_INDEX_HISTORY_COUNT);
-    }
-
-    /** 指数历史统一复用现有采集链路，研究模块可请求覆盖 120 日均线的历史。 */
-    public Map<String, Object> fetchIndexData(String reviewDate, Map<String, String> selectedIndices, int count) {
-        String symbols = String.join(",", selectedIndices.values());
-        String scriptPath = akshareScriptPath.replace("akshare.py", "akshare_index.py");
-
-        List<String> command = new ArrayList<>();
-        command.add(pythonExecutable);
-        command.add(scriptPath);
-        command.add("--symbols");
-        command.add(symbols);
-        command.add("--count");
-        command.add(String.valueOf(count));
-
-        if (reviewDate != null && !reviewDate.isBlank()) {
-            command.add("--date");
-            command.add(reviewDate);
-        }
-
-        JSONObject data = executeScript(command, "AKShare指数");
+        JSONObject data = queryIndices(reviewDate, selectedIndices.values(), SystemConstants.KLINE_DISPLAY_COUNT);
         Map<String, Object> result = new HashMap<>();
         for (Map.Entry<String, String> entry : selectedIndices.entrySet()) {
             String sym = entry.getValue();
@@ -84,6 +64,39 @@ public class MarketReviewDataFetcher {
             }
         }
         return result;
+    }
+
+    /** 返回按指数代码索引的日 K 序列，单个指数采集失败时保留其他有效序列。 */
+    public JSONObject fetchIndexHistory(List<String> symbols, int count) {
+        JSONObject data = queryIndices(null, symbols, count);
+        JSONObject history = new JSONObject();
+        for (String symbol : symbols) {
+            JSONObject index = data.getJSONObject(symbol);
+            JSONArray records = index == null ? null : index.getJSONArray("records");
+            if (records != null && !records.isEmpty()) {
+                history.set(symbol, records);
+            }
+        }
+        return history;
+    }
+
+    private JSONObject queryIndices(String reviewDate, Collection<String> symbols, int count) {
+        String scriptPath = akshareScriptPath.replace("akshare.py", "akshare_index.py");
+
+        List<String> command = new ArrayList<>();
+        command.add(pythonExecutable);
+        command.add(scriptPath);
+        command.add("--symbols");
+        command.add(String.join(",", symbols));
+        command.add("--count");
+        command.add(String.valueOf(count));
+
+        if (reviewDate != null && !reviewDate.isBlank()) {
+            command.add("--date");
+            command.add(reviewDate);
+        }
+
+        return executeScript(command, "AKShare指数");
     }
 
     /**

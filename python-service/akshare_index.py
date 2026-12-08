@@ -18,6 +18,7 @@ _script_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path = [p for p in sys.path if p != _script_dir]
 
 TIMEOUT_SECONDS = 120
+MAX_HISTORY_SESSIONS = 311
 
 
 class ScriptTimeoutError(Exception):
@@ -52,11 +53,11 @@ def with_timeout(func):
 
 
 def selectHistory(frame, targetDate, count):
-    """先按日期截断，再保留足够交易日，避免历史复盘取到未来或只有 30 日。"""
+    """先按日期截断，再保留所需交易日；一年日 K 及其 MA60 最多需要 311 日。"""
     selected = frame.sort_values("date").drop_duplicates("date", keep="last")
     if targetDate:
         selected = selected[selected["date"].astype(str) <= targetDate]
-    return selected.tail(max(2, min(count, 250)))
+    return selected.tail(max(2, min(count, MAX_HISTORY_SESSIONS)))
 
 
 @with_timeout
@@ -76,6 +77,7 @@ def main():
 
     target_date = args.date
     symbols = args.symbols.split(",")
+    fetch_daily = getattr(ak, "index_zh_daily_sina", None) or ak.stock_zh_index_daily
 
     today_str = datetime.now().strftime("%Y-%m-%d")
     spot_df = None
@@ -91,7 +93,7 @@ def main():
         if not sym:
             continue
         try:
-            df = ak.stock_zh_index_daily(symbol=sym)
+            df = fetch_daily(symbol=sym)
             if df.empty:
                 result[sym] = {"error": "未获取到数据"}
                 continue
