@@ -28,7 +28,7 @@ public final class StockValuationCalculator {
         }
         DailyValuation latest = history.getLast();
         List<BigDecimal> cutoffs = calculateCutoffs(history, latest);
-        return new MarketWorkbenchValuation(latest.date(), latest.peTtm(), latest.pb(), cutoffs);
+        return new MarketWorkbenchValuation(latest.date(), latest.peTtm(), latest.pb(), latest.marketCap(), cutoffs);
     }
 
     private static List<BigDecimal> calculateCutoffs(List<DailyValuation> history, DailyValuation latest) {
@@ -80,6 +80,7 @@ public final class StockValuationCalculator {
         return value != null && value.signum() > 0;
     }
 
-    public record DailyValuation(LocalDate date, BigDecimal close, BigDecimal peTtm, BigDecimal pb) {
+    public record DailyValuation(LocalDate date, BigDecimal close, BigDecimal peTtm, BigDecimal pb,
+                                 BigDecimal marketCap) {
     }
 }

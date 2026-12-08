@@ -49,7 +49,7 @@ class MarketWorkbenchServiceImplTest {
         when(stockDao.selectByTsCode(stock.getTsCode())).thenReturn(stock);
         String cacheKey = CacheConstants.MARKET_WORKBENCH_VALUATION_KEY_PREFIX + stock.getTsCode();
         String payload = """
-                {"status":"success","data":[{"date":"2026-09-07","close":13,"peTtm":null,"pb":1.5}]}
+                {"status":"success","data":[{"date":"2026-09-07","close":13,"peTtm":null,"pb":1.5,"marketCap":1300000000}]}
                 """;
         var response = JSONUtil.parseObj(payload);
         when(marketData.fetchValuationHistory(stock)).thenReturn(response);
@@ -60,6 +60,7 @@ class MarketWorkbenchServiceImplTest {
         assertEquals(LocalDate.of(2026, 9, 7), result.date());
         assertNull(result.peTtm());
         assertEquals(new BigDecimal("1.5"), result.pb());
+        assertEquals(new BigDecimal("1300000000"), result.marketCap());
         assertEquals(List.of(), result.priceCutoffs());
         verify(cache).setJson(eq(cacheKey), any(), any());
 

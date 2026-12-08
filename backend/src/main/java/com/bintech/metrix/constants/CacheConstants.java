@@ -19,7 +19,7 @@ public final class CacheConstants {
     public static final String CHIP_LAST_SUCCESS_KEY_PREFIX = "metrix:chip:akshare:qfq:last-success:";
     public static final String MARKET_WORKBENCH_SNAPSHOT_KEY_PREFIX = "metrix:market:workbench:snapshot:";
     public static final String MARKET_WORKBENCH_INTRADAY_KEY_PREFIX = "metrix:market:workbench:intraday:";
-    public static final String MARKET_WORKBENCH_VALUATION_KEY_PREFIX = "metrix:market:workbench:valuation:";
+    public static final String MARKET_WORKBENCH_VALUATION_KEY_PREFIX = "metrix:market:workbench:valuation:v2:";
 
     public static final long MARKET_WORKBENCH_VALUATION_TTL_MINUTES = 15L;
     public static final long PORTFOLIO_PRICE_REFRESH_TTL_SECONDS = 300L;

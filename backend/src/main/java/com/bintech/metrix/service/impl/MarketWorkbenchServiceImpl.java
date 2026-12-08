@@ -258,7 +258,7 @@ public class MarketWorkbenchServiceImpl implements MarketWorkbenchService {
         for (int index = 0; index < rows.size(); index++) {
             JSONObject row = rows.getJSONObject(index);
             history.add(new DailyValuation(LocalDate.parse(row.getStr("date")), row.getBigDecimal("close"),
-                    row.getBigDecimal("peTtm"), row.getBigDecimal("pb")));
+                    row.getBigDecimal("peTtm"), row.getBigDecimal("pb"), row.getBigDecimal("marketCap")));
         }
         return StockValuationCalculator.calculate(history);
     }

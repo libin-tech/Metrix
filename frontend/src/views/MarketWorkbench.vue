@@ -72,24 +72,18 @@
               <g class="volume-bars"><rect v-for="candle in chartModel.candles" :key="`volume-${candle.timestamp}`" :class="candle.up ? 'up' : 'down'" :x="candle.x - candle.width / 2" :y="candle.volumeY" :width="candle.width" :height="candle.volumeHeight" /></g>
               <g v-if="activeCandle" class="crosshair"><line :x1="activeCandle.x" :x2="activeCandle.x" y1="24" y2="470" /><line x1="52" :y1="activeCandle.closeY" x2="986" :y2="activeCandle.closeY" /></g>
             </svg>
-            <div v-if="activeCandle" class="chart-tooltip" :style="tooltipStyle"><strong>{{ activeCandle.date }}</strong><span>{{ $t('marketWorkbench.open') }} {{ formatPrice(activeCandle.open) }}</span><span>{{ $t('marketWorkbench.high') }} {{ formatPrice(activeCandle.high) }}</span><span>{{ $t('marketWorkbench.low') }} {{ formatPrice(activeCandle.low) }}</span><span>{{ $t('marketWorkbench.close') }} {{ formatPrice(activeCandle.close) }}</span><span>{{ $t('marketWorkbench.amount') }} {{ formatAmount(activeCandle.amount) }}</span></div>
+            <div v-if="activeCandle" class="chart-tooltip" :style="tooltipStyle">
+              <strong>{{ activeCandle.date }}</strong>
+              <span>{{ $t('marketWorkbench.open') }} {{ formatPrice(activeCandle.open) }}</span>
+              <span>{{ $t('marketWorkbench.high') }} {{ formatPrice(activeCandle.high) }}</span>
+              <span>{{ $t('marketWorkbench.low') }} {{ formatPrice(activeCandle.low) }}</span>
+              <span>{{ $t('marketWorkbench.close') }} {{ formatPrice(activeCandle.close) }}</span>
+              <span>{{ $t('marketWorkbench.change') }} <strong :class="changeClass(activeCandle.changePct)">{{ signedPercent(activeCandle.changePct) }}</strong></span>
+              <span>{{ $t('marketWorkbench.amount') }} {{ formatAmount(activeCandle.amount) }}</span>
+            </div>
             <div class="chart-legend"><span class="ma5">MA5 {{ formatPrice(overview.metrics.ma5) }}</span><span class="ma20">MA20 {{ formatPrice(overview.metrics.ma20) }}</span><span class="ma30">MA30 {{ formatPrice(overview.metrics.ma30) }}</span><span class="ma60">MA60 {{ formatPrice(overview.metrics.ma60) }}</span></div>
           </div>
         </article>
-        <section class="account-summary" aria-labelledby="account-summary-heading">
-          <h2 id="account-summary-heading">{{ $t('marketWorkbench.accountSummary') }}</h2>
-          <dl class="account-summary-metrics">
-            <div v-for="metric in accountMetrics" :key="metric.key" class="account-summary-metric">
-              <dt>{{ $t(metric.label) }}</dt>
-              <dd :class="metric.profitLoss ? changeClass(accountSummary?.[metric.key]) : null" :title="formatAccountAmount(accountSummary?.[metric.key])">
-                {{ formatAccountAmount(accountSummary?.[metric.key]) }}
-              </dd>
-            </div>
-          </dl>
-          <p v-if="accountSummaryError" class="account-summary-error" role="status">
-            {{ $t('marketWorkbench.accountSummaryLoadFailed') }}
-          </p>
-        </section>
         <section v-if="overview" class="data-card" aria-labelledby="recent-data-heading">
           <div class="card-heading">
             <div><h2 id="recent-data-heading">{{ $t('marketWorkbench.recentData') }}</h2><small>{{ $t('marketWorkbench.recentDataHint') }}</small></div>
@@ -160,22 +154,18 @@
 import {computed, onBeforeUnmount, onMounted, ref} from 'vue'
 import {useI18n} from 'vue-i18n'
 import {ExclamationCircleOutlined, FundOutlined} from '@ant-design/icons-vue'
-import {getMarketWorkbenchAccountSummary, getMarketWorkbenchAnomalies, getMarketWorkbenchHoldings, getMarketWorkbenchOverview, searchStocks} from '../api'
-import {accountMetrics, useAccountAmountFormatter} from '../composables/usePortfolioAccountSummary'
+import {getMarketWorkbenchAnomalies, getMarketWorkbenchHoldings, getMarketWorkbenchOverview, searchStocks} from '../api'
 
 import IntradayChart from '../components/IntradayChart.vue'
 import MarketWorkbenchValuation from '../components/MarketWorkbenchValuation.vue'
 
 const {t} = useI18n()
-const formatAccountAmount = useAccountAmountFormatter()
 const RECENT_SEARCHES_STORAGE_KEY = 'metrix:market-workbench:recent-searches'
 const MAX_RECENT_SEARCHES = 8
 const chartMode = ref('daily')
 const query = ref('')
 const overview = ref(null)
 const holdingSnapshot = ref([])
-const accountSummary = ref(null)
-const accountSummaryError = ref(false)
 const recentSearches = ref(readRecentSearches())
 const anomalies = ref([])
 const anomalyDataTime = ref('')
@@ -191,11 +181,14 @@ const activeIndex = ref(null)
 const pan = ref(null)
 let searchTimer
 const windows = computed(() => [{key: '1M', label: t('marketWorkbench.oneMonth'), count: 21}, {key: '3M', label: t('marketWorkbench.threeMonths'), count: 63}, {key: '6M', label: t('marketWorkbench.sixMonths'), count: 126}, {key: '1Y', label: t('marketWorkbench.oneYear'), count: 252}])
-const bars = computed(() => overview.value?.bars || [])
+const bars = computed(() => (overview.value?.bars || []).map((bar, index, rows) => ({
+  ...bar,
+  changePct: percentChange(rows[index - 1]?.close, bar.close)
+})))
 const displayedHoldings = computed(() => (overview.value?.holdings || holdingSnapshot.value).slice(0, 8))
 const rangeCount = computed(() => windows.value.find(window => window.key === selectedWindow.value)?.count || 252)
 const visibleBars = computed(() => bars.value.slice(rangeStart.value, Math.min(bars.value.length, rangeStart.value + rangeCount.value)))
-const recentBars = computed(() => visibleBars.value.slice(-60).reverse().map((bar, index, rows) => ({...bar, changePct: percentChange(rows[index + 1]?.close, bar.close)})))
+const recentBars = computed(() => visibleBars.value.slice(-60).reverse())
 
 const selectWindow = (window, mode = 'daily') => { chartMode.value = mode; selectedWindow.value = window.key; rangeStart.value = Math.max(0, bars.value.length - window.count); activeIndex.value = null }
 const searchStocksDebounced = value => { clearTimeout(searchTimer); if (!value?.trim()) { stockOptions.value = []; return } searchTimer = setTimeout(async () => { try { const response = await searchStocks(value); stockOptions.value = (response.data || []).map(stock => ({value: stock.stockCode, label: `${stock.stockName} · ${stock.stockCode}`})) } catch { stockOptions.value = [] } }, 180) }
@@ -232,17 +225,8 @@ const loadHoldings = async () => {
     holdingSnapshot.value = []
   }
 }
-const loadAccountSummary = async () => {
-  try {
-    const response = await getMarketWorkbenchAccountSummary()
-    accountSummary.value = response.data
-  } catch {
-    accountSummaryError.value = true
-  }
-}
 onMounted(() => {
   loadHoldings()
-  loadAccountSummary()
   loadAnomalies()
 })
 
@@ -265,25 +249,16 @@ function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?
 .instrument-search :deep(.ant-input-search-button) { height: 40px; }
 .instrument-search :deep(.ant-input-search-button) { display: inline-flex; align-items: center; justify-content: center; }
 
-.account-summary h2, .holding-strip h2, .card-heading h2, .anomaly-heading h2 {
+.holding-strip h2, .card-heading h2, .anomaly-heading h2 {
   margin: 0;
   font-size: 15px;
   font-weight: 670;
   line-height: 1.35;
 }
 
-.account-summary {
-  padding: var(--workspace-panel-padding);
-  background: var(--workspace-surface);
-  border: 1px solid var(--workspace-line);
-  border-radius: var(--workspace-radius);
-  box-shadow: var(--workspace-shadow);
-}
-
-.account-summary h2 { margin-bottom: 6px; }
-.account-summary-metrics, .quote-overview {
+.quote-overview {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   margin: 0;
 }
@@ -296,11 +271,8 @@ function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?
   box-shadow: var(--workspace-shadow);
 }
 
-.account-summary-metric { min-width: 0; padding: 7px 8px; background: var(--workspace-raised); border-radius: var(--workspace-control-radius); }
-.account-summary-metric dt, .metric-item > span, .latest-price > span { color: var(--workspace-muted); font-size: 12px; }
-.account-summary-metric dd { margin: 2px 0 0; font-size: clamp(.85rem, 1.3vw, 1.05rem); font-weight: 680; }
-.account-summary-metric dd, .quote-overview strong, .holding-chip strong, .structure-card dd, .data-card table { font-variant-numeric: tabular-nums; }
-.account-summary-error { margin: 5px 0 0; color: var(--theme-red); font-size: 12px; }
+.metric-item > span, .latest-price > span { color: var(--workspace-muted); font-size: 12px; }
+.quote-overview strong, .holding-chip strong, .structure-card dd, .data-card table { font-variant-numeric: tabular-nums; }
 
 .recent-searches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--workspace-muted); }
 .recent-searches button {
@@ -315,7 +287,6 @@ function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?
 
 .recent-searches button:hover { border-color: var(--workspace-accent); }
 
-.quote-overview { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .quote-overview > * { display: grid; align-content: center; gap: 3px; padding: 8px var(--workspace-panel-padding); }
 .quote-overview .drawdown-metrics { grid-column: span 1; }
 .quote-overview > .valuation-card { grid-column: span 3; }
@@ -323,7 +294,7 @@ function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?
 .instrument-identity h2 { margin: 0; font-size: 1rem; }
 .instrument-identity span, .instrument-identity small { color: var(--workspace-muted); font-size: .72rem; white-space: nowrap; }
 .quote-overview strong { font-size: 1rem; line-height: 1.2; letter-spacing: -.025em; }
-.account-summary-metric dd, .instrument-identity h2, .quote-overview strong, .metric-item > span, .holding-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.instrument-identity h2, .quote-overview strong, .metric-item > span, .holding-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quote-overview .latest-price strong { font-size: clamp(1.15rem, 2vw, 1.5rem); }
 .latest-price em { font-size: 13px; font-weight: 680; font-style: normal; }
 .positive { color: var(--theme-red); }
@@ -424,8 +395,6 @@ function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?
 
 @container (max-width: 540px) {
   .instrument-search { width: 100%; }
-  .account-summary-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .account-summary-metric { padding: 6px 7px; }
   .anomaly-column { grid-template-columns: minmax(0, 1fr); }
   .chart-tooltip { display: none; }
 }

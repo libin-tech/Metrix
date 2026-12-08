@@ -153,6 +153,7 @@ export default {
       title: '估值与价格区间',
       peTtm: 'PE（TTM）',
       pb: 'PB（市净率）',
+      marketCap: '总市值',
       undervalued: '低估',
       fair: '合理',
       optimistic: '乐观',
@@ -166,8 +167,6 @@ export default {
       insufficient: '估值区间需要有效的最新估值、至少 60 个交易日的正倍数和可区分的价格分位。',
       method: '以近 252 个交易日的正估值倍数计算第 25、50、75 分位，按最新估值日的每股收益和每股净资产换算为价格。两项均可用时取均值，仅一项可用时使用该项。'
     },
-    accountSummary: '账户资金汇总',
-    accountSummaryLoadFailed: '账户资金汇总加载失败',
     intraday: '分时',
     intradaySource: 'AKShare / 东方财富 · 不复权',
     refresh: '刷新',

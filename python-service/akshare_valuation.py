@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 HISTORY_LIMIT = 252
 MARKET_ZONE = timezone(timedelta(hours=8))
-FIELDS = {"close": "当日收盘价", "peTtm": "PE(TTM)", "pb": "市净率"}
+FIELDS = {"close": "当日收盘价", "peTtm": "PE(TTM)", "pb": "市净率", "marketCap": "总市值"}
 
 
 def finiteNumber(value):

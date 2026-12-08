@@ -26,6 +26,7 @@ class StockValuationCalculatorTest {
         assertEquals(history.getLast().date(), result.date());
         assertEquals(BigDecimal.valueOf(60), result.peTtm());
         assertEquals(BigDecimal.valueOf(120), result.pb());
+        assertEquals(history.getLast().marketCap(), result.marketCap());
         assertEquals(prices("53.63", "75.75", "97.88"), result.priceCutoffs());
     }
 
@@ -54,7 +55,7 @@ class StockValuationCalculatorTest {
 
     private DailyValuation row(int day, int peTtm, int pb) {
         return new DailyValuation(START_DATE.plusDays(day), BigDecimal.valueOf(120),
-                BigDecimal.valueOf(peTtm), BigDecimal.valueOf(pb));
+                BigDecimal.valueOf(peTtm), BigDecimal.valueOf(pb), BigDecimal.valueOf(day * 100_000_000L));
     }
 
     private List<BigDecimal> prices(String first, String second, String third) {

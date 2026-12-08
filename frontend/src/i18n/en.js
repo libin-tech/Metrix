@@ -153,6 +153,7 @@ export default {
       title: 'Valuation and price ranges',
       peTtm: 'P/E (TTM)',
       pb: 'P/B',
+      marketCap: 'Market cap',
       undervalued: 'Undervalued',
       fair: 'Fair',
       optimistic: 'Optimistic',
@@ -166,8 +167,6 @@ export default {
       insufficient: 'Price ranges require a valid latest valuation, at least 60 sessions with positive multiples and distinct price thresholds.',
       method: 'Price thresholds use the 25th, 50th and 75th percentiles of positive multiples over the last 252 sessions, scaled by earnings and book value per share on the latest valuation date. The two estimates are averaged when both are available.'
     },
-    accountSummary: 'Account summary',
-    accountSummaryLoadFailed: 'Unable to load account summary',
     intraday: 'Intraday',
     intradaySource: 'AKShare / Eastmoney · Unadjusted',
     refresh: 'Refresh',
@@ -189,7 +188,7 @@ export default {
     loadFailed: 'Failed to load market data', quoteOverview: 'Quote overview', latestPrice: 'Last price', yearReturn: 'One-year return', maxDrawdown: 'Maximum drawdown', averageAmount: '20-day average turnover',
     priceTrend: 'Price trend', chartHint: 'Scroll to zoom · drag to pan · use arrow keys', range: 'Range', oneMonth: '1M', threeMonths: '3M', sixMonths: '6M', oneYear: '1Y', chartKeyboardHint: 'Daily candlestick chart. Use arrow keys to pan, plus or minus to zoom, or use the mouse wheel and drag to explore.',
     tradeStructure: 'Today\'s trading structure', tradeStructureHint: 'From the latest quote snapshot', open: 'Open', high: 'High', low: 'Low', close: 'Close', prevClose: 'Previous close', volume: 'Volume', amount: 'Turnover', amplitude: 'Amplitude', changeAmount: 'Change',
-    recentData: 'Last 60 trading days', recentDataHint: 'Most recent trading day first', date: 'Date', change: 'Change', adjustment: 'Adjustment', code: 'Instrument', source: 'Source', disclaimer: 'For research reference only. Not investment advice.',
+    recentData: 'Last 60 trading days', recentDataHint: 'Most recent trading day first', date: 'Date', change: 'Change (%)', adjustment: 'Adjustment', code: 'Instrument', source: 'Source', disclaimer: 'For research reference only. Not investment advice.',
     emptyTitle: 'Search an A-share instrument', emptyDescription: 'Enter a name or full code to load the latest quote and forward-adjusted daily bars.', notFound: 'No matching A-share instrument. Sync the instrument list first.', timeUnavailable: 'Data time unavailable', hundredMillion: ' hundred million', tenThousandShares: ' ten thousand shares'
   },
   home: {
