@@ -1,0 +1,107 @@
+import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto'
+import { requireValue, stamp, type Row, id } from './core.js'
+
+export type Entity = Row & { id: number; createTime: string; updateTime: string }
+function entity(row: Row): Entity {
+  return { ...JSON.parse(row.body), id: row.id, createTime: row.createTime, updateTime: row.updateTime }
+}
+export class Store {
+  readonly sql: DatabaseSync
+  private readonly key: Buffer
+  constructor(dir: string) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    const file = join(dir, 'secret.key')
+    if (!existsSync(file)) writeFileSync(file, randomBytes(32), { flag: 'wx', mode: 0o600 })
+    this.key = readFileSync(file)
+    requireValue(this.key.length === 32, '密钥文件无效')
+    this.sql = new DatabaseSync(join(dir, 'metrix.db'))
+    this.sql.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000;
+ CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,body TEXT NOT NULL CHECK(json_valid(body)),createTime TEXT NOT NULL,updateTime TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS bySession ON records(kind,json_extract(body,'$.sessionId'),id) WHERE kind='message';
+ CREATE INDEX IF NOT EXISTS byKind ON records(kind,id);
+ CREATE UNIQUE INDEX IF NOT EXISTS holdingCode ON records(json_extract(body,'$.accountId'),json_extract(body,'$.stockCode')) WHERE kind='holding';
+ CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY,value TEXT NOT NULL,at INTEGER NOT NULL);`)
+  }
+  transaction<T>(fn: () => T): T {
+    this.sql.exec('BEGIN IMMEDIATE')
+    try {
+      const result = fn()
+      this.sql.exec('COMMIT')
+      return result
+    } catch (e) {
+      this.sql.exec('ROLLBACK')
+      throw e
+    }
+  }
+  list(kind: string, before = Number.MAX_SAFE_INTEGER, limit = 2147483647) {
+    return this.sql
+      .prepare('SELECT * FROM records WHERE kind=? AND id<? ORDER BY id DESC LIMIT ?')
+      .all(kind, before, limit)
+      .map(entity)
+  }
+  messages(key: number) {
+    this.get('session', key)
+    return this.sql
+      .prepare(
+        "SELECT * FROM records WHERE kind='message' AND json_extract(body,'$.sessionId')=? ORDER BY id",
+      )
+      .all(key)
+      .map(entity)
+  }
+  byStatus(kind: string, status: string) {
+    return this.sql
+      .prepare("SELECT * FROM records WHERE kind=? AND json_extract(body,'$.status')=? ORDER BY id DESC")
+      .all(kind, status)
+      .map(entity)
+  }
+  get(kind: string, key: unknown) {
+    const row = this.sql.prepare('SELECT * FROM records WHERE kind=? AND id=?').get(kind, id.parse(key))
+    requireValue(row, '记录不存在', 404)
+    return entity(row)
+  }
+  create(kind: string, body: Row) {
+    const now = stamp()
+    return entity(
+      this.sql
+        .prepare('INSERT INTO records(kind,body,createTime,updateTime) VALUES(?,?,?,?) RETURNING *')
+        .get(kind, JSON.stringify(body), now, now)!,
+    )
+  }
+  update(kind: string, key: unknown, patch: Row) {
+    const { id, createTime, updateTime, ...old } = this.get(kind, key)
+    return entity(
+      this.sql
+        .prepare('UPDATE records SET body=?,updateTime=? WHERE id=? RETURNING *')
+        .get(JSON.stringify({ ...old, ...patch }), stamp(), id)!,
+    )
+  }
+  remove(kind: string, key: unknown) {
+    const row = this.get(kind, key)
+    this.sql.prepare('DELETE FROM records WHERE id=?').run(row.id)
+  }
+  read(key: string, ttl = Infinity): Row | undefined {
+    const item = this.sql.prepare('SELECT value,at FROM cache WHERE key=?').get(key)
+    if (item && Date.now() - Number(item.at) < ttl) return JSON.parse(String(item.value))
+  }
+  save(key: string, value: Row) {
+    this.sql
+      .prepare('INSERT OR REPLACE INTO cache(key,value,at) VALUES(?,?,?)')
+      .run(key, JSON.stringify(value), Date.now())
+  }
+  seal(value: string) {
+    const iv = randomBytes(12),
+      cipher = createCipheriv('aes-256-gcm', this.key, iv)
+    return Buffer.concat([iv, cipher.update(value, 'utf8'), cipher.final(), cipher.getAuthTag()]).toString(
+      'base64',
+    )
+  }
+  open(value: string) {
+    const data = Buffer.from(value, 'base64'),
+      cipher = createDecipheriv('aes-256-gcm', this.key, data.subarray(0, 12))
+    cipher.setAuthTag(data.subarray(-16))
+    return Buffer.concat([cipher.update(data.subarray(12, -16)), cipher.final()]).toString('utf8')
+  }
+}
