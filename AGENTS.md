@@ -4,14 +4,14 @@
 
 如果本文件与仓库中的脚本、工作流、代码现状不一致，以实际可执行内容为准，并在相关改动中顺手修正文档，避免规则继续漂移。
 
-各子目录（`backend/`、`frontend/`）拥有各自的 `AGENTS.md`，存放领域专属规范。本文件仅存放全局共享规则，子目录 `AGENTS.md` 须引用本文件。
+前端专属规范存放在 `src/AGENTS.md`，与本文件的通用规范一同生效。
 
 # 项目结构
-- 前端代码存放于 `frontend/` 目录（Vue 3 + Vite）
-- 后端代码存放于 `backend/` 目录（Java Spring Boot）
-- `.claude/skills/` 按 `backend/` 和 `frontend/` 区分领域技能
-- 各子目录的 `AGENTS.md` 存放领域专属规范，子目录 `AGENTS.md` 须引用本文件。
-- 后端 `backend/AGENTS.md` 包含分层规范（Mapper → DAO → Service → Controller）、MyBatis-Plus 实体规范、Python 进程调用规范、审计字段自动填充规范等。**开发前请先阅读。**
+- 默认开发入口为根目录 package.json。使用 pnpm，锁文件为 pnpm-lock.yaml。
+- 前端源码位于 `src/`，静态资源位于 `public/`。`index.html` 和 `vite.config.ts` 位于根目录。前端采用 Vue 3、TypeScript 和 Vite。开发前阅读 src/AGENTS.md。
+- 服务端位于 server/，采用 TypeScript、Fastify 和 Node 内置 SQLite。前后端共享类型与行业目录位于 shared/。
+- Vite 仅将网页构建到 `dist/web/`，服务端及共享代码分别编译到 `dist/server/` 和 `dist/shared/`。
+- 在根目录执行 pnpm check、pnpm test 和 pnpm build。接口基线位于 tests/endpoints.txt。
 
 # 通用规范
 - 使用驼峰命名法。
