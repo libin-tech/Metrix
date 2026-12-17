@@ -46,15 +46,6 @@ service.interceptors.response.use(
   }
 )
 
-export const getAnalysisById = (id: number) => service.get(`/analysis/${id}`)
-export const getAllAnalysis = () => service.get('/analysis')
-export const getAnalysisCursor = (cursor: string | number | null, limit = 10) => service.get('/analysis/cursor', { params: { cursor, limit } })
-export const createAnalysis = (data: object) => service.post('/analysis', data)
-export const deleteAnalysis = (id: number) => service.delete(`/analysis/${id}`)
-export const pushToFeishu = (id: number) => service.post(`/analysis/${id}/push-feishu`)
-export const getAnalysisDetail = (id: number) => service.get(`/analysis/${id}/detail`)
-export const getQueueStatus = () => service.get('/analysis/queue/status')
-
 export const searchStocks = (keyword: string, signal?: AbortSignal) => service.get('/stocks/search', { params: { keyword }, signal })
 
 export const searchResearchStocks = (keyword: string, signal?: AbortSignal) =>
@@ -83,14 +74,11 @@ function configApi(path: string) {
 export const settingsApi = {
   aiModel: configApi('/ai-model'),
   accounts: configApi('/portfolio/accounts'),
-  notification: configApi('/notification'),
-  newsSource: configApi('/news-source'),
   marketData: configApi('/market-data'),
 }
 export const revealSetting = (kind: SecretKind, id: number, field: SecretField, signal: AbortSignal) =>
   service.post<{value: string}>('/settings/reveal', {kind, id, field}, {signal, silent: true})
 
-export const getNotificationConfigs = settingsApi.notification.list
 export const getActiveAiModels = () => service.get('/ai-model/active')
 
 export const testAiModelConfig = (data: {timeout: number}) => service.post('/ai-model/test', data, {timeout: data.timeout * 1000 + 5000})
@@ -143,13 +131,6 @@ export const sendChatMessage = async (sessionId: number, content: string, callba
     return { completed: false }
   }
 }
-
-export const getMarketReviews = () => service.get('/market-review')
-export const getMarketReviewCursor = (cursor: string | number | null, limit = 10) => service.get('/market-review/cursor', { params: { cursor, limit } })
-export const getMarketReviewDetail = (id: number) => service.get(`/market-review/${id}`)
-export const deleteMarketReview = (id: number) => service.delete(`/market-review/${id}`)
-export const triggerMarketReview = () => service.post('/market-review/trigger', {}, {timeout: 65000})
-export const createMarketReview = (reviewDate: string) => service.post('/market-review/create', null, { params: { reviewDate } })
 
 export interface FinancialRecord {
   id: number

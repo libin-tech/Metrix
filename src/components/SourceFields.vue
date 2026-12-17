@@ -5,24 +5,24 @@
       >{{ $t('common.getApiKey') }} <ExportOutlined
     /></a>
   </div>
-  <a-form-item :label="$t(`${kind}.apiKey`)" required>
+  <a-form-item :label="$t('marketData.apiKey')" required>
     <SecretInput
       v-model:value="form.apiKey"
-      :kind="kind"
+      kind="marketData"
       :record-id="recordId"
-      :label="$t(`${kind}.apiKey`)"
+      :label="$t('marketData.apiKey')"
     />
   </a-form-item>
   <slot />
   <div class="field-pair">
-    <a-form-item :label="$t(`${kind}.interval`)">
+    <a-form-item :label="$t('marketData.interval')">
       <a-input-number v-model:value="form.requestInterval" :min="1" :max="3600" :precision="0" />
     </a-form-item>
-    <a-form-item :label="$t(`${kind}.timeout`)">
+    <a-form-item :label="$t('marketData.timeout')">
       <a-input-number v-model:value="form.timeout" :min="1" :max="1800" :precision="0" />
     </a-form-item>
   </div>
-  <a-form-item :label="$t(`${kind}.remark`)">
+  <a-form-item :label="$t('marketData.remark')">
     <a-textarea v-model:value="form.remark" :maxlength="100" :rows="2" show-count />
   </a-form-item>
 </template>
@@ -32,7 +32,6 @@ import { ExportOutlined } from '@ant-design/icons-vue'
 import SecretInput from './SecretInput.vue'
 withDefaults(
   defineProps<{
-    kind: 'newsSource' | 'marketData'
     recordId?: number
     form: Record<string, any>
     docs: string

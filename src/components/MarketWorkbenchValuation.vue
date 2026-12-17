@@ -11,7 +11,7 @@
       <small v-else role="status">{{ t(loading ? 'marketWorkbench.valuation.loading' : 'marketWorkbench.valuation.unavailable') }}</small>
     </header>
     <div class="valuation-grid">
-      <StockValuation :valuation="valuation" :industry="industry" show-pb />
+      <StockValuation :valuation="valuation" :industry="industry" />
       <dl class="valuation-ranges">
         <div v-for="(tier, index) in tiers" :key="tier">
           <dt>{{ t(`marketWorkbench.valuation.${tier}`) }}</dt>

@@ -7,12 +7,12 @@ import { computed } from 'vue'
 import DOMPurify from 'dompurify'
 import { reportTags } from '../../shared/report'
 
-const props = withDefaults(defineProps<{ html?: string; charts?: boolean }>(), { html: '', charts: false })
+const props = withDefaults(defineProps<{ html?: string }>(), { html: '' })
 const chartAttributes = ['viewbox', 'x', 'y', 'width', 'height', 'rx', 'text-anchor']
 const safeHtml = computed(() => DOMPurify.sanitize(props.html, {
-  ALLOWED_TAGS: props.charts ? [...reportTags, 'figure', 'figcaption', 'svg', 'text', 'rect'] : reportTags,
-  ALLOWED_ATTR: props.charts ? ['href', ...chartAttributes] : ['href'],
-  ADD_URI_SAFE_ATTR: props.charts ? chartAttributes : [],
+  ALLOWED_TAGS: [...reportTags, 'figure', 'figcaption', 'svg', 'text', 'rect'],
+  ALLOWED_ATTR: ['href', ...chartAttributes],
+  ADD_URI_SAFE_ATTR: chartAttributes,
   ALLOW_DATA_ATTR: false,
   ALLOW_ARIA_ATTR: false,
   ALLOWED_URI_REGEXP: /^https?:\/\//i,

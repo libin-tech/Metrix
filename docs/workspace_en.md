@@ -37,13 +37,7 @@ Search synced instruments by name or code in **Market Workbench**, or select a p
 
 **Why is the unusual moves panel missing?** Both portfolio and market pages show unusual moves only for stocks you hold. The panel disappears when you have no holdings. It also disappears when a portfolio filter matches no positions. If you hold stocks but none have matching events, the panel shows an empty message. On desktop, longer event lists scroll inside the panel.
 
-**Evaluate All** groups positions by stock code and submits up to ten stocks per request. Use an individual row to analyze a single stock or edit a take-profit plan. Plans track targets, percentages, and status. They never place orders. Deleting a brokerage account also removes its positions.
-
-## Read a stock report
-
-Enable a model and start a report in **Stock Analysis**. Once it finishes, select the record on the left to compare the quote, research summary, technical indicators, and cost distribution. Open the full report for details. A configured Feishu bot can deliver the report.
-
-![Stock analysis history and research brief](../public/previews/en-light-research.webp)
+Use the holdings table to edit a take-profit plan. Plans track targets, percentages, and status. They never place orders. Deleting a brokerage account also removes its positions.
 
 ## Analyze financial statements
 
@@ -58,9 +52,3 @@ Select a stock to open the research sections. **Financial Analysis** displays th
 In **Ask Me**, include a stock name or code in your question. Stop an answer as it streams, copy it, or regenerate it. Select a previous conversation to continue it. Choose a trusted model service because requests may include relevant market and portfolio context.
 
 ![Sample conversation about Kweichow Moutai’s price and trading volume](../public/previews/en-light-chat-hero.webp)
-
-## Revisit a market review
-
-In **Market Review**, select a date on the left to read the summary and full report. When starting a review manually, check the proposed trading date. See [settings](./deployment_en.md#settings) for the automatic review schedule and data requirements.
-
-![Market Review history, summary, and index performance in dark mode](../public/previews/en-dark-review.webp)

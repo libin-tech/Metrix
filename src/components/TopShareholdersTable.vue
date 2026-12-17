@@ -1,11 +1,10 @@
 <template>
-  <div class="table-scroll" :class="{ compact }" role="region" tabindex="0"
-    :aria-label="total ? t('deepResearch.topShareholders') : t('analysis.topFreeShareholders')">
+  <div class="table-scroll" role="region" tabindex="0" :aria-label="label('topShareholders')">
     <table>
       <thead>
         <tr>
           <th v-for="column in columns" :key="column.key" scope="col" :class="{ numeric: column.numeric }">
-            {{ column.key === 'totalRatio' ? t('deepResearch.totalStockRatio') : t('analysis.' + column.key) }}
+            {{ label(column.key) }}
           </th>
         </tr>
       </thead>
@@ -13,7 +12,6 @@
         <tr v-for="holder in rows" :key="holder.key">
           <td>{{ holder.rank }}</td>
           <th scope="row">{{ holder.holderName }}</th>
-          <td v-if="!total"><a-tag v-if="holder.holderType" :color="holder.tagColor">{{ holder.holderType }}</a-tag><template v-else>—</template></td>
           <td>{{ holder.shareType }}</td>
           <td class="numeric">{{ holder.holdNum }}</td>
           <td class="numeric">{{ holder.holdRatio }}</td>
@@ -28,44 +26,40 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { FreeShareholder, TopShareholder } from '../../shared/research'
+import type { TopShareholder } from '../../shared/research'
 import { changeClass, formatPercent, signedPercent } from '../composables/dailyCandles'
 
-const props = withDefaults(defineProps<{ holders?: (FreeShareholder | TopShareholder)[]; compact?: boolean; total?: boolean }>(), {
-  holders: () => [],
-  compact: false,
-  total: false,
-})
+const props = withDefaults(defineProps<{ holders?: TopShareholder[] }>(), { holders: () => [] })
 const { t, locale } = useI18n()
-const number = computed(() => new Intl.NumberFormat(locale.value, { notation: props.total ? 'standard' : 'compact', maximumFractionDigits: 2 }))
+const label = (key: string) => t('deepResearch.' + key)
+const number = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }))
 const signed = computed(() => new Intl.NumberFormat(locale.value, {
-  notation: props.total ? 'standard' : 'compact', maximumFractionDigits: 2, signDisplay: 'exceptZero',
+  maximumFractionDigits: 2, signDisplay: 'exceptZero',
 }))
-const columns = computed(() => [
-  { key: 'rank' },
+const columns = [
+  { key: 'holderRank' },
   { key: 'holderName' },
-  { key: 'holderType' },
-  { key: 'shareType' },
-  { key: 'holdNum', numeric: true },
-  { key: props.total ? 'totalRatio' : 'freeHoldRatio', numeric: true },
-  { key: 'changeNum', numeric: true },
-  { key: 'changeRatio', numeric: true },
-].filter(({ key }) => !props.total || key !== 'holderType'))
+  { key: 'holderShareType' },
+  { key: 'holdingShares', numeric: true },
+  { key: 'totalStockRatio', numeric: true },
+  { key: 'holderChangeShares', numeric: true },
+  { key: 'holderChangeRatio', numeric: true },
+]
 
-function numeric(value: FreeShareholder['hold_num']) {
+function numeric(value: TopShareholder['hold_num']) {
   const input = typeof value === 'string' ? value.replaceAll(',', '').trim() : value
   if (input == null || input === '') return null
   const parsed = Number(input)
   return Number.isFinite(parsed) ? parsed : null
 }
 
-function changeLabel(raw: FreeShareholder['change_num'], change: number | null, unchanged: boolean) {
-  if (unchanged) return t('analysis.holderUnchanged')
-  if (raw === '新进') return t('analysis.holderNew')
+function changeLabel(raw: TopShareholder['change_num'], change: number | null, unchanged: boolean) {
+  if (unchanged) return label('holderUnchanged')
+  if (raw === '新进') return label('holderNew')
   return change == null ? '—' : signed.value.format(change)
 }
 
-const rows = computed(() => props.holders.slice(0, 10).map((holder: FreeShareholder | TopShareholder) => {
+const rows = computed(() => props.holders.slice(0, 10).map((holder) => {
   const shares = numeric(holder.hold_num)
   const change = numeric(holder.change_num)
   const ratio = numeric(holder.change_ratio)
@@ -74,14 +68,12 @@ const rows = computed(() => props.holders.slice(0, 10).map((holder: FreeSharehol
     key: `${holder.rank}:${holder.holder_name}:${holder.share_type ?? ''}`,
     rank: holder.rank ?? '—',
     holderName: holder.holder_name || '—',
-    holderType: holder.holder_type === '个人' ? t('analysis.personal') : holder.holder_type,
-    tagColor: holder.holder_type === '个人' ? 'green' : 'blue',
     shareType: holder.share_type || '—',
     holdNum: shares == null ? '—' : number.value.format(shares),
-    holdRatio: formatPercent(numeric('total_holdnum_ratio' in holder ? holder.total_holdnum_ratio : holder.free_holdnum_ratio)),
+    holdRatio: formatPercent(numeric(holder.total_holdnum_ratio)),
     changeNum: changeLabel(holder.change_num, change, unchanged),
     changeRatio: ratio === 0 || unchanged
-      ? t('analysis.holderUnchanged')
+      ? label('holderUnchanged')
       : signedPercent(ratio),
     changeTone: changeClass(change ?? 0),
   }
@@ -99,10 +91,4 @@ td, .numeric { white-space: nowrap; }
 .numeric { text-align: end; }
 .positive { color: var(--theme-red); }
 .negative { color: var(--theme-green); }
-td :deep(.ant-tag) { margin-inline-end: 0; }
-.compact { font-size: 11px; }
-.compact table { min-width: 500px; }
-.compact :is(th, td) { padding: 6px 4px; }
-.compact tbody th { min-width: 78px; }
-.compact :deep(.ant-tag) { font-size: 10px; line-height: 15px; padding-inline: 3px; }
 </style>

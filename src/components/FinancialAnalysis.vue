@@ -17,7 +17,7 @@
         {{ t(hasReport ? 'financialAnalysis.regenerate' : 'financialAnalysis.start') }}
       </a-button>
     </div>
-    <ReportContent v-if="!loading && report?.analysisResult" class="financial-report" charts :html="report.analysisResult" />
+    <ReportContent v-if="!loading && report?.analysisResult" class="financial-report" :html="report.analysisResult" />
   </div>
 </template>
 

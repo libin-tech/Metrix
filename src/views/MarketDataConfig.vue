@@ -10,7 +10,6 @@
     <template #default="{ form, original }">
       <SourceFields
         :record-id="original?.id"
-        kind="marketData"
         :form="form"
         docs="https://fuyao.aicubes.cn/docs/"
       >

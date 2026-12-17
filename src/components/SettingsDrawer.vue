@@ -65,10 +65,8 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import {
   ArrowLeftOutlined,
-  BellOutlined,
   BookOutlined,
   DatabaseOutlined,
-  FileTextOutlined,
   HistoryOutlined,
   RobotOutlined,
   RightOutlined,
@@ -87,8 +85,6 @@ const hubPanel = ref(null)
 const detailPanel = ref(null)
 const pageComponents = {
   aiModel: defineAsyncComponent(() => import('../views/AiModelConfig.vue')),
-  notification: defineAsyncComponent(() => import('../views/NotificationConfig.vue')),
-  newsSource: defineAsyncComponent(() => import('../views/NewsSourceConfig.vue')),
   marketData: defineAsyncComponent(() => import('../views/MarketDataConfig.vue')),
   stockBasic: defineAsyncComponent(() => import('../views/StockBasic.vue')),
   logs: defineAsyncComponent(() => import('../views/LogManagement.vue')),
@@ -99,8 +95,6 @@ const entries = computed(() =>
   [
     { key: 'aiModel', icon: RobotOutlined, group: 'services' },
     { key: 'marketData', icon: DatabaseOutlined, group: 'services' },
-    { key: 'newsSource', icon: FileTextOutlined, group: 'services' },
-    { key: 'notification', icon: BellOutlined, group: 'services' },
     { key: 'stockBasic', icon: BookOutlined, group: 'management' },
     { key: 'accounts', icon: WalletOutlined, group: 'management' },
     { key: 'logs', icon: HistoryOutlined, group: 'management' },
@@ -231,10 +225,6 @@ watch(
 .entry-icon.accounts {
   color: var(--theme-green);
   background: var(--theme-green-surface);
-}
-.entry-icon.notification {
-  color: var(--theme-amber);
-  background: var(--theme-amber-surface);
 }
 .entry-copy {
   flex: 1;

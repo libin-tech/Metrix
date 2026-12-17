@@ -1,5 +1,5 @@
 export const secretMask = '********'
-export const secretFields = ['apiKey', 'webhookUrl', 'secret'] as const
+export const secretFields = ['apiKey'] as const
 export type SecretField = (typeof secretFields)[number]
-export const secretKinds = ['aiModel', 'marketData', 'newsSource', 'notification'] as const
+export const secretKinds = ['aiModel', 'marketData'] as const
 export type SecretKind = (typeof secretKinds)[number]

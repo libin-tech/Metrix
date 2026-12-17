@@ -73,8 +73,8 @@ import {theme} from 'ant-design-vue'
 import enUS from 'ant-design-vue/es/locale/en_US'
 import zhCN from 'ant-design-vue/es/locale/zh_CN'
 import {
-  AppstoreOutlined, ChromeOutlined, CloudOutlined, DownOutlined, FundOutlined, FundProjectionScreenOutlined, HomeOutlined,
-  BarChartOutlined, LineChartOutlined, MessageOutlined, SettingOutlined, WalletOutlined
+  AppstoreOutlined, ChromeOutlined, CloudOutlined, DownOutlined, FundProjectionScreenOutlined, HomeOutlined,
+  BarChartOutlined, MessageOutlined, SettingOutlined, WalletOutlined
 } from '@ant-design/icons-vue'
 import LanguageToggle from './components/LanguageToggle.vue'
 import MetrixBrand from './components/MetrixBrand.vue'
@@ -152,11 +152,9 @@ const navigationItems = [
   {path: '/workspace', label: 'menu.home', icon: HomeOutlined},
   {path: '/market-workbench', label: 'menu.marketWorkbench', icon: FundProjectionScreenOutlined},
   {path: '/sector-rotation', label: 'menu.sectorRotation', icon: AppstoreOutlined},
-  {path: '/analysis', label: 'menu.analysis', icon: LineChartOutlined},
   {path: '/deep-research', label: 'menu.deepResearch', icon: BarChartOutlined},
   {path: '/portfolio', label: 'menu.portfolio', icon: WalletOutlined},
-  {path: '/chat', label: 'menu.chat', icon: MessageOutlined},
-  {path: '/market-review', label: 'menu.marketReview', icon: FundOutlined}
+  {path: '/chat', label: 'menu.chat', icon: MessageOutlined}
 ]
 const routeLabel = computed(() => t(route.meta.titleKey || 'menu.home'))
 
@@ -281,22 +279,6 @@ watch(() => route.path, () => {
   align-content: stretch;
   width: 100%;
   min-height: 0;
-}
-
-@media (width > 56rem) {
-  .workspace-shell:has(.workspace-records-page) {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    height: 100dvh;
-    min-height: 32rem;
-  }
-
-  .content:has(> .workspace-records-page) {
-    grid-template-rows: minmax(0, 1fr) auto;
-    align-content: stretch;
-    width: 100%;
-    min-height: 0;
-  }
 }
 
 @media (hover: hover) and (pointer: fine) {

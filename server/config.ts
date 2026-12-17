@@ -60,24 +60,10 @@ const schemas = {
     dataType: label,
     apiKey: z.string().trim().min(1).max(4096),
   }),
-  'news-source': z.object({
-    ...source,
-    apiUrl: z.enum(['https://api.bochaai.com', 'https://api.bochaai.com/']),
-    sourceName: z.literal('BOCHA'),
-    apiKey: z.string().trim().min(1).max(4096),
-  }),
-  notification: z.object({
-    ...activation,
-    channelType: z.literal('FEISHU'),
-    webhookUrl: label,
-    secret: z.string().nullish(),
-  }),
 }
 const secretResources = {
   aiModel: 'ai-model',
   marketData: 'market-data',
-  newsSource: 'news-source',
-  notification: 'notification',
 } as const satisfies Record<SecretKind, keyof typeof schemas>
 
 const secretRequest = z

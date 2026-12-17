@@ -17,7 +17,7 @@
           <span>{{ label('holdingShares') }} {{ shares(largest.hold_num) }}</span>
           <span>{{ label('totalStockRatio') }} {{ formatPercent(largest.total_holdnum_ratio) }}</span>
         </p>
-        <FreeShareholdersTable :holders="topRows" total />
+        <TopShareholdersTable :holders="topRows" />
       </template>
       <template v-else>
         <a-table :columns="tableColumns" :data-source="tableRows" row-key="id" size="small"
@@ -34,7 +34,7 @@ import { useI18n } from 'vue-i18n'
 import type { FundHolding, InstitutionHolding, ResearchShareholderPeriodFeed, TopShareholder } from '../../shared/research'
 import { formatPercent } from '../composables/dailyCandles'
 import { researchSnapshot } from '../composables/useResearchSnapshot'
-import FreeShareholdersTable from './FreeShareholdersTable.vue'
+import TopShareholdersTable from './TopShareholdersTable.vue'
 import ResearchFeedState from './ResearchFeedState.vue'
 
 const useCatalog = researchSnapshot('shareholderPeriods')

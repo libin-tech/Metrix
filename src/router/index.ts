@@ -25,12 +25,6 @@ const routes: RouteRecordRaw[] = [
     redirect: '/workspace'
   },
   {
-    path: '/analysis',
-    name: 'Analysis',
-    component: () => import('../views/Analysis.vue'),
-    meta: { titleKey: 'menu.analysis' }
-  },
-  {
     path: '/deep-research',
     name: 'DeepResearch',
     component: () => import('../views/DeepResearch.vue'),
@@ -57,18 +51,6 @@ const routes: RouteRecordRaw[] = [
     name: 'AiModelConfig',
     component: () => import('../views/AiModelConfig.vue'),
     meta: { titleKey: 'menu.aiModel' }
-  },
-  {
-    path: '/settings/notification',
-    name: 'NotificationConfig',
-    component: () => import('../views/NotificationConfig.vue'),
-    meta: { titleKey: 'menu.notification' }
-  },
-  {
-    path: '/settings/news-source',
-    name: 'NewsSourceConfig',
-    component: () => import('../views/NewsSourceConfig.vue'),
-    meta: { titleKey: 'menu.newsSource' }
   },
   {
     path: '/settings/market-data',
@@ -105,12 +87,6 @@ const routes: RouteRecordRaw[] = [
     name: 'Chat',
     component: () => import('../views/Chat.vue'),
     meta: { titleKey: 'menu.chat' }
-  },
-  {
-    path: '/market-review',
-    name: 'MarketReview',
-    component: () => import('../views/MarketReview.vue'),
-    meta: { titleKey: 'menu.marketReview' }
   },
   {
     path: '/:pathMatch(.*)*',

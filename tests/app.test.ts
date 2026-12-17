@@ -34,14 +34,14 @@ const fixture = async (t: TestContext) => {
 test('all existing HTTP routes plus WebSocket and same-origin restriction', async (t) => {
   const { app } = await fixture(t)
   const paths = readFileSync('tests/endpoints.txt', 'utf8').trim().split('\n')
-  assert.equal(new Set(paths).size, 85)
+  assert.equal(new Set(paths).size, 58)
   for (const entry of paths) {
     const [method, url] = entry.split(' ')
     assert(app.hasRoute({ method: method as HTTPMethods, url }), entry)
   }
   assert(app.hasRoute({ method: 'GET', url: '/api/ws/market-dashboard' }))
   assert.equal(
-    (await app.inject({ url: '/api/analysis', headers: { origin: 'https://example.org' } })).statusCode,
+    (await app.inject({ url: '/api/financial-analysis', headers: { origin: 'https://example.org' } })).statusCode,
     403,
   )
   assert.equal((await app.inject('/ready')).statusCode, 200)
@@ -56,7 +56,7 @@ test('request and error logs filter inclusive times and levels without leaking p
   await app.inject({ url: '/api/ai-model?key=private-query', headers: { authorization: 'private-header' } })
   now++
   await call('POST', 'settings/reveal', { apiKey: 'private-body' })
-  await call('GET', 'analysis/9923581')
+  await call('GET', 'financial-analysis/9923581')
   await call('GET', 'private-url')
   now++
   await call('GET', 'broken')
@@ -70,7 +70,7 @@ test('request and error logs filter inclusive times and levels without leaking p
   await call('GET', 'ai-model')
   const second = (await call('GET', 'logs?size=2&page=2&beforeId=' + page.beforeId)).data
   assert.equal(second.total, 5)
-  assert.equal(second.records[0].path, '/api/analysis/:id')
+  assert.equal(second.records[0].path, '/api/financial-analysis/:id')
   assert.equal(second.records[1].path, '/api/settings/reveal')
   assert.equal(second.records[1].method, 'POST')
   const errors = (await call('GET', 'logs?view=errors')).data
@@ -162,24 +162,24 @@ test('third-party requests use start time, exclude cache hits, and group across 
 
 test('third-party errors retain HTTP status or network failure without leaking secrets or mixing triggers', async (t) => {
   const { app, call, db } = await fixture(t)
-  const hook = 'https://open.feishu.cn/open-apis/bot/v2/hook/private-key'
+  const limited = 'https://datacenter-web.eastmoney.com/api/data/v1/get?filter=private-key'
   const model = 'https://gateway.example/private-path/chat/completions'
   const quotes = 'https://qt.gtimg.cn/q=private-codes'
   const handlers: Record<string, () => Response> = {
-    [hook]: () => new Response('private-body', { status: 429 }),
+    [limited]: () => new Response('private-body', { status: 429 }),
     [model]: () => new Response('private-body', { status: 503 }),
     [quotes]: () => {
       throw new Error('private-network')
     },
   }
   t.mock.method(globalThis, 'fetch', async (url: string) => {
-    await wait(url === hook ? 10 : 1)
+    await wait(url === limited ? 10 : 1)
     return handlers[url]()
   })
   app.get('/api/probe', () => remote(quotes))
-  await call('POST', 'notification', { channelType: 'FEISHU', webhookUrl: hook })
+  app.get('/api/limited', () => remote(limited))
   await Promise.all([
-    call('POST', 'notification/test?title=private-title&content=private-content', {}),
+    call('GET', 'limited'),
     call('POST', 'ai-model/test', { ...openai, apiBaseUrl: model }),
     call('GET', 'probe'),
   ])
@@ -189,7 +189,7 @@ test('third-party errors retain HTTP status or network failure without leaking s
     data.records.map((row: LogEntry) => [row.status, row.level, row.path, row.source]).sort(),
     [
       [null, 'error', 'qt.gtimg.cn/q=:codes', '/api/probe'],
-      [429, 'warn', 'open.feishu.cn/open-apis/bot/v2/hook/:token', '/api/notification/test'],
+      [429, 'warn', 'datacenter-web.eastmoney.com/api/data/v1/get', '/api/limited'],
       [503, 'error', 'gateway.example/chat/completions', '/api/ai-model/test'],
     ],
   )
@@ -208,13 +208,13 @@ test('an upstream timeout logs the attempted request even when a background call
         options.signal?.addEventListener('abort', () => reject(options.signal?.reason))
       }),
   )
-  const timeout = db.logs.track('market-review', () =>
-    remote('https://api.bochaai.com/v1/web-search', { method: 'POST' }, 0.005),
+  const timeout = db.logs.track('financial-analysis', () =>
+    remote('https://datacenter-web.eastmoney.com/api/data/v1/get', {}, 0.005),
   )
   await Promise.all([assert.rejects(timeout, /超时/), wait(10)])
   const { data } = await call('GET', 'logs?view=external&level=error')
   assert.equal(data.total, 1)
-  assert.equal(data.records[0].source, 'market-review')
+  assert.equal(data.records[0].source, 'financial-analysis')
   assert.equal(data.records[0].status, null)
   assert.match(data.records[0].message, /超时/)
 })
@@ -397,183 +397,54 @@ test('SSE generation, regeneration and persisted messages using a local mock', a
     ['你好', '测试'],
   )
 })
-test('queued review resumes on startup and is accessible by cursor', async (t) => {
-  const { jobs, db, call, market, models } = await fixture(t)
-  const day = date(Date.now() - 86400000)
-  db.create('market-review', { status: 'REVIEWING', reviewDate: day })
-  t.mock.method(market, 'history', async () => ({ sh000001: [{ date: day }] }))
-  t.mock.method(market, 'insights', async () => ({ dragonTiger: [], limitPools: {} }))
-  const model = t.mock.method(models, 'run', async (_messages: Parameters<typeof models.run>[0], _options?: Parameters<typeof models.run>[1]) => ({
-    content: '```html\n<p onclick="bad()">指数<strong>上涨</strong> &amp; 放量</p><script>bad()</script><h2>风险</h2>\n```',
-  }))
-  jobs.start()
-  await wait(10)
-  const review = (await call('GET', 'market-review/cursor')).data.items[0]
-  assert.equal(review.status, 'COMPLETED')
-  assert.match(model.mock.calls[0].arguments[0][0].content, /HTML/)
-  assert.equal(model.mock.calls[0].arguments[1]?.reasoningEffort, 'low')
-  assert.equal(review.coreSummary, '<p>指数<strong>上涨</strong> &amp; 放量</p>')
-  assert.equal(review.detail, review.coreSummary + '<h2>风险</h2>')
-  assert.equal(review.summary, '指数上涨 & 放量')
-  assert.deepEqual((await call('GET', 'market-review/' + review.id)).data, review)
+test('upgrading removes retired research records, configuration, schedules, and logs only', async (t) => {
+  const { db, call, restart } = await fixture(t)
+  const retired = ['analysis', 'market-review', 'notification', 'news-source']
+  const financial = db.create('financial-analysis', { stockCode: '600519.SH', status: 'COMPLETED' })
+  const holding = db.create('holding', { stockCode: '600519.SH', accountId: 1 })
+  db.save('calendar', { day: '2026-12-16' })
+  db.save('scheduled', { day: '2026-12-16' })
+  db.sql.exec('PRAGMA user_version = 0')
+  const log = db.sql.prepare("INSERT INTO appLogs(timestamp, level, task, path, source) VALUES (0, 'info', ?, ?, ?)")
+  for (const kind of retired) {
+    db.create(kind, { status: 'COMPLETED' })
+    log.run(kind, null, null)
+    log.run(null, '/api/' + kind, null)
+    log.run(null, null, '/api/' + kind + '/:id')
+  }
+  log.run('financial-analysis', '/api/financial-analysis', 'financial-analysis')
+
+  const { db: upgraded } = await restart()
+  for (const kind of retired) {
+    assert.deepEqual(upgraded.list(kind), [])
+    assert.equal((await call('GET', kind)).code, 404)
+    assert.equal((await call('POST', kind, {})).code, 404)
+  }
+  assert.equal(upgraded.read('scheduled'), undefined)
+  assert.deepEqual(upgraded.read('calendar'), { day: '2026-12-16' })
+  assert.deepEqual(upgraded.get('holding', holding.id), holding)
+  assert.deepEqual(upgraded.get('financial-analysis', financial.id), financial)
+  assert.deepEqual(
+    upgraded.sql.prepare('SELECT task FROM appLogs WHERE timestamp = 0').all().map((row) => row.task),
+    ['financial-analysis'],
+  )
+  assert.equal(upgraded.sql.prepare('PRAGMA user_version').get()?.user_version, 1)
+  const { db: reopened } = await restart()
+  assert.deepEqual(reopened.get('financial-analysis', financial.id), financial)
 })
 
-test('analysis saves dated valuation, handles a missing feed and sends readable notifications', async (t) => {
-  const { jobs, db, call, market, models } = await fixture(t)
+test('legacy financial reports are returned as sanitized HTML without rewriting the stored snapshot', async (t) => {
+  const { call, db } = await fixture(t)
+  const content = '## 概况\n\n**营业收入**回升\n\n<script>bad()</script>'
   const stockCode = '600519.SH'
-  const record = db.create('analysis', { stockCode, stockName: '样例', status: 'ANALYZING', pushToFeishu: true })
-  const missing = db.create('analysis', { stockCode: '000002.SZ', status: 'ANALYZING' })
-  t.mock.method(market, 'overview', async (code: string) => ({
-    instrument: { industry: code === stockCode ? undefined : '房地产' },
-    quote: { lastPrice: 123 },
-    metrics: { macd: {} },
-    bars: [],
-    holdings: [],
-    dataTime: '2026-12-16 15:00:00',
-  }))
-  let valuationRequests = 0
-  t.mock.method(globalThis, 'fetch', async (url: string) => {
-    if (!url.includes('RPT_VALUEANALYSIS_DET') || !url.includes('600519')) return new Response('', { status: 503 })
-    valuationRequests++
-    const row = {
-      TRADE_DATE: '2026-12-16 00:00:00', CLOSE_PRICE: 123, PE_TTM: 12.3, PE_LAR: 10,
-      TOTAL_MARKET_CAP: 12345678900, BOARD_NAME: '白酒',
-    }
-    return Response.json({ result: { data: [row] } })
-  })
-  const model = t.mock.method(models, 'run', async (_messages: Parameters<typeof models.run>[0], _options?: Parameters<typeof models.run>[1]) => ({
-    content: '<article><p>量能<strong>回升</strong></p><h2>趋势</h2><p>待确认</p></article>',
-  }))
-  const notify = t.mock.method(models, 'notify', async () => true)
-  jobs.start()
-  await wait(10)
-  const analysis = (await call('GET', 'analysis/' + record.id + '/detail')).data
-  assert.equal(analysis.status, 'COMPLETED')
-  assert.match(model.mock.calls[0].arguments[0][0].content, /HTML/)
-  assert.equal(model.mock.calls[0].arguments[1]?.reasoningEffort, 'low')
-  assert.match(analysis.analysisResult, /<h2>趋势<\/h2>/)
-  const overview = JSON.parse(analysis.analysisOverview)
-  assert.equal(overview.coreInsight, '<p>量能<strong>回升</strong></p>')
-  assert.deepEqual(overview.realTimeMarket, {
-    currentPrice: 123, peTtm: 12.3, pe: 10, marketCap: 12345678900, industry: '白酒', valuationDate: '2026-12-16',
-  })
-  const valuation = (await call('GET', 'market-workbench/valuation?thscode=' + stockCode)).data
-  assert.equal(valuation.pe, 10)
-  assert.equal(valuationRequests, 1)
-  const partial = (await call('GET', 'analysis/' + missing.id)).data
-  assert.equal(partial.status, 'COMPLETED')
-  assert.equal(partial.pe, null)
-  assert.equal(partial.industry, '房地产')
-  await call('POST', 'analysis/' + record.id + '/push-feishu')
-  assert.equal(notify.mock.callCount(), 2)
-  for (const sent of notify.mock.calls) assert.deepEqual(sent.arguments, ['样例', '量能回升\n趋势\n待确认'])
-})
-
-test('startup backfills dated valuations without changing historical reports or timestamps', async (t) => {
-  const { jobs, db, call } = await fixture(t)
-  const stockCode = '600036.SH'
-  const create = (day: string, quote = {}) => {
-    const row = db.create('analysis', {
-      stockCode,
-      status: 'COMPLETED',
-      analysisResult: '**原始报告**',
-      priceTimestamp: '2026-01-01 15:00:00',
-      analysisOverview: JSON.stringify({ realTimeMarket: { currentPrice: 20, ...quote }, dataPivot: { ma5: 19 } }),
-    })
-    db.sql.prepare('UPDATE records SET createTime=?,updateTime=? WHERE id=?').run(day + ' 10:00:00', day + ' 10:01:00', row.id)
-    return row.id
+  const row = db.create('financial-analysis', { stockCode, status: 'COMPLETED', analysisResult: content })
+  for (const path of ['financial-analysis/' + row.id, 'financial-analysis/stock/' + stockCode]) {
+    const record = (await call('GET', path)).data
+    assert.match(record.analysisResult, /<h2>概况<\/h2>/)
+    assert.match(record.analysisResult, /<strong>营业收入<\/strong>/)
+    assert.doesNotMatch(record.analysisResult, /<script>/)
   }
-  const sunday = create('2024-12-15')
-  const monday = create('2024-12-16', { industry: '原行业', pe: 0 })
-  create('2024-12-15')
-  db.create('analysis', { stockCode, status: 'FAILED' })
-  const filters: string[] = []
-  t.mock.method(globalThis, 'fetch', async (url: string) => {
-    const params = new URL(url).searchParams
-    const filter = params.get('filter')!
-    filters.push(filter)
-    const first = filter.includes('2024-12-15')
-    return Response.json({ result: { data: [{
-      SECUCODE: stockCode,
-      TRADE_DATE: first ? '2024-12-13 00:00:00' : '2024-12-16 00:00:00',
-      PE_TTM: first ? 7.2 : 8.4,
-      PE_LAR: 6.8,
-      TOTAL_MARKET_CAP: 6000000000,
-      BOARD_NAME: '银行',
-    }] } })
-  })
-  jobs.start()
-  await wait(10)
-  const stored = db.get('analysis', sunday)
-  assert.equal(stored.analysisResult, '**原始报告**')
-  assert.equal(stored.createTime, '2024-12-15 10:00:00')
-  assert.equal(stored.updateTime, '2024-12-15 10:01:00')
-  assert.deepEqual(JSON.parse(stored.analysisOverview), {
-    realTimeMarket: {
-      currentPrice: 20, peTtm: 7.2, pe: 6.8, marketCap: 6000000000, valuationDate: '2024-12-13', industry: '银行',
-    },
-    dataPivot: { ma5: 19 },
-  })
-  assert.equal((await call('GET', 'analysis/' + sunday + '/detail')).data.peTtm, 7.2)
-  const other = (await call('GET', 'analysis/' + monday)).data
-  assert.equal(other.peTtm, 8.4)
-  assert.equal(other.industry, '原行业')
-  assert.equal(other.pe, 0)
-  assert.deepEqual(filters.sort(), [
-    `(SECURITY_CODE="600036")(TRADE_DATE<='2024-12-15')`,
-    `(SECURITY_CODE="600036")(TRADE_DATE<='2024-12-16')`,
-  ])
-})
-
-test('reading a report retries unavailable historical data and rejects future valuations', async (t) => {
-  const { call, db } = await fixture(t)
-  const row = db.create('analysis', {
-    stockCode: '000063.SZ',
-    status: 'COMPLETED',
-    analysisOverview: JSON.stringify({ realTimeMarket: { currentPrice: 20 }, relatedSectors: ['通信'] }),
-    analysisResult: '<p>原报告</p>',
-    reportFormat: 'html',
-  })
-  db.sql.prepare('UPDATE records SET createTime=? WHERE id=?').run('2023-02-01 12:00:00', row.id)
-  const days = ['2023-02-02', '2023-02-01']
-  let failed = false
-  const fetch = t.mock.method(globalThis, 'fetch', async () => {
-    if (!failed) {
-      failed = true
-      return new Response('', { status: 503 })
-    }
-    const snapshot = { TRADE_DATE: days.shift(), PE_TTM: -3, PE_LAR: 12, TOTAL_MARKET_CAP: 1e8 }
-    return Response.json({ result: { data: [snapshot] } })
-  })
-  const url = 'analysis/' + row.id + '/detail'
-  for (let i = 0; i < 2; i++) {
-    const response = (await call('GET', url)).data
-    assert.equal(response.analysisResult, row.analysisResult)
-    assert.equal(response.analysisOverview, row.analysisOverview)
-  }
-  const [a, b] = await Promise.all([call('GET', url), call('GET', url)])
-  assert.deepEqual(a.data, b.data)
-  assert.equal(a.data.valuationDate, '2023-02-01')
-  assert.equal(a.data.industry, '通信')
-  assert.equal(a.data.peTtm, -3)
-  assert.equal(fetch.mock.callCount(), 3)
-})
-
-test('legacy reports are returned as HTML without rewriting historical snapshots', async (t) => {
-  const { call, db } = await fixture(t)
-  const content = '## 概况\n\n**成交额**回升\n\n- 风险'
-  const analysisOverview = JSON.stringify({ coreInsight: '**成交额**回升', relatedSectors: ['行业'] })
-  const row = db.create('analysis', { status: 'COMPLETED', analysisResult: content, analysisOverview })
-  db.create('market-review', { status: 'COMPLETED', detail: content })
-  const record = (await call('GET', 'analysis/cursor')).data.items[0]
-  assert.match(record.analysisResult, /<h2>概况<\/h2>/)
-  assert.deepEqual(JSON.parse(record.analysisOverview), {
-    coreInsight: '<p><strong>成交额</strong>回升</p>', relatedSectors: ['行业'],
-  })
-  assert.equal(db.get('analysis', row.id).analysisResult, content)
-  const review = (await call('GET', 'market-review')).data[0]
-  assert.match(review.detail, /<li>风险<\/li>/)
-  assert.equal(review.summary, '成交额回升')
+  assert.equal(db.get('financial-analysis', row.id).analysisResult, content)
 })
 
 test('the provider rejects duplicate pages and does not overwrite the instrument cache', async (t) => {
@@ -1022,20 +893,6 @@ test('settings reveal one saved field only on a local same-origin request', asyn
   const fixtures = [
     ['ai-model', 'aiModel', openai, 'apiKey', openai.apiKey],
     ['market-data', 'marketData', { ...marketSource, isActive: false }, 'apiKey', marketSource.apiKey],
-    [
-      'news-source',
-      'newsSource',
-      { sourceName: 'BOCHA', apiUrl: 'https://api.bochaai.com', apiKey: 'news-key' },
-      'apiKey',
-      'news-key',
-    ],
-    [
-      'notification',
-      'notification',
-      { channelType: 'FEISHU', webhookUrl: 'hook-url', secret: 'hook-secret' },
-      'webhookUrl',
-      'hook-url',
-    ],
   ] as const
   for (const [path, kind, body, field, value] of fixtures) {
     const { data } = await call('POST', path, body)
@@ -1049,19 +906,18 @@ test('settings reveal one saved field only on a local same-origin request', asyn
     assert.equal((await call('GET', path)).data[0][field], '********')
     assert.equal((await call('PUT', path + '/' + id, data)).data[field], '********')
   }
-  const { id } = (await call('GET', 'notification')).data[0]
-  const payload = { kind: 'notification', id, field: 'secret' }
-  assert.deepEqual((await reveal(payload)).json().data, { value: 'hook-secret' })
+  const { id } = (await call('GET', 'market-data')).data[0]
+  const payload = { kind: 'marketData', id, field: 'apiKey' }
   assert.equal((await reveal(payload, { host })).statusCode, 403)
   assert.equal((await reveal(payload, { host, origin: 'https://elsewhere.example' })).statusCode, 403)
   assert.equal((await reveal(payload, { host, origin }, '192.168.1.20')).statusCode, 403)
   assert.equal((await reveal(payload, { host, origin, 'x-forwarded-for': '127.0.0.1' })).statusCode, 403)
   assert.equal((await reveal({ ...payload, kind: 'holding' })).statusCode, 400)
   assert.equal((await reveal({ ...payload, field: 'id' })).statusCode, 400)
-  assert.equal((await reveal({ ...payload, kind: 'aiModel' })).statusCode, 404)
+  assert.equal((await reveal({ ...payload, id: id + 1 })).statusCode, 404)
   const logs = (await call('GET', 'logs?size=100')).data.records
   assert(logs.some((row: LogEntry) => row.path === '/api/settings/reveal' && row.status === 200))
-  for (const secret of [openai.apiKey, marketSource.apiKey, 'news-key', 'hook-url', 'hook-secret'])
+  for (const secret of [openai.apiKey, marketSource.apiKey])
     assert(!JSON.stringify(logs).includes(secret))
 })
 

@@ -292,7 +292,7 @@ export async function suggestStocks(term: string): Promise<ResearchStock[]> {
 
 async function recentNews(code: string): Promise<ResearchEvent[]> {
   const limit = 100
-  const entries = await news(code, { sort: 'time', pageSize: limit })
+  const entries = await news(code, limit)
   return entries
     .sort((a, b) => b.publishTime.localeCompare(a.publishTime))
     .slice(0, limit)

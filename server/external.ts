@@ -17,12 +17,10 @@ export function observeExternal<T>(record: (entry: ExternalCall) => void, run: (
 }
 
 const templates: Record<string, string> = {
-  'open.feishu.cn': '/open-apis/bot/v2/hook/:token',
   'qt.gtimg.cn': '/q=:codes',
 }
 const publicHosts = new Set([
   'fuyao.aicubes.cn',
-  'api.bochaai.com',
   'vip.stock.finance.sina.com.cn',
   'datacenter-web.eastmoney.com',
   'push2ex.eastmoney.com',

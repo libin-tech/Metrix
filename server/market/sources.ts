@@ -91,23 +91,11 @@ function valuationFields(row: Row) {
     marketCap: row.TOTAL_MARKET_CAP ?? null,
   }
 }
-function valuationRows(code: string, day?: string) {
-  const cutoff = day ? `(TRADE_DATE<='${day}')` : ''
-  return report(
-    'RPT_VALUEANALYSIS_DET',
-    { pageSize: day ? 1 : 252, filter: `(SECURITY_CODE="${code.slice(0, 6)}")${cutoff}` },
-    day ? AbortSignal.timeout(5000) : undefined,
-  )
-}
-export async function historicalValuation(code: string, day: string) {
-  const [row] = await valuationRows(code, day)
-  requireValue(row?.TRADE_DATE && (!row.SECUCODE || row.SECUCODE === code), '历史估值数据不足', 502)
-  const snapshot = valuationFields(row)
-  requireValue(/^\d{4}-\d{2}-\d{2}$/.test(snapshot.date) && snapshot.date <= day, '历史估值日期异常', 502)
-  return snapshot
-}
 export async function valuation(code: string) {
-  const rows = await valuationRows(code)
+  const rows = await report('RPT_VALUEANALYSIS_DET', {
+    pageSize: 252,
+    filter: `(SECURITY_CODE="${code.slice(0, 6)}")`,
+  })
   const latest = rows[0]
   requireValue(latest?.CLOSE_PRICE > 0, '估值数据不足', 502)
   const priceCutoffs = [0.25, 0.5, 0.75].map((p) => {
@@ -245,9 +233,7 @@ export async function intraday(thscode: string) {
   const points = [...minutes.values()].sort((a, b) => a.timestamp - b.timestamp)
   return { thscode, date: day, points, source: '腾讯财经', dataTime: points.at(-1)?.time ?? null }
 }
-type NewsSearchOptions = { sort?: 'default' | 'time'; pageSize?: number }
-
-export async function news(code: string, { sort = 'default', pageSize = 10 }: NewsSearchOptions = {}) {
+export async function news(code: string, pageSize: number) {
   const param = {
     uid: '',
     keyword: code.slice(0, 6),
@@ -258,7 +244,7 @@ export async function news(code: string, { sort = 'default', pageSize = 10 }: Ne
     param: {
       cmsArticleWebOld: {
         searchScope: 'default',
-        sort,
+        sort: 'time',
         pageIndex: 1,
         pageSize,
         preTag: '<em>',
@@ -328,20 +314,6 @@ async function eastmoneyDailyKlines(code: string, end: string, params: Record<st
   return (await json('https://push2his.eastmoney.com/api/qt/stock/kline/get?' + query)).data
 }
 
-export async function distribution(code: string) {
-  const response = await eastmoneyDailyKlines(code, date(), {
-    fields2: 'f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61',
-    lmt: '210',
-  })
-  const rows: string[] = response?.klines
-  requireValue(
-    rows?.length && rows.every((row) => Number.isFinite(Number(row.split(',')[10]))),
-    '缺少换手率',
-    502,
-  )
-  return chip(rows)
-}
-
 export async function strengthHistory(code: string, closingDay?: string): Promise<ResearchPriceHistory> {
   const end = closingDay ?? date()
   // The comparison date can fall in a multi-month trading suspension.
@@ -408,54 +380,4 @@ async function verifiedClosingTime(code: string, last: { date: string; close: nu
       !Number.isSafeInteger(quote.f86) || Math.round(last.close * 10 ** quote.f59) !== quote.f43) return ''
   const dataTime = stamp(quote.f86 * 1000)
   return dataTime.slice(0, 10) === last.date ? dataTime : ''
-}
-const fmt = (v: number) => +v.toFixed(2)
-export function chip(rows: string[]) {
-  const bars = rows.map((x) => x.split(',').map(Number))
-  const min = Math.min(...bars.map((x) => x[4])),
-    max = Math.max(...bars.map((x) => x[3])),
-    step = Math.max(0.01, (max - min) / 149)
-  const x = new Float64Array(150)
-  for (const [, open, close, h, l, , , , , , rate] of bars) {
-    const avg = (open + close + h + l) / 4,
-      w = Math.min(1, rate / 100 || 0)
-    for (let j = 0; j < 150; j++) x[j] *= 1 - w
-    if (h === l) {
-      x[Math.floor((avg - min) / step)] += (149 * w) / 2
-      continue
-    }
-    for (let j = Math.ceil((l - min) / step); j <= Math.floor((h - min) / step); j++) {
-      const p = min + j * step,
-        base = p <= avg ? l : h
-      const tri = Math.abs(avg - base) < 1e-8 ? 1 : (p - base) / (avg - base)
-      x[j] += tri * (2 / (h - l)) * w
-    }
-  }
-  const weights = x.map((v) => +v.toPrecision(12)),
-    total = weights.reduce((s, v) => s + v, 0)
-  const quantile = (p: number) => {
-    let sum = 0
-    for (let j = 0; j < 150; j++) {
-      sum += weights[j]
-      if (sum > total * p) return min + j * step
-    }
-    return 0
-  }
-  const win = total
-    ? weights.reduce((s, v, i) => s + (min + i * step <= bars.at(-1)![2] ? v : 0), 0) / total
-    : 0
-  const record: Record<string, number | string> = {
-    date: rows.at(-1)!.split(',')[0],
-    avg_cost: fmt(quantile(0.5)),
-    profit_ratio: fmt(win * 100),
-    loss_ratio: fmt((1 - win) * 100),
-  }
-  for (const n of [70, 90]) {
-    const a = quantile((1 - n / 100) / 2),
-      b = quantile((1 + n / 100) / 2)
-    record['cost_' + n + '_low'] = fmt(a)
-    record['cost_' + n + '_high'] = fmt(b)
-    record['concentration_' + n] = a + b === 0 ? 0 : (b - a) / (a + b)
-  }
-  return record
 }

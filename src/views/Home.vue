@@ -4,14 +4,9 @@
       <div class="home-layout">
         <header class="pulse-heading">
           <h1 class="workspace-title">{{ $t('homeDesk.marketPulse') }}</h1>
-          <div class="pulse-actions">
-            <span role="status" class="connection-status" :class="marketDashboardConnectionState" :title="$t(`homeDesk.connection${marketDashboardConnectionState}`)">
-              <span>{{ $t(`homeDesk.connection${marketDashboardConnectionState}`) }}</span>
-            </span>
-            <a-button type="link" :aria-label="$t('homeDesk.readReview')" @click="goToMarketReview">
-              <span class="review-link-label">{{ $t('homeDesk.readReview') }}</span><ArrowRightOutlined aria-hidden="true" />
-            </a-button>
-          </div>
+          <span role="status" class="connection-status" :class="marketDashboardConnectionState" :title="$t(`homeDesk.connection${marketDashboardConnectionState}`)">
+            <span>{{ $t(`homeDesk.connection${marketDashboardConnectionState}`) }}</span>
+          </span>
         </header>
         <a-alert v-if="needsMarketConfig" type="info" show-icon>
           <template #message><router-link to="/settings/market-data">{{ $t('rotation.configurationRequired') }}</router-link></template>
@@ -156,9 +151,7 @@ import HomeIndexCharts from '../components/HomeIndexCharts.vue'
 import {readDashboard, saveDashboard} from '../composables/homeCache'
 import {useTheme} from '../composables/useTheme'
 import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue'
-import {useRouter} from 'vue-router'
 import {useI18n} from 'vue-i18n'
-import {ArrowRightOutlined} from '@ant-design/icons-vue'
 import {init, use} from 'echarts/core'
 import {BarChart, LineChart} from 'echarts/charts'
 import {GridComponent, LegendComponent, TooltipComponent} from 'echarts/components'
@@ -168,7 +161,6 @@ import {calculateMarketTurnoverAverage, getLatestTurnoverItem, getUpdatedMarketT
 use([BarChart, LineChart, CanvasRenderer, GridComponent, LegendComponent, TooltipComponent])
 
 const {isDark} = useTheme()
-const router = useRouter()
 const {t} = useI18n()
 const indexRanges = [
   {sessions: 21, label: 'marketWorkbench.oneMonth'},
@@ -356,7 +348,6 @@ const renderMarketTurnoverChart = () => {
   }, {notMerge: true, lazyUpdate: true, silent: true})
 }
 const stockRoute = stock => ({name: 'MarketWorkbench', query: {stock: normalizeAStockCode(stock.code) || stock.code || stock.name}})
-const goToMarketReview = () => router.push('/market-review')
 
 watch(isDark, () => nextTick(renderMarketTurnoverChart))
 watch(marketTurnoverHistory, () => { nextTick(renderMarketTurnoverChart) }, {flush: 'post'})
@@ -436,8 +427,6 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-.pulse-heading :deep(.ant-btn-link) { min-height: 34px; padding-inline: 7px 0; }
-.pulse-actions { display: flex; align-items: center; flex: none; gap: 10px; }
 .connection-status { display: inline-flex; align-items: center; gap: 5px; color: var(--workspace-muted); font-size: .75rem; white-space: nowrap; }
 .connection-status::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--theme-amber); }
 .connection-status.Connected::before { background: var(--theme-green); }
@@ -591,7 +580,6 @@ onUnmounted(() => {
 
 @container (max-width: 500px) {
   .overview-grid { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
-  .pulse-actions { gap: 6px; }
   .connection-status span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .card-heading > div { gap: 4px; }
   .index-quote { gap: 4px; }
@@ -601,6 +589,5 @@ onUnmounted(() => {
 
 @container (max-width: 350px) {
   .overview-grid { grid-template-columns: minmax(0, 1fr); }
-  .review-link-label { display: none; }
 }
 </style>

@@ -30,6 +30,23 @@ export class Store {
  CREATE TABLE IF NOT EXISTS research_cache(key TEXT PRIMARY KEY,value TEXT NOT NULL CHECK(json_valid(value)),expires_at INTEGER NOT NULL);
  CREATE INDEX IF NOT EXISTS research_cache_expiry ON research_cache(expires_at);`)
     this.logs = new Logs(this.sql)
+    this.migrate()
+  }
+  private migrate() {
+    if (Number(this.sql.prepare('PRAGMA user_version').get()?.user_version) >= 1) return
+    const retired = JSON.stringify(['analysis', 'market-review', 'notification', 'news-source'])
+    this.transaction(() => {
+      this.sql.prepare('DELETE FROM records WHERE kind IN (SELECT value FROM json_each(?))').run(retired)
+      this.sql.prepare(`
+        DELETE FROM appLogs WHERE EXISTS (
+          SELECT 1 FROM json_each(?) AS retired
+          WHERE appLogs.task = retired.value OR appLogs.source = retired.value
+             OR appLogs.path = '/api/' || retired.value OR appLogs.path GLOB '/api/' || retired.value || '/*'
+             OR appLogs.source = '/api/' || retired.value OR appLogs.source GLOB '/api/' || retired.value || '/*'
+        )
+      `).run(retired)
+      this.sql.exec("DELETE FROM cache WHERE key = 'scheduled'; PRAGMA user_version = 1;")
+    })
   }
   transaction<T>(fn: () => T): T {
     this.sql.exec('BEGIN IMMEDIATE')
@@ -42,10 +59,10 @@ export class Store {
       throw e
     }
   }
-  list(kind: string, before = Number.MAX_SAFE_INTEGER, limit = 2147483647) {
+  list(kind: string) {
     return this.sql
-      .prepare('SELECT * FROM records WHERE kind=? AND id<? ORDER BY id DESC LIMIT ?')
-      .all(kind, before, limit)
+      .prepare('SELECT * FROM records WHERE kind=? ORDER BY id DESC')
+      .all(kind)
       .map(entity)
   }
   financialRecord(code: string) {
@@ -91,12 +108,12 @@ export class Store {
         .get(kind, JSON.stringify(body), now, now)!,
     )
   }
-  update(kind: string, key: unknown, patch: Row, { preserveUpdateTime = false } = {}) {
+  update(kind: string, key: unknown, patch: Row) {
     const { id, createTime, updateTime, ...old } = this.get(kind, key)
     return entity(
       this.sql
         .prepare('UPDATE records SET body=?,updateTime=? WHERE id=? RETURNING *')
-        .get(JSON.stringify({ ...old, ...patch }), preserveUpdateTime ? updateTime : stamp(), id)!,
+        .get(JSON.stringify({ ...old, ...patch }), stamp(), id)!,
     )
   }
   remove(kind: string, key: unknown) {

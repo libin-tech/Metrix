@@ -110,7 +110,7 @@ import {computed, ref} from 'vue'
 import {useRoute} from 'vue-router'
 import {useI18n} from 'vue-i18n'
 import {
-  ApiOutlined, ArrowRightOutlined, BellOutlined, DatabaseOutlined, DownOutlined, FileSearchOutlined, FundOutlined,
+  ApiOutlined, ArrowRightOutlined, DatabaseOutlined, DownOutlined, FileSearchOutlined, FundOutlined,
   LineChartOutlined, SafetyCertificateOutlined, SettingOutlined
 } from '@ant-design/icons-vue'
 import LandingPreview from '../components/LandingPreview.vue'
@@ -128,15 +128,13 @@ const navigation = [
   {hash: '#guide', label: 'landing.navigationGuide'}
 ]
 const currentSection = computed(() => route.hash || '#top')
-const sceneOptions = computed(() => ['market', 'rotation', 'research', 'portfolio', 'review'].map(view => ({
+const sceneOptions = computed(() => ['market', 'rotation', 'portfolio'].map(view => ({
   value: view, label: t(`landing.scenes.${view}.tab`)
 })))
 const providers = [
   {label: 'landing.providers.market', icon: FundOutlined},
-  {label: 'landing.providers.news', icon: FileSearchOutlined},
   {label: 'landing.providers.models', icon: ApiOutlined},
-  {label: 'landing.providers.anthropic', icon: DatabaseOutlined},
-  {label: 'landing.providers.notifications', icon: BellOutlined}
+  {label: 'landing.providers.anthropic', icon: DatabaseOutlined}
 ]
 const values = [
   {key: 'focus', icon: FileSearchOutlined},
