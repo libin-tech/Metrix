@@ -73,3 +73,13 @@ POST /api/analysis/:id/push-feishu
 GET /api/stock-basic/page
 POST /api/stock-basic/sync
 GET /api/stocks/search
+DELETE /api/financial-analysis/:id
+GET /api/financial-analysis
+GET /api/financial-analysis/:id
+GET /api/financial-analysis/stock/:code
+POST /api/financial-analysis
+POST /api/financial-analysis/:id/analyze
+GET /api/deep-research/:feed
+GET /api/deep-research/search
+GET /api/logs
+POST /api/settings/reveal

@@ -1,8 +1,10 @@
+import { macdHistory } from '../../shared/technical.js'
 import type { FastifyInstance } from 'fastify'
-import { date, stamp, requireValue, type Row, type Route } from '../core.js'
+import { date, marketPeriod, stamp, requireValue, type Row, type Route } from '../core.js'
 import type { Store } from '../store.js'
 import { symbol, ticker, unique, type Fuyao } from './fuyao.js'
 import { cached, intraday, valuation, pools, pool, popularity, leaders } from './sources.js'
+import { closingSession, closeTime, HomeCache } from './home.js'
 import { Rotation } from './rotation.js'
 import { turnoverHistory } from './baostock.js'
 import type { Portfolio } from '../portfolio.js'
@@ -41,16 +43,6 @@ export function metrics(rows: Row[]) {
     }
     return worst
   }
-  let fast = rows[0].close,
-    slow = fast,
-    dif = 0,
-    dea = 0
-  for (const { close } of rows) {
-    fast += ((close - fast) * 2) / 13
-    slow += ((close - slow) * 2) / 27
-    dif = fast - slow
-    dea += (dif - dea) * 0.2
-  }
   return {
     yearReturn: (rows.at(-1)!.close / rows[0].close - 1) * 100,
     ma5: average(5),
@@ -63,25 +55,39 @@ export function metrics(rows: Row[]) {
     maxDrawdown6M: drawdown(126),
     maxDrawdown1Y: drawdown(252),
     averageAmount20: average(20, 'amount'),
-    macd: { dif, dea, histogram: 2 * (dif - dea) },
+    macd: macdHistory(rows.map(({ close }) => close)).at(-1)!,
   }
 }
 export class Market {
   readonly rotation: Rotation
+  private home: HomeCache
   constructor(
     private db: Store,
     readonly fu: Fuyao,
     private portfolio: Portfolio,
   ) {
     this.rotation = new Rotation(db, fu)
+    this.home = new HomeCache(db, () => this.calendar())
   }
   reset() {
     this.fu.reset()
     this.rotation.reset()
     if (this.fu.configured() && !this.fu.basics().length)
-      void this.fu.sync().catch(() => console.warn('标的初始化失败，请在设置中重新同步'))
+      void this.db.logs
+        .track('stockSync', () => this.fu.sync())
+        .catch((error) => {
+          this.db.logs.background('stockSync', error, 'warn')
+          console.warn('标的初始化失败，请在设置中重新同步')
+        })
   }
-  async overview(input: string, forAnalysis = false) {
+  valuation(input: string) {
+    const code = ticker.parse(input)
+    return cached('valuation:' + code, () => valuation(code), 3600000)
+  }
+  researchClosingSession() {
+    return closingSession(Date.now(), this.db.read('calendar'))
+  }
+  async stockOverview(input: string) {
     const code = ticker.parse(input)
     const [quotes, history] = await Promise.all([
       this.fu.stocks(),
@@ -122,12 +128,17 @@ export class Market {
       },
       metrics: metrics(data),
       bars: data,
-      holdings: forAnalysis
-        ? this.portfolio.list().holdings.filter((h) => h.stockCode === code)
-        : this.portfolio.list().holdings.slice(0, 8),
       source: '同花顺 Fuyao',
       adjustment: '前复权',
       dataTime: stamp(quotes.timestamp),
+    }
+  }
+  async overview(input: string, forAnalysis = false) {
+    const overview = await this.stockOverview(input)
+    const holdings = this.portfolio.list().holdings
+    return {
+      ...overview,
+      holdings: forAnalysis ? holdings.filter((h) => h.stockCode === overview.instrument.thscode) : holdings.slice(0, 8),
     }
   }
   async indices() {
@@ -148,15 +159,23 @@ export class Market {
               volume: r.volume,
               amount: r.turnover,
               tradeDate: date(result.timestamp),
+              asOf: stamp(result.timestamp),
             },
           ]
         }),
     )
   }
+  private async homeHistory() {
+    if (!this.fu.configured()) return {}
+    const session = await this.home.session()
+    const result = await this.home.load('history', session, () => this.history())
+    return result.data
+  }
   async history() {
     if (!this.fu.configured()) return {}
+    const period = marketPeriod()
     const cached = this.db.read('indices', 600000)
-    if (cached) return cached
+    if (cached?.period === period) return cached.data as Row
     const data = await this.fu.get(
       'a-share-index/prices/historical-batch?interval=1d&start=' +
         days(560) +
@@ -172,7 +191,7 @@ export class Market {
       '指数历史缺失',
       502,
     )
-    this.db.save('indices', results)
+    this.db.save('indices', { period, data: results })
     return results
   }
   async calendar(): Promise<Row> {
@@ -212,20 +231,25 @@ export class Market {
       limitDown: limitDown?.length,
       stale: day !== date(),
       tradeDate: day,
+      asOf: stamp(data.timestamp),
     }
   }
   private pool(key: keyof typeof pools, day: string) {
-    return cached(key + day, () => pool(pools[key], day)).catch(() => null)
+    return cached(key + day + marketPeriod(), () => pool(pools[key], day)).catch(() => null)
   }
-  async insights(day = date()) {
-    const data = this.rotation.snapshot() as Row
-    const [dragonTiger, popularityRank, entries, funds] = await Promise.all([
-      cached('leaders:' + day, () => leaders(day), 600000).catch(() => []),
-      cached('rank', popularity).catch(() => []),
+  async insights(day = date(), closing = false) {
+    const period = marketPeriod()
+    const rotation = closing ? this.rotation.closingSnapshot(day) : this.rotation.snapshot()
+    const [dragonTiger, popularityRank, entries, funds, data] = await Promise.all([
+      cached('leaders:' + day + period, () => leaders(day), 600000).catch(() => []),
+      cached('rank' + period, popularity).catch(() => []),
       Promise.all(
         (Object.keys(pools) as (keyof typeof pools)[]).map(async (k) => [k, (await this.pool(k, day)) ?? []]),
       ),
-      this.fu.configured() && day === date() ? this.rotation.funds().catch(() => undefined) : undefined,
+      this.fu.configured() && day === date()
+        ? this.rotation.funds().catch(() => undefined)
+        : this.db.read('money'),
+      rotation as Row | Promise<Row>,
     ])
     const industry = this.db.read('industry') ?? {}
     const industrySectors = (data.sectors ?? [])
@@ -273,7 +297,7 @@ export class Market {
     this.fu.register(route)
     route('GET', 'market-activity', () => this.activity())
     route('GET', 'market-index', () => this.indices())
-    route('GET', 'market-index/history', () => this.history())
+    route('GET', 'market-index/history', () => this.homeHistory())
     route('GET', 'market-index/turnover', () => this.turnover())
     route('GET', 'market-insights', () => this.insights())
     route('GET', 'market-insights/sector-rotation', () => this.rotation.snapshot())
@@ -281,9 +305,7 @@ export class Market {
     route('GET', 'market-workbench/intraday', ({ query }) =>
       cached('minute:' + ticker.parse(query.thscode), () => intraday(query.thscode), 30000),
     )
-    route('GET', 'market-workbench/valuation', ({ query }) =>
-      cached('valuation:' + ticker.parse(query.thscode), () => valuation(query.thscode), 3600000),
-    )
+    route('GET', 'market-workbench/valuation', ({ query }) => this.valuation(query.thscode))
     route('GET', 'market-workbench/anomalies', async () => {
       if (!this.fu.configured()) return { items: [], configurationRequired: true }
       const heldCodes = new Set(this.portfolio.list().holdings.map((holding) => holding.stockCode))
@@ -295,28 +317,36 @@ export class Market {
       })
       return { items, dataTime: stamp(data.timestamp), source: '同花顺 Fuyao' }
     })
-    app.get('/api/ws/market-dashboard', { websocket: true }, (socket) => {
-      const push = (type: string, data: unknown) => {
-        if (socket.readyState === 1) socket.send(JSON.stringify({ type, data }))
-      }
-      let running = false
+    app.get('/api/ws/market-dashboard', { websocket: true }, (socket, request) => {
+      this.db.logs.request(request, 101)
+      let timer: NodeJS.Timeout
       const refresh = async () => {
-        if (running) return
-        running = true
+        const configured = this.fu.configured()
+        const close = configured ? await this.home.session() : null
+        if (socket.readyState !== 1) return
+        const now = Date.now()
+        const deadline = configured ? closeTime(date(now)) : Infinity
+        const next = close?.resumeAt ?? Math.min(now + 60000, deadline)
         const jobs = [
           ['overview', () => this.dashboard()],
-          ['insights', () => this.insights()],
+          ['insights', () => this.insights(close?.day, !!close)],
         ] as const
-        await Promise.allSettled(
-          jobs.map(async ([key, fetch]) =>
-            push(key, this.fu.configured() ? await fetch() : { configurationRequired: true }),
-          ),
+        await Promise.all(
+          jobs.map(async ([type, fetch]) => {
+            const result = configured
+              ? await this.home.load(type, close, fetch).catch((error) => {
+                  this.db.logs.background('dashboard', error)
+                  return { data: {}, cacheable: false }
+                })
+              : { data: { configurationRequired: true }, cacheable: false }
+            if (socket.readyState === 1) socket.send(JSON.stringify({ type, close, ...result }))
+          }),
         )
-        running = false
+        if (socket.readyState !== 1) return
+        timer = setTimeout(refresh, Math.max(0, next - Date.now()))
       }
-      void refresh()
-      const timer = setInterval(refresh, 60000)
-      socket.once('close', () => clearInterval(timer))
+      void this.db.logs.track('dashboard', refresh)
+      socket.once('close', () => clearTimeout(timer))
     })
   }
 }

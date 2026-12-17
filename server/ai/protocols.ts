@@ -4,6 +4,7 @@ import type { ModelConfig } from '../config.js'
 
 export type Message = { role: 'user' | 'assistant' | 'system'; content: string }
 export type Generation = {
+  reasoningEffort?: 'low'
   model?: ModelConfig
   signal?: AbortSignal
   delta?: (text: string) => void
@@ -123,24 +124,34 @@ export async function generate(model: ModelConfig, messages: Message[], options:
   const adapter = adapters[model.modelType]
   const endpoint = modelEndpoint(model.modelType, model.apiBaseUrl)
   requireValue(endpoint, '模型地址无效')
-  const response = await remote(
-    endpoint,
-    {
+  const body = JSON.stringify({
+    model: model.modelName,
+    reasoning_effort:
+      model.modelType === 'OPENAI' &&
+      /^doubao-seed-2-2-turbo-/.test(model.modelName) &&
+      new URL(endpoint).hostname === 'ark.cn-beijing.volces.com'
+        ? options.reasoningEffort
+        : undefined,
+    stream: !!options.delta,
+    ...adapter.body(model, messages),
+  })
+  const timeout = AbortSignal.timeout(model.timeout * 1000)
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
+  let result: Result
+  try {
+    const response = await remote(endpoint, {
       method: 'POST',
-      signal: options.signal,
       headers: { 'Content-Type': 'application/json', ...adapter.headers(model) },
-      body: JSON.stringify({
-        model: model.modelName,
-        stream: !!options.delta,
-        ...adapter.body(model, messages),
-      }),
-    },
-    model.timeout,
-  )
-  requireValue(response.body, '模型响应为空', 502)
-  const result = options.delta
-    ? await readStream(response.body, model.modelType, options.delta)
-    : adapter.result((await response.json()) as Row)
+      body,
+    }, signal)
+    requireValue(response.body, '模型响应为空', 502)
+    result = options.delta
+      ? await readStream(response.body, model.modelType, options.delta)
+      : adapter.result((await response.json()) as Row)
+  } catch (error) {
+    if (timeout.aborted && signal.reason === timeout.reason) throw new Problem('模型生成超时', 504)
+    throw error
+  }
   const content =
     typeof result.content === 'string'
       ? result.content.replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '').trim()

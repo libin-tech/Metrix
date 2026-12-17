@@ -188,7 +188,8 @@ export class Portfolio {
           }
         })
       })
-      .catch(() => {
+      .catch((error) => {
+        this.db.logs.background('portfolio', error, 'warn')
         console.warn('行情刷新失败，保留上次估值')
       })
       .finally(() => {

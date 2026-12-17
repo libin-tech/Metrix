@@ -1,7 +1,7 @@
 import type { RotationSnapshot } from '../../shared/rotation.js'
 import { createHash } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { date, stamp, requireValue, reason, remote, type Row } from '../core.js'
+import { date, marketPeriod, stamp, requireValue, reason, remote, type Row } from '../core.js'
 import type { Store } from '../store.js'
 import { symbol, unique, type Fuyao } from './fuyao.js'
 import { northbound, minuteTrend } from './sources.js'
@@ -124,7 +124,7 @@ async function loadMoney(signal: AbortSignal) {
 export class Rotation {
   private controller = new AbortController()
   private pending?: Promise<void>
-  private funding?: Promise<Row>
+  private funding?: { period: string; request: Promise<Row> }
   private retryAt = 0
   private progress: Row = { state: 'idle' }
   constructor(
@@ -156,6 +156,14 @@ export class Rotation {
     if (refresh && !this.pending && Date.now() >= this.retryAt) this.start()
     return { ...cached, ...this.progress, stale, north: this.db.read('north')?.rows ?? cached?.north ?? [] }
   }
+  async closingSnapshot(day: string): Promise<Row> {
+    await this.pending
+    const cached = this.db.read('rotation')
+    if (day !== date() || cached?.asOf >= day + ' 15:00:00') return cached ?? {}
+    this.start()
+    await this.pending
+    return this.db.read('rotation') ?? {}
+  }
   private start() {
     this.progress = { state: 'loading', loaded: 0, total: approvedCodes.length }
     const signal = this.controller.signal
@@ -165,6 +173,7 @@ export class Rotation {
       })
       .catch((e) => {
         if (signal.aborted) return
+        this.db.logs.background('rotation', e)
         this.progress = { ...this.progress, state: 'failed', error: reason(e) }
         this.retryAt = Date.now() + 60000
       })
@@ -300,22 +309,24 @@ export class Rotation {
     this.retryAt = Date.now() + 60000
   }
   funds() {
-    const signal = this.controller.signal
-    this.funding ??= this.money(signal).finally(() => {
-      if (!signal.aborted) this.funding = undefined
+    const period = marketPeriod()
+    if (this.funding?.period === period) return this.funding.request
+    const request = this.money(this.controller.signal, period).finally(() => {
+      if (this.funding?.request === request) this.funding = undefined
     })
-    return this.funding
+    this.funding = { period, request }
+    return request
   }
-  private async money(signal: AbortSignal) {
+  private async money(signal: AbortSignal, period: string) {
     const old = this.db.read('money', 300000)
-    if (old?.day === date()) return old
+    if (old?.period === period) return old
     const day = date()
     const rows = await loadMoney(signal)
     requireValue(day === date(), '资金采集跨日', 502)
     unique(rows, 'symbol')
     signal.throwIfAborted()
-    const data = { rows, day, at: stamp() }
-    this.db.save('money', data)
+    const data = { rows, day, period, at: stamp() }
+    if (marketPeriod() === period) this.db.save('money', data)
     return data
   }
   private async north(signal: AbortSignal) {

@@ -39,10 +39,7 @@ import './styles/workspace.css'
 import './styles/theme.css'
 import { initializeTheme } from './composables/useTheme'
 import i18n from './i18n'
-import { marked } from 'marked'
 import 'markstream-vue/index.css'
-
-marked.use({ gfm: true, breaks: true })
 
 router.afterEach((to, from) => {
   if (to.name === 'SectorRotation' || from.name === 'SectorRotation') {

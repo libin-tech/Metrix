@@ -30,6 +30,7 @@
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {useI18n} from 'vue-i18n'
 import {getMarketIndexHistory} from '../api'
+import {loadIndexHistory} from '../composables/homeCache'
 import {withDailyChanges} from '../composables/dailyCandles'
 import DailyCandlestickChart from './DailyCandlestickChart.vue'
 
@@ -41,7 +42,10 @@ const indexNames = {
   sh000300: 'csi300Index'
 }
 const periods = [5, 20, 60]
-const props = defineProps({visibleSessions: {type: Number, default: 63}})
+const props = defineProps({
+  visibleSessions: {type: Number, default: 63},
+  closeDay: {type: String, default: ''}
+})
 const {t} = useI18n()
 const history = ref({})
 const rangeStarts = ref({})
@@ -62,8 +66,12 @@ watch([history, () => props.visibleSessions], ([histories, sessions]) => {
 async function loadHistory() {
   loading.value = true
   try {
-    const response = await getMarketIndexHistory(request.signal)
-    const entries = Object.entries(response.data ?? {})
+    const data = await loadIndexHistory(props.closeDay, Object.keys(indexNames), async () => {
+      const response = await getMarketIndexHistory(request.signal)
+      request.signal.throwIfAborted()
+      return response.data ?? {}
+    })
+    const entries = Object.entries(data)
       .filter(([symbol, rows]) => Object.hasOwn(indexNames, symbol) && Array.isArray(rows))
       .map(([symbol, rows]) => [symbol, withDailyChanges(rows)])
     history.value = Object.fromEntries(entries)
@@ -74,7 +82,9 @@ async function loadHistory() {
   }
 }
 
-onMounted(loadHistory)
+onMounted(() => {
+  if (props.closeDay !== null) loadHistory()
+})
 onBeforeUnmount(() => request.abort())
 </script>
 

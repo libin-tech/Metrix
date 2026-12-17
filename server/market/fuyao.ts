@@ -2,7 +2,7 @@ import { fuyaoDefaults } from '../../shared/fuyao.js'
 import { LRUCache } from 'lru-cache'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { z } from 'zod'
-import { remote, requireValue, Problem, id, type Row, type Route } from '../core.js'
+import { marketPeriod, remote, requireValue, Problem, id, type Row, type Route } from '../core.js'
 import type { Store } from '../store.js'
 import type { Config } from '../config.js'
 export const symbol = (code: string) => code.slice(-2).toLowerCase() + code.slice(0, 6)
@@ -58,15 +58,16 @@ export class Fuyao {
     return payload.data as Data
   }
   get(path: string, ttl = 0) {
-    const previous = this.memory.get(path),
-      flight = this.pending.get(path)
+    const key = path.includes('/prices/snapshot?') ? marketPeriod() + path : path
+    const previous = this.memory.get(key),
+      flight = this.pending.get(key)
     if (previous) return Promise.resolve(previous)
     if (flight) return flight
     const signal = this.controller.signal
     const promise = this.request(path, signal)
       .then((data) => {
         signal.throwIfAborted()
-        this.memory.set(path, data, {
+        this.memory.set(key, data, {
           ttl: Math.max(
             ttl,
             1000 * (this.config.active('market-data')?.requestInterval ?? fuyaoDefaults.requestInterval),
@@ -75,9 +76,9 @@ export class Fuyao {
         return data
       })
       .finally(() => {
-        if (!signal.aborted) this.pending.delete(path)
+        if (!signal.aborted) this.pending.delete(key)
       })
-    this.pending.set(path, promise)
+    this.pending.set(key, promise)
     return promise
   }
   async pages(path: string) {
@@ -90,6 +91,13 @@ export class Fuyao {
       requireValue(data.item.length && rows.length <= (data.total ?? Infinity), 'Fuyao 分页异常', 502)
     }
     throw new Problem('Fuyao 分页超限', 502)
+  }
+  statement(path: string, query: string, signal: AbortSignal) {
+    // The financial history record owns this cache, including deletion and refresh.
+    return this.request(
+      'a-share/financials/' + path + '?' + query,
+      AbortSignal.any([this.controller.signal, signal]),
+    )
   }
   stocks() {
     return this.pages('a-share/prices/snapshot?')

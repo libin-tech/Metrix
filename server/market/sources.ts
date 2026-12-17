@@ -1,6 +1,8 @@
-import { date, remote, requireValue, type Row } from '../core.js'
+import { date, remote, requireValue, stamp, type Row } from '../core.js'
 import { symbol } from './fuyao.js'
 import { LRUCache } from 'lru-cache'
+import type { FreeShareholder, HolderCountClose, ResearchPriceHistory } from '../../shared/research.js'
+import { performanceYears, yearsBefore } from '../../shared/technical.js'
 const cache = new LRUCache<string, Promise<any>>({ max: 128 })
 export function cached<T>(key: string, load: () => Promise<T>, ttl = 60000): Promise<T> {
   const old = cache.get(key)
@@ -15,7 +17,9 @@ export function cached<T>(key: string, load: () => Promise<T>, ttl = 60000): Pro
 export async function json(url: string, options?: RequestInit): Promise<Row> {
   return (await (await remote(url, options)).json()) as Row
 }
-async function report(reportName: string, params: Row, signal?: AbortSignal): Promise<Row[]> {
+const pagedReports = new Set(['RPT_DAILYBILLBOARD_DETAILSNEW', 'RPT_SHAREBONUS_DET', 'RPT_LIFT_STAGE', 'RPT_MAIN_ORGHOLDDETAIL'])
+
+export async function report(reportName: string, params: Row, signal?: AbortSignal): Promise<Row[]> {
   const rows: Row[] = []
   for (let page = 1; page <= 20; page++) {
     const query = new URLSearchParams({
@@ -28,13 +32,36 @@ async function report(reportName: string, params: Row, signal?: AbortSignal): Pr
       pageNumber: String(page),
       ...params,
     })
-    const { result } = await json('https://datacenter-web.eastmoney.com/api/data/v1/get?' + query, { signal })
+    const { result, code } = await json('https://datacenter-web.eastmoney.com/api/data/v1/get?' + query, { signal })
+    if (code === 9201 && result == null) return rows
     requireValue(Array.isArray(result?.data), '东方财富未返回有效数据', 502)
     rows.push(...result.data)
-    if (!params.filter || page >= result.pages || reportName !== 'RPT_DAILYBILLBOARD_DETAILSNEW') return rows
+    if (!params.filter || page >= result.pages || !pagedReports.has(reportName)) return rows
   }
   throw Error('Too many pages')
 }
+export async function disclosureDates(code: string, signal: AbortSignal) {
+  const symbolCode = code.slice(0, 6)
+  const rows = await report(
+    'RPT_LICO_FN_CPD',
+    {
+      columns: 'SECURITY_CODE,REPORTDATE,NOTICE_DATE',
+      filter: `(SECURITY_CODE="${symbolCode}")`,
+      sortColumns: 'REPORTDATE',
+      pageSize: 24,
+    },
+    signal,
+  )
+  const dates = new Map<string, string>()
+  for (const row of rows) {
+    if (row.SECURITY_CODE !== symbolCode || !row.REPORTDATE || !row.NOTICE_DATE) continue
+    const end = row.REPORTDATE.slice(0, 10)
+    const day = row.NOTICE_DATE.slice(0, 10)
+    if (Number.isFinite(Date.parse(day)) && day >= end && day <= date()) dates.set(end, day)
+  }
+  return dates
+}
+
 export async function northbound(signal: AbortSignal) {
   const rows = await report(
     'RPT_MUTUAL_DEAL_HISTORY',
@@ -55,11 +82,32 @@ export async function northbound(signal: AbortSignal) {
     .sort((a, b) => a.date.localeCompare(b.date))
     .slice(-20)
 }
+function valuationFields(row: Row) {
+  return {
+    date: row.TRADE_DATE.slice(0, 10) as string,
+    peTtm: row.PE_TTM ?? null,
+    pe: row.PE_LAR ?? null,
+    industry: row.BOARD_NAME ?? null,
+    marketCap: row.TOTAL_MARKET_CAP ?? null,
+  }
+}
+function valuationRows(code: string, day?: string) {
+  const cutoff = day ? `(TRADE_DATE<='${day}')` : ''
+  return report(
+    'RPT_VALUEANALYSIS_DET',
+    { pageSize: day ? 1 : 252, filter: `(SECURITY_CODE="${code.slice(0, 6)}")${cutoff}` },
+    day ? AbortSignal.timeout(5000) : undefined,
+  )
+}
+export async function historicalValuation(code: string, day: string) {
+  const [row] = await valuationRows(code, day)
+  requireValue(row?.TRADE_DATE && (!row.SECUCODE || row.SECUCODE === code), '历史估值数据不足', 502)
+  const snapshot = valuationFields(row)
+  requireValue(/^\d{4}-\d{2}-\d{2}$/.test(snapshot.date) && snapshot.date <= day, '历史估值日期异常', 502)
+  return snapshot
+}
 export async function valuation(code: string) {
-  const rows = await report('RPT_VALUEANALYSIS_DET', {
-    pageSize: 252,
-    filter: '(SECURITY_CODE="' + code.slice(0, 6) + '")',
-  })
+  const rows = await valuationRows(code)
   const latest = rows[0]
   requireValue(latest?.CLOSE_PRICE > 0, '估值数据不足', 502)
   const priceCutoffs = [0.25, 0.5, 0.75].map((p) => {
@@ -79,10 +127,8 @@ export async function valuation(code: string) {
     return prices.length ? prices.reduce((s, v) => s + v, 0) / prices.length : null
   })
   return {
-    date: latest.TRADE_DATE.slice(0, 10),
-    peTtm: latest.PE_TTM,
+    ...valuationFields(latest),
     pb: latest.PB_MRQ,
-    marketCap: latest.TOTAL_MARKET_CAP,
     priceCutoffs,
   }
 }
@@ -199,7 +245,9 @@ export async function intraday(thscode: string) {
   const points = [...minutes.values()].sort((a, b) => a.timestamp - b.timestamp)
   return { thscode, date: day, points, source: '腾讯财经', dataTime: points.at(-1)?.time ?? null }
 }
-export async function news(code: string) {
+type NewsSearchOptions = { sort?: 'default' | 'time'; pageSize?: number }
+
+export async function news(code: string, { sort = 'default', pageSize = 10 }: NewsSearchOptions = {}) {
   const param = {
     uid: '',
     keyword: code.slice(0, 6),
@@ -210,9 +258,9 @@ export async function news(code: string) {
     param: {
       cmsArticleWebOld: {
         searchScope: 'default',
-        sort: 'default',
+        sort,
         pageIndex: 1,
-        pageSize: 10,
+        pageSize,
         preTag: '<em>',
         postTag: '</em>',
       },
@@ -222,23 +270,29 @@ export async function news(code: string) {
     'https://search-api-web.eastmoney.com/search/jsonp?cb=callback&param=' +
       encodeURIComponent(JSON.stringify(param)),
   )
-  const s = await res.text(),
-    clean = (x: string) => x.replace(/<[^>]+>/g, '').trim()
-  return JSON.parse(s.slice(s.indexOf('(') + 1, s.lastIndexOf(')'))).result.cmsArticleWebOld.map(
+  const s = await res.text()
+  const clean = (x: string) => x.replace(/<[^>]+>/g, '').trim()
+  const articles: unknown = JSON.parse(s.slice(s.indexOf('(') + 1, s.lastIndexOf(')'))).result?.cmsArticleWebOld
+  requireValue(Array.isArray(articles), '个股资讯响应格式错误', 502)
+  return articles.map(
     (r: Row) => ({
       title: clean(r.title),
       summary: clean(r.content),
-      publishTime: r.date,
+      publishTime: typeof r.date === 'string' ? r.date.trim() : '',
       source: r.mediaName,
       url: 'https://finance.eastmoney.com/a/' + r.code + '.html',
     }),
   )
 }
-export async function holders(code: string) {
+export function latestFreeShareholders(code: string) {
+  return cached('owners:' + code, () => loadFreeShareholders(code), 3600000)
+}
+
+async function loadFreeShareholders(code: string): Promise<FreeShareholder[]> {
   const sym = symbol(code).toUpperCase()
   const now = new Date(date())
   for (let i = 0; i < 4; i++) {
-    const last = new Date(Date.UTC(now.getUTCFullYear(), Math.floor(now.getUTCMonth() / 3) * 3 - i, 0))
+    const last = new Date(Date.UTC(now.getUTCFullYear(), (Math.floor(now.getUTCMonth() / 3) - i) * 3, 0))
     const res = await json(
       'https://emweb.securities.eastmoney.com/PC_HSF10/ShareholderResearch/PageSDLTGD?code=' +
         sym +
@@ -246,7 +300,7 @@ export async function holders(code: string) {
         date(+last),
     )
     if (res.sdltgd?.length)
-      return res.sdltgd.map((r: Row) => ({
+      return res.sdltgd.slice(0, 10).map((r: Row) => ({
         date: r.END_DATE,
         rank: r.HOLDER_RANK,
         holder_name: r.HOLDER_NAME,
@@ -260,24 +314,100 @@ export async function holders(code: string) {
   }
   return []
 }
-export async function distribution(code: string) {
+const eastmoneySecurityId = (code: string) => (code.endsWith('.SH') ? '1.' : '0.') + code.slice(0, 6)
+
+async function eastmoneyDailyKlines(code: string, end: string, params: Record<string, string>) {
   const query = new URLSearchParams({
-    secid: (code.endsWith('.SH') ? '1.' : '0.') + code.slice(0, 6),
+    secid: eastmoneySecurityId(code),
     fields1: 'f1,f2,f3,f4,f5,f6',
-    fields2: 'f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61',
     klt: '101',
     fqt: '1',
-    end: date().replaceAll('-', ''),
+    end: end.replaceAll('-', ''),
+    ...params,
+  })
+  return (await json('https://push2his.eastmoney.com/api/qt/stock/kline/get?' + query)).data
+}
+
+export async function distribution(code: string) {
+  const response = await eastmoneyDailyKlines(code, date(), {
+    fields2: 'f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61',
     lmt: '210',
   })
-  const rows: string[] = (await json('https://push2his.eastmoney.com/api/qt/stock/kline/get?' + query)).data
-    .klines
+  const rows: string[] = response?.klines
   requireValue(
     rows?.length && rows.every((row) => Number.isFinite(Number(row.split(',')[10]))),
     '缺少换手率',
     502,
   )
   return chip(rows)
+}
+
+export async function strengthHistory(code: string, closingDay?: string): Promise<ResearchPriceHistory> {
+  const end = closingDay ?? date()
+  // The comparison date can fall in a multi-month trading suspension.
+  const start = yearsBefore(end, performanceYears.at(-1)! + 1)
+  const response = await eastmoneyDailyKlines(code, end, {
+    beg: start.replaceAll('-', ''),
+    fields2: 'f51,f52,f53,f54,f55,f56',
+    lmt: '3000',
+  })
+  requireValue(response?.code === code.slice(0, 6) && Array.isArray(response.klines), '前复权历史日线格式无效', 502)
+  const bars = new Map<string, ResearchPriceHistory['bars'][number]>()
+  for (const row of response.klines) {
+    if (typeof row !== 'string') continue
+    const [day, , close, , , volume] = row.split(',')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < start || day > end || !close || !Number.isFinite(Number(close))) continue
+    bars.set(day, { date: day, close: Number(close), volume: volume && Number.isFinite(Number(volume)) ? Number(volume) : null })
+  }
+  const sorted = [...bars.values()].sort((a, b) => a.date.localeCompare(b.date))
+  const last = sorted.at(-1)
+  const dataTime = closingDay && last?.date === closingDay ? await verifiedClosingTime(code, last) : ''
+  return { bars: sorted, dataTime }
+}
+
+export async function holderCountPrices(code: string, dates: string[]): Promise<HolderCountClose[]> {
+  const days = [...new Set(dates.filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day)))].sort()
+  const end = days.at(-1)
+  if (!end) return []
+
+  // Leave room to find the last available close during a suspension.
+  const start = yearsBefore(days[0], 2)
+  const response = await eastmoneyDailyKlines(code, end, {
+    beg: start.replaceAll('-', ''),
+    fqt: '0',
+    fields2: 'f51,f53',
+    lmt: '10000',
+  })
+  requireValue(response?.code === code.slice(0, 6) && Array.isArray(response.klines), '未复权历史收盘价格式无效', 502)
+  const bars = (response.klines as unknown[]).flatMap((row) => {
+    if (typeof row !== 'string') return []
+    const [day, rawClose] = row.split(',')
+    const close = Number(rawClose)
+    return /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= start && day <= end && Number.isFinite(close) && close > 0
+      ? [{ date: day, close }] : []
+  }).sort((a, b) => a.date.localeCompare(b.date))
+
+  const last = bars.at(-1)
+  const today = date()
+  if (last?.date === today) {
+    const closed = stamp() >= today + ' 15:00:00' && await verifiedClosingTime(code, last) >= today + ' 15:00:00'
+    if (!closed) bars.pop()
+  }
+  let next = 0
+  return days.flatMap((asOf) => {
+    while (next < bars.length && bars[next].date <= asOf) next++
+    const bar = bars[next - 1]
+    return bar ? [{ date: asOf, tradingDate: bar.date, close: bar.close }] : []
+  })
+}
+
+async function verifiedClosingTime(code: string, last: { date: string; close: number }) {
+  const query = new URLSearchParams({ secid: eastmoneySecurityId(code), fields: 'f43,f57,f59,f86' })
+  const quote = (await json('https://push2.eastmoney.com/api/qt/stock/get?' + query).catch(() => null))?.data
+  if (quote?.f57 !== code.slice(0, 6) || !Number.isInteger(quote.f59) || quote.f59 < 0 || quote.f59 > 6 ||
+      !Number.isSafeInteger(quote.f86) || Math.round(last.close * 10 ** quote.f59) !== quote.f43) return ''
+  const dataTime = stamp(quote.f86 * 1000)
+  return dataTime.slice(0, 10) === last.date ? dataTime : ''
 }
 const fmt = (v: number) => +v.toFixed(2)
 export function chip(rows: string[]) {

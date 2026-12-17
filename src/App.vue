@@ -74,7 +74,7 @@ import enUS from 'ant-design-vue/es/locale/en_US'
 import zhCN from 'ant-design-vue/es/locale/zh_CN'
 import {
   AppstoreOutlined, ChromeOutlined, CloudOutlined, DownOutlined, FundOutlined, FundProjectionScreenOutlined, HomeOutlined,
-  LineChartOutlined, MessageOutlined, SettingOutlined, WalletOutlined
+  BarChartOutlined, LineChartOutlined, MessageOutlined, SettingOutlined, WalletOutlined
 } from '@ant-design/icons-vue'
 import LanguageToggle from './components/LanguageToggle.vue'
 import MetrixBrand from './components/MetrixBrand.vue'
@@ -153,6 +153,7 @@ const navigationItems = [
   {path: '/market-workbench', label: 'menu.marketWorkbench', icon: FundProjectionScreenOutlined},
   {path: '/sector-rotation', label: 'menu.sectorRotation', icon: AppstoreOutlined},
   {path: '/analysis', label: 'menu.analysis', icon: LineChartOutlined},
+  {path: '/deep-research', label: 'menu.deepResearch', icon: BarChartOutlined},
   {path: '/portfolio', label: 'menu.portfolio', icon: WalletOutlined},
   {path: '/chat', label: 'menu.chat', icon: MessageOutlined},
   {path: '/market-review', label: 'menu.marketReview', icon: FundOutlined}
@@ -262,7 +263,25 @@ watch(() => route.path, () => {
 .mobile-nav-link { display: flex; align-items: center; gap: 10px; color: inherit; }
 .content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--workspace-gap); align-content: start; padding-block: clamp(10px, 1.3vw, 18px) max(10px, env(safe-area-inset-bottom)); }
 .content:has(> .research-desk) { max-width: 144rem; }
+.content:has(> .research-page) {
+  max-width: 144rem;
+  padding-inline: max(clamp(12px, 1.1vw, 26px), env(safe-area-inset-left)) max(clamp(12px, 1.1vw, 26px), env(safe-area-inset-right));
+}
 .app-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; padding: 8px 0 0; color: var(--workspace-muted); border-top: 1px solid var(--workspace-line); font-size: .75rem; }
+
+.workspace-shell:has(> .content > .workspace-viewport-page) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+  min-height: 32rem;
+}
+
+.content:has(> .workspace-viewport-page) {
+  grid-template-rows: minmax(0, 1fr) auto;
+  align-content: stretch;
+  width: 100%;
+  min-height: 0;
+}
 
 @media (width > 56rem) {
   .workspace-shell:has(.workspace-records-page) {

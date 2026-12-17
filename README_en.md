@@ -16,7 +16,7 @@ docker compose up -d --build
 
 1. Open [Metrix](http://127.0.0.1:8088). Under **Settings → Market data**, add a Fuyao API key, enable the source, and save.
 2. Check the sync under **Instruments**, then search for a stock in **Market Workbench**. To track positions, create a brokerage account and add holdings under **My Portfolio**.
-3. Enable a model under **AI models** to use Ask Me, Stock Analysis, or Market Review. Metrix supports OpenAI Chat Completions and Anthropic Messages.
+3. Enable a model under **AI models** to use Ask Me, Stock Analysis, Financials, or Market Review. Metrix supports OpenAI Chat Completions and Anthropic Messages.
 
 **Access** — The workspace has no sign-in. Everyone who can reach it shares the same data and settings. Keep the default loopback binding. See the [deployment guide](./docs/deployment_en.md) for remote access and backups.
 
@@ -28,6 +28,7 @@ docker compose up -d --build
 | Sector Rotation | Compare daily and five-session returns, sector leaders, and net main fund flows. Inspect 10 or 20 sessions of northbound turnover. |
 | My Portfolio | Add positions in batches, filter by account, refresh prices, check P&L and unusual moves, set take-profit plans, and request analysis. |
 | Stock Analysis | Review quotes, technical indicators, cost distribution, and news in a report. Send reports to Feishu through a bot. |
+| Deep Research | Find A-share stocks and review company profiles, executives, shareholder transactions, events, valuation percentiles, and financial dashboards. Open Financial Analysis from the same page. |
 | Ask Me | Ask follow-up questions, read streaming answers, stop or regenerate responses, and revisit conversations. |
 | Market Review | Generate reports manually or after the close on trading days. Browse previous reports by date. |
 

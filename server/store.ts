@@ -1,3 +1,4 @@
+import { Logs } from './logs.js'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -10,6 +11,7 @@ function entity(row: Row): Entity {
 }
 export class Store {
   readonly sql: DatabaseSync
+  readonly logs: Logs
   private readonly key: Buffer
   constructor(dir: string) {
     mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -23,7 +25,11 @@ export class Store {
  CREATE INDEX IF NOT EXISTS bySession ON records(kind,json_extract(body,'$.sessionId'),id) WHERE kind='message';
  CREATE INDEX IF NOT EXISTS byKind ON records(kind,id);
  CREATE UNIQUE INDEX IF NOT EXISTS holdingCode ON records(json_extract(body,'$.accountId'),json_extract(body,'$.stockCode')) WHERE kind='holding';
- CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY,value TEXT NOT NULL,at INTEGER NOT NULL);`)
+ CREATE UNIQUE INDEX IF NOT EXISTS financialCode ON records(json_extract(body,'$.stockCode')) WHERE kind='financial-analysis';
+ CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY,value TEXT NOT NULL,at INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS research_cache(key TEXT PRIMARY KEY,value TEXT NOT NULL CHECK(json_valid(value)),expires_at INTEGER NOT NULL);
+ CREATE INDEX IF NOT EXISTS research_cache_expiry ON research_cache(expires_at);`)
+    this.logs = new Logs(this.sql)
   }
   transaction<T>(fn: () => T): T {
     this.sql.exec('BEGIN IMMEDIATE')
@@ -41,6 +47,21 @@ export class Store {
       .prepare('SELECT * FROM records WHERE kind=? AND id<? ORDER BY id DESC LIMIT ?')
       .all(kind, before, limit)
       .map(entity)
+  }
+  financialRecord(code: string) {
+    const row = this.sql
+      .prepare("SELECT * FROM records WHERE kind='financial-analysis' AND json_extract(body,'$.stockCode')=?")
+      .get(code)
+    return row && entity(row)
+  }
+  financialHistory() {
+    return this.sql
+      .prepare(
+        `SELECT id, createTime, updateTime, json_extract(body,'$.stockCode') AS stockCode,
+      json_extract(body,'$.stockName') AS stockName, json_extract(body,'$.status') AS status
+      FROM records WHERE kind='financial-analysis' ORDER BY updateTime DESC, id DESC`,
+      )
+      .all()
   }
   messages(key: number) {
     this.get('session', key)
@@ -70,12 +91,12 @@ export class Store {
         .get(kind, JSON.stringify(body), now, now)!,
     )
   }
-  update(kind: string, key: unknown, patch: Row) {
+  update(kind: string, key: unknown, patch: Row, { preserveUpdateTime = false } = {}) {
     const { id, createTime, updateTime, ...old } = this.get(kind, key)
     return entity(
       this.sql
         .prepare('UPDATE records SET body=?,updateTime=? WHERE id=? RETURNING *')
-        .get(JSON.stringify({ ...old, ...patch }), stamp(), id)!,
+        .get(JSON.stringify({ ...old, ...patch }), preserveUpdateTime ? updateTime : stamp(), id)!,
     )
   }
   remove(kind: string, key: unknown) {

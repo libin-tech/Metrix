@@ -24,8 +24,7 @@ body {
   letter-spacing: -.035em;
 }
 
-.workspace-title,
-:is(.content, .settings-drawer) :is(.config-header, .page-header, .stock-basic-header) :is(h2, h3, .page-title) {
+.workspace-title {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -90,7 +89,14 @@ body {
   overflow: hidden;
 }
 
-.workspace-record-scroll {
+.workspace-viewport-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+}
+
+:is(.workspace-record-scroll, .workspace-viewport-scroll) {
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -99,7 +105,7 @@ body {
   scrollbar-width: thin;
 }
 
-.workspace-record-scroll:focus-visible { outline-offset: -2px; }
+:is(.workspace-record-scroll, .workspace-viewport-scroll):focus-visible { outline-offset: -2px; }
 
 @media (max-width: 56rem) {
   .workspace-split { grid-template-columns: minmax(0, 1fr); }
@@ -168,64 +174,16 @@ body {
   margin: 7px 0 0;
 }
 
-:is(.content, .settings-drawer) :is(.config-container, .page-container, .stock-basic-container, .account-management-page) {
-  min-width: 0;
-  max-width: none;
-  padding: 0;
-  margin: 0;
-}
-
-:is(.content, .settings-drawer) :is(.config-header, .page-container .page-header, .stock-basic-header, .account-management-page .page-header) {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  margin: 0 0 var(--workspace-gap);
-  padding: 0;
-  background: transparent;
-  border: 0;
-}
-
-:is(.content, .settings-drawer) :is(.config-header, .page-header, .stock-basic-header) :is(h2, h3, .page-title) {
-  margin: 0;
-  color: var(--workspace-ink);
-  font-size: var(--workspace-title-size);
-  font-weight: 720;
-  line-height: 1.25;
-  letter-spacing: -.035em;
-}
-
-.settings-drawer :is(.config-header, .page-header, .stock-basic-header) :is(h2, h3, .page-title) {
-  font-size: 1.25rem;
-}
-
-:is(.content, .settings-drawer) :is(.config-container > .ant-table-wrapper, .page-container .table-container, .stock-basic-container > .ant-table-wrapper, .account-management-page .table-container) {
-  min-width: 0;
-  padding: 7px;
-  background: var(--workspace-surface);
-  border: 1px solid var(--workspace-line);
-  border-radius: var(--workspace-radius);
-  box-shadow: var(--workspace-shadow);
-}
-
-:is(.content, .settings-drawer) .toolbar .ant-space { flex-wrap: wrap; }
-:is(.content, .settings-drawer) .toolbar :is(.ant-space, .ant-space-item, .ant-picker, .ant-input-affix-wrapper) { max-width: 100%; }
-
 @media (max-width: 600px) {
   .public-header { gap: 10px; }
   .public-header-actions { gap: 5px; }
 }
 
 .settings-drawer :is(.ant-drawer-header, .ant-drawer-body) { border-color: var(--workspace-line); }
-.settings-drawer .ant-drawer-header { padding: 8px var(--workspace-panel-padding); }
+.settings-drawer .ant-drawer-header { padding: 14px 20px; }
+.settings-drawer .ant-drawer-header-title { flex-direction: row-reverse; }
+.settings-drawer .ant-drawer-close { margin-inline-end: 0; }
 .settings-drawer .ant-drawer-body { background: var(--workspace-canvas); overscroll-behavior: contain; }
-.settings-page :is(.config-container > .ant-table-wrapper, .table-container, .stock-basic-container > .ant-table-wrapper) { padding: 5px; box-shadow: none; }
-
-:is(.content, .settings-drawer) .page-title .anticon { margin-inline-end: 5px; color: var(--workspace-accent); }
-:is(.content, .settings-drawer) .header-actions { min-width: 0; max-width: 100%; flex-wrap: wrap; }
-:is(.content, .settings-drawer) .header-actions .ant-input-search { max-width: 100%; }
-
 @media (pointer: coarse) {
   :is(input.ant-input, textarea.ant-input, .ant-select-selection-search-input,
     .ant-input-number-input, .ant-picker-input > input) { font-size: max(16px, 1rem); }

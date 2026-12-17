@@ -1,5 +1,6 @@
 import { createConnection } from 'node:net'
 import { crc32, inflateSync } from 'node:zlib'
+import { beginExternal } from '../external.js'
 import { date, requireValue } from '../core.js'
 
 // BaoStock frames have a fixed 21-byte header. Only history replies are compressed.
@@ -7,7 +8,7 @@ export async function turnoverHistory() {
   const socket = createConnection({ host: 'public-api.baostock.com', port: 10030, family: 4 })
   const div = '\x01',
     end = '<![CDATA[]]>\n'
-  const query = async (type: string, args: string[]): Promise<string[][]> => {
+  const exchange = async (type: string, args: string[]): Promise<string[][]> => {
     const data = args.join(div),
       message = ['00.9.30', type, data.length.toString().padStart(10, '0')].join(div) + data
     let bytes = Buffer.alloc(0)
@@ -36,6 +37,17 @@ export async function turnoverHistory() {
       .split(div)
     requireValue(fields[0] === '0', 'BaoStock 查询失败', 502)
     return fields[6] ? JSON.parse(fields[6]).record : []
+  }
+  const query = async (type: string, args: string[]) => {
+    const finish = beginExternal('TCP', 'public-api.baostock.com:10030/' + args[0])
+    try {
+      const data = await exchange(type, args)
+      finish(null)
+      return data
+    } catch (error) {
+      finish(null, 'BaoStock 查询失败')
+      throw error
+    }
   }
   try {
     const id = 'anonymous',

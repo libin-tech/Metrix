@@ -4,57 +4,9 @@
       <h1 class="workspace-title">{{ $t('menu.analysis') }}</h1>
     </header>
     <div class="workspace-split workspace-records-split">
-      <!-- 左侧：分析记录列表 -->
-      <div class="left-panel">
-        <a-card :title="$t('analysis.records')" :bordered="false" class="workspace-records-card records-card">
-          <template #extra>
-            <a-button type="text" size="small" class="records-refresh-button" @click="refreshRecords">
-              <ReloadOutlined /> {{ $t('analysis.refresh') }}
-            </a-button>
-          </template>
-
-          <!-- 分析记录列表 -->
-          <div v-if="analysisRecords.length > 0" class="workspace-record-scroll records-list" role="region" :aria-label="$t('analysis.records')" tabindex="0" @scroll="handleScroll">
-            <a-list :data-source="analysisRecords">
-              <template #renderItem="{ item }">
-                <a-list-item
-                  :class="{ 
-                    active: selectedRecord?.id === item.id,
-                    'analyzing-item': item.status === 'ANALYZING'
-                  }"
-                  @click="selectRecord(item)"
-                >
-                  <button type="button" class="record-open" :aria-current="selectedRecord?.id === item.id ? 'true' : undefined" @click.stop="selectRecord(item)">
-                    <span class="record-title">
-                      <LoadingOutlined v-if="item.status === 'ANALYZING'" class="loading-spinner" />
-                      <span v-else :class="['status-dot', item.status.toLowerCase()]" aria-hidden="true"></span>
-                      <span class="stock-name" :title="item.stockName">{{ item.stockName }}</span>
-                      <a-tag v-if="item.isHolding" color="blue" class="holding-tag">{{ $t('analysis.holdingTag') }}</a-tag>
-                    </span>
-                    <span class="record-details">
-                      <span class="stock-code">{{ item.stockCode }}</span>
-                      <time class="time-info" :datetime="item.createTime" :title="formatTime(item.createTime)">{{ formatTime(item.createTime, recordTimeOptions) }}</time>
-                      <span v-if="item.duration" class="duration">{{ item.duration }}{{ $t('analysis.seconds') }}</span>
-                    </span>
-                  </button>
-                  <a-button type="text" danger size="small" class="delete-btn" :aria-label="$t('analysis.deleteRecord')" @click.stop="handleDelete(item.id)">
-                    <DeleteOutlined />
-                  </a-button>
-                </a-list-item>
-              </template>
-            </a-list>
-            <div v-if="allLoaded" class="end-hint end-loaded">{{ $t('common.listEnd') }}</div>
-            <div v-else-if="loadingMore" class="end-hint"><LoadingOutlined /> {{ $t('common.listLoading') }}</div>
-            <button v-else type="button" class="end-hint end-more" @click="loadMore(false)">{{ $t('common.loadMore') }}</button>
-          </div>
-
-          <div v-if="analysisRecords.length === 0" class="empty-tip">
-            <BarChartOutlined />
-            <p>{{ $t('analysis.noRecords') }}</p>
-            <p class="empty-hint">{{ $t('analysis.noRecordsHint') }}</p>
-          </div>
-        </a-card>
-      </div>
+      <AnalysisHistory :records="analysisRecords" :selected-id="selectedRecord?.id"
+        :loading-more="loadingMore" :all-loaded="allLoaded" @refresh="refreshRecords"
+        @select="selectRecord" @remove="handleDelete" @more="loadMore(false)" />
 
       <!-- 右侧：右上分析表单 + 右下概览 -->
       <div class="right-panel">
@@ -117,7 +69,7 @@
                 >
                   <SendOutlined /> {{ $t('analysis.pushToFeishu') }}
                 </a-button>
-                <a-button type="primary" size="small" @click="viewDetail">
+                <a-button type="primary" size="small" @click="showDetail = true">
                   <FileTextOutlined /> {{ $t('analysis.fullReport') }}
                 </a-button>
               </a-space>
@@ -187,16 +139,21 @@
                     <div class="ph-stock-name">{{ selectedRecord?.stockName }}</div>
                   </div>
                 </div>
+                <div class="price-fundamentals">
+                  <StockValuation :valuation="analysisOverview.realTimeMarket" :industry="analysisOverview.industry" />
+                  <small v-if="analysisOverview.realTimeMarket.valuationDate">
+                    {{ $t('marketWorkbench.valuation.source', { date: analysisOverview.realTimeMarket.valuationDate }) }}
+                  </small>
+                </div>
               </div>
 
-              <!-- ===== 三栏：核心洞察/板块 | 技术面/筹码/作战 | 十大股东/新闻 ===== -->
               <div class="overview-cols">
                 <div class="overview-col">
                   <div class="overview-section" v-if="analysisOverview.coreInsight">
                     <div class="section-title">
                       <InboxOutlined /> {{ $t('analysis.coreInsight') }}
                     </div>
-                    <div class="core-insight-text markdown-content" v-html="renderMarkdown(analysisOverview.coreInsight)"></div>
+                    <ReportContent class="core-insight-text" :html="analysisOverview.coreInsight" />
                   </div>
                   <div class="overview-section" v-if="analysisOverview.relatedSectors?.length">
                     <div class="section-title">
@@ -344,34 +301,7 @@
                     <div class="section-title">
                       <TeamOutlined /> {{ $t('analysis.topFreeShareholders') }}
                     </div>
-                    <div class="shareholder-table">
-                      <div class="sh-row sh-header">
-                        <span class="sh-col-rank">{{ $t('analysis.rank') }}</span>
-                        <span class="sh-col-name">{{ $t('analysis.holderName') }}</span>
-                        <span class="sh-col-type">{{ $t('analysis.holderType') }}</span>
-                        <span class="sh-col-share-type">{{ $t('analysis.shareType') }}</span>
-                        <span class="sh-col-holdnum">{{ $t('analysis.holdNum') }}</span>
-                        <span class="sh-col-ratio">{{ $t('analysis.freeHoldRatio') }}</span>
-                        <span class="sh-col-change">{{ $t('analysis.changeNum') }}</span>
-                        <span class="sh-col-change-ratio">{{ $t('analysis.changeRatio') }}</span>
-                      </div>
-                      <div
-                        v-for="(holder, idx) in getTopShareholders(analysisOverview.topFreeShareholdersData)"
-                        :key="idx"
-                        class="sh-row"
-                      >
-                        <span class="sh-col-rank">{{ holder.rank }}</span>
-                        <span class="sh-col-name">{{ holder.holder_name }}</span>
-                        <span class="sh-col-type">
-                          <a-tag :color="getHolderTypeColor(holder.holder_type)" class="sh-type-tag">{{ holder.holder_type }}</a-tag>
-                        </span>
-                        <span class="sh-col-share-type">{{ holder.share_type || '-' }}</span>
-                        <span class="sh-col-holdnum">{{ formatLargeNum(holder.hold_num) }}</span>
-                        <span class="sh-col-ratio">{{ formatPercent(holder.free_holdnum_ratio) }}%</span>
-                        <span class="sh-col-change" :class="getChangeClass(holder.change_num)">{{ formatChangeNum(holder.change_num) }}</span>
-                        <span class="sh-col-change-ratio" :class="getChangeClass(holder.change_num)">{{ formatChangeRatio(holder.change_ratio, holder.change_num) }}</span>
-                      </div>
-                    </div>
+                    <FreeShareholdersTable :holders="getTopShareholders(analysisOverview.topFreeShareholdersData)" compact />
                     <div class="shareholder-analysis" v-if="analysisOverview.topFreeShareholdersAnalysis">
                       {{ analysisOverview.topFreeShareholdersAnalysis }}
                     </div>
@@ -438,18 +368,18 @@
       @cancel="showDetail = false"
     >
       <div class="detail-content">
-        <!-- 分析结果（Markdown格式） -->
         <div class="detail-section">
           <h3><FileTextOutlined /> {{ $t('analysis.analysisReport') }}</h3>
-          <div class="markdown-content" v-html="renderMarkdown(analysisDetail?.analysisResult)"></div>
+          <p v-if="selectedRecord?.errorMessage">{{ selectedRecord.errorMessage }}</p>
+          <ReportContent v-else :html="selectedRecord?.analysisResult" />
         </div>
         
         <!-- 新闻列表 -->
-        <div class="detail-section" v-if="analysisDetail?.newsList?.length">
+        <div class="detail-section" v-if="selectedRecord?.newsList?.length">
           <h3><MessageOutlined /> {{ $t('analysis.detailNews') }}</h3>
           <div class="news-list">
             <div 
-              v-for="(news, index) in analysisDetail.newsList" 
+              v-for="(news, index) in selectedRecord.newsList"
               :key="index"
               class="news-item"
             >
@@ -475,15 +405,15 @@
         </div>
         
         <!-- 新闻摘要（文本格式） -->
-        <div class="detail-section" v-if="analysisDetail?.newsSummary && !analysisDetail?.newsList?.length">
+        <div class="detail-section" v-if="selectedRecord?.newsSummary && !selectedRecord?.newsList?.length">
           <h3><MessageOutlined /> {{ $t('analysis.newsSummary') }}</h3>
-          <div class="news-summary-text">{{ analysisDetail.newsSummary }}</div>
+          <div class="news-summary-text">{{ selectedRecord.newsSummary }}</div>
         </div>
         
         <div class="detail-meta">
-          <span>{{ $t('analysis.analysisTime') }}{{ formatTime(analysisDetail?.createdAt || selectedRecord?.createTime) }}</span>
-          <span>{{ $t('analysis.analysisType') }}{{ analysisDetail?.analysisType || selectedRecord?.analysisType }}</span>
-          <span>{{ $t('analysis.confidence') }}{{ ((analysisDetail?.confidenceScore || selectedRecord?.confidenceScore) * 100).toFixed(0) }}%</span>
+          <span>{{ $t('analysis.analysisTime') }}{{ formatTime(selectedRecord?.createdAt || selectedRecord?.createTime) }}</span>
+          <span>{{ $t('analysis.analysisType') }}{{ selectedRecord?.analysisType }}</span>
+          <span>{{ $t('analysis.confidence') }}{{ ((selectedRecord?.confidenceScore ?? 0) * 100).toFixed(0) }}%</span>
         </div>
       </div>
     </a-modal>
@@ -493,8 +423,11 @@
 <script setup lang="ts">
 import {computed, onMounted, onUnmounted, reactive, ref} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
-import DOMPurify from 'dompurify'
-import {marked} from 'marked';
+import AnalysisHistory from '../components/AnalysisHistory.vue';
+import FreeShareholdersTable from '../components/FreeShareholdersTable.vue';
+import { useStockSearch } from '../composables/useStockSearch';
+import ReportContent from '../components/ReportContent.vue';
+import StockValuation from '../components/StockValuation.vue';
 import {useI18n} from 'vue-i18n';
 import {
   createAnalysis,
@@ -504,58 +437,24 @@ import {
   getAnalysisDetail,
   getNotificationConfigs,
   getQueueStatus,
-  pushToFeishu as pushToFeishuApi,
-  searchStocks
+  pushToFeishu as pushToFeishuApi
 } from '../api';
 import {message} from 'ant-design-vue';
 import {
   AimOutlined,
   AppstoreOutlined,
   BarChartOutlined,
-  DeleteOutlined,
   FileTextOutlined,
   InboxOutlined,
   LinkOutlined,
-  LoadingOutlined,
   MessageOutlined,
   PieChartOutlined,
   PlayCircleOutlined,
-  ReloadOutlined,
   RightOutlined,
   SearchOutlined,
   SendOutlined,
   TeamOutlined
 } from '@ant-design/icons-vue';
-
-marked.use({
-  gfm: true,
-  breaks: true
-});
-
-const renderMarkdown = (content) => {
-  if (!content) return '';
-
-  try {
-    // Preprocess: escape < that could be mistaken as HTML tags (e.g. "< 5日均量")
-    // but preserve valid HTML tags like <br>, <div>, etc.
-    const cleaned = content
-      .replace(/<(?!\/?([a-zA-Z][a-zA-Z0-9]*|\/?[a-zA-Z]))/g, '&lt;')
-      .replace(/\u201C|\u201D/g, '"')
-      .replace(/\u2018|\u2019/g, "'");
-    return DOMPurify.sanitize(marked.parse(cleaned));
-  } catch (e) {
-    console.error('[renderMarkdown] marked.parse failed:', e);
-    // Fallback: escape HTML, preserve line breaks
-    const safe = content
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-    return safe
-      .split(/\n{2,}/)
-      .map(p => `<p>${p.replace(/\n/g, '<br>')}</p>`)
-      .join('');
-  }
-};
 
 const router = useRouter();
 const route = useRoute();
@@ -568,18 +467,16 @@ const form = reactive({
 const analysisRecords = ref([]);
 const selectedRecord = ref(null);
 const analysisOverview = ref(null);
-const analysisDetail = ref(null);
 const showDetail = ref(false);
 const submitting = ref(false);
 const pushingFeishu = ref(false);
-const stockOptions = ref([]);
+const { stockOptions, handleStockSearch } = useStockSearch();
 const queueStatus = ref(null);
 const cursor = ref(null);
 const hasMore = ref(true);
 const loadingMore = ref(false);
 const allLoaded = ref(false);
 
-let searchTimer = null;
 let pollingTimer = null;
 
 // 分析中记录
@@ -592,26 +489,6 @@ const completedRecords = computed(() => {
   return analysisRecords.value.filter(r => r.status !== 'ANALYZING');
 });
 
-const handleStockSearch = (value) => {
-  if (searchTimer)
-    clearTimeout(searchTimer);
-  if (!value.trim()) {
-    stockOptions.value = [];
-    return;
-  }
-  searchTimer = setTimeout(async () => {
-    try {
-      const response = await searchStocks(value);
-      stockOptions.value = (response.data || []).map(s => ({
-        value: s.stockCode,
-        label: `${s.stockCode} - ${s.stockName} (${s.market})`
-      }));
-    }
-    catch {
-      stockOptions.value = [];
-    }
-  }, 200);
-};
 const handleStockSelect = (value) => {
   form.stockCode = value;
 };
@@ -697,13 +574,6 @@ const loadMore = async (reset = false) => {
   }
 };
 
-const handleScroll = (e) => {
-  const el = e.target;
-  if (el.scrollHeight - el.scrollTop - el.clientHeight < 50) {
-    loadMore(false);
-  }
-};
-
 // 轮询时仅刷新第一页，合并状态变化和新记录
 const pollRefresh = async () => {
   try {
@@ -753,15 +623,16 @@ const selectRecord = async (record) => {
     message.info('该任务正在进行中，请稍后再查看');
     return;
   }
-  selectedRecord.value = record;
-  await loadAnalysisOverview(record.id);
+  displayAnalysis(record);
+  const response = await getAnalysisDetail(record.id).catch(() => null);
+  if (!response || selectedRecord.value?.id !== record.id) return;
+  Object.assign(record, response.data);
+  displayAnalysis(record);
 };
 
-const loadAnalysisOverview = async (id) => {
+const displayAnalysis = (data) => {
+  selectedRecord.value = data;
   try {
-    const response = await getAnalysisDetail(id);
-    const data = response.data;
-    
     // 解析分析概览JSON
     let parsedOverview = {};
     if (data.analysisOverview) {
@@ -772,6 +643,8 @@ const loadAnalysisOverview = async (id) => {
       }
     }
     
+    const sectors = parsedOverview.relatedSectors || [];
+    const industry = parsedOverview.realTimeMarket?.industry || sectors[0];
     analysisOverview.value = {
       currentPrice: data.currentPrice || '--',
       changePercent: data.changePercent || 0,
@@ -790,7 +663,8 @@ const loadAnalysisOverview = async (id) => {
       monthlyTrend: data.monthlyTrend || 'neutral',
       technicalIndicators: data.technicalIndicators ? JSON.parse(data.technicalIndicators) : {},
       coreInsight: parsedOverview.coreInsight || '',
-      relatedSectors: parsedOverview.relatedSectors || [],
+      industry,
+      relatedSectors: sectors.filter(sector => sector !== industry),
       levels: data.levels ? JSON.parse(data.levels) : { support: '--', resistance: '--' },
       supportLevels: data.supportLevels ? JSON.parse(data.supportLevels) : [],
       resistanceLevels: data.resistanceLevels ? JSON.parse(data.resistanceLevels) : [],
@@ -811,16 +685,6 @@ const loadAnalysisOverview = async (id) => {
     analysisOverview.value = null;
   }
 };
-const viewDetail = async () => {
- if (!selectedRecord.value?.id) return;
- try {
- const response = await getAnalysisDetail(selectedRecord.value.id);
- analysisDetail.value = response.data;
- showDetail.value = true;
- } catch (error) {
- message.error('获取详情失败');
- }
-};
 const handleDelete = async (id) => {
  try {
  await deleteAnalysis(id);
@@ -837,9 +701,6 @@ const handleDelete = async (id) => {
  }
 };
 
-const recordTimeOptions = {
-  year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
-};
 const formatTime = (time, options) => {
   return time ? new Date(time).toLocaleString('zh-CN', options) : '-';
 };
@@ -889,67 +750,10 @@ const getTopShareholders = (data) => {
   if (!data) return [];
   try {
     const parsed = typeof data === 'string' ? JSON.parse(data) : data;
-    const list = parsed?.data || [];
-    return list.slice(0, 10);
+    return Array.isArray(parsed?.data) ? parsed.data : [];
   } catch {
     return [];
   }
-};
-
-// 股东类型颜色（仅区分个人与机构）
-const getHolderTypeColor = (type) => {
-  if (!type) return 'default';
-  if (type === '个人') return 'green';
-  return 'blue';
-};
-
-// 格式化大数字为 亿/万
-const formatLargeNum = (num) => {
-  if (num === undefined || num === null) return '-';
-  const n = Number(num);
-  if (isNaN(n)) return '-';
-  const abs = Math.abs(n);
-  if (abs >= 1e8) {
-    return (n / 1e8).toFixed(2) + '亿';
-  }
-  if (abs >= 1e4) {
-    return (n / 1e4).toFixed(2) + '万';
-  }
-  return String(n);
-};
-
-// 判断变动是否为 NaN 或无意义
-const isChangeUnchanged = (changeNum) => {
-  if (!changeNum || changeNum === '0' || changeNum === '--') return true;
-  const s = String(changeNum).toLowerCase().replace(/,/g, '').trim();
-  return s === '' || s === '0' || s === 'nan' || s === '--';
-};
-
-// 变动方向样式
-const getChangeClass = (changeNum) => {
-  if (isChangeUnchanged(changeNum)) return '';
-  const n = parseFloat(String(changeNum).replace(/,/g, ''));
-  if (n > 0) return 'change-up';
-  if (n < 0) return 'change-down';
-  return '';
-};
-
-// 格式化变动数量（含单位简化）
-const formatChangeNum = (changeNum) => {
-  if (isChangeUnchanged(changeNum)) return '不变';
-  const num = parseFloat(String(changeNum).replace(/,/g, ''));
-  const prefix = num > 0 ? '+' : '';
-  return prefix + formatLargeNum(Math.abs(num));
-};
-
-// 格式化变动比率
-const formatChangeRatio = (ratio, changeNum) => {
-  if (isChangeUnchanged(changeNum)) return '不变';
-  if (ratio === undefined || ratio === null) return '不变';
-  const r = Number(ratio);
-  if (isNaN(r) || r === 0) return '不变';
-  const prefix = r > 0 ? '+' : '';
-  return prefix + r.toFixed(2) + '%';
 };
 
 // 格式化筹码集中度（原值0~1，转为百分比）(1位小数)
@@ -1151,8 +955,6 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.records-card :deep(.ant-card-body) { padding: 7px; }
-
 .queue-status {
   font-size: 12px;
   color: var(--theme-text, #666);
@@ -1171,194 +973,6 @@ onUnmounted(() => {
 
 .pending-count {
   color: var(--theme-amber, #faad14);
-}
-
-/* 状态小点 */
-.status-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.status-dot.analyzing {
-  background-color: var(--workspace-accent);
-  box-shadow: 0 0 6px rgba(24, 144, 255, 0.6);
-  animation: pulse-blue 2s infinite;
-}
-
-.loading-spinner {
-  flex-shrink: 0;
-  font-size: 14px;
-  color: var(--theme-blue, #1890ff);
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-.status-dot.completed {
-  background-color: var(--theme-green);
-  box-shadow: 0 0 6px rgba(82, 196, 26, 0.6);
-}
-
-.status-dot.failed {
-  background-color: var(--theme-red);
-  box-shadow: 0 0 6px rgba(245, 34, 45, 0.6);
-}
-
-@keyframes pulse-blue {
-  0%, 100% {
-    box-shadow: 0 0 6px rgba(24, 144, 255, 0.6);
-  }
-  50% {
-    box-shadow: 0 0 12px rgba(24, 144, 255, 0.9);
-  }
-}
-
-/* 分析中项目样式 */
-.analyzing-item {
-  background: var(--theme-raised, #fffbe6) !important;
-  border-left: 3px solid var(--theme-line, #faad14) !important;
-  cursor: not-allowed !important;
-}
-
-.analyzing-item:hover {
-  background: var(--theme-raised, #fffbe6) !important;
-}
-
-.records-list :deep(.ant-list-item) {
-  gap: 4px;
-  margin: 2px 0;
-  padding: 5px 6px;
-  cursor: pointer;
-  transition: all 0.3s;
-  border-radius: var(--workspace-control-radius);
-}
-
-.records-list :deep(.ant-list-item:hover) {
-  background: var(--theme-raised, #f5f5f5);
-}
-
-.records-list :deep(.ant-list-item.active) {
-  background: var(--workspace-soft-accent);
-  box-shadow: inset 2px 0 var(--workspace-accent);
-}
-
-.record-title {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.stock-code {
-  flex-shrink: 0;
-  color: var(--workspace-muted);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-}
-
-.stock-name {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--theme-text, #666);
-  font-size: .875rem;
-  font-weight: 650;
-  text-overflow: ellipsis;
-}
-
-.holding-tag {
-  flex-shrink: 0;
-  margin: 0;
-  padding-inline: 4px;
-  font-size: 10px;
-  line-height: 15px;
-}
-
-.record-details {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 4px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.record-details .time-info {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--workspace-muted);
-  font-size: 11px;
-  text-overflow: ellipsis;
-}
-
-.record-details .duration { flex: none; font-size: 11px; }
-
-.duration {
- color: var(--theme-blue, #1890ff);
- font-size: 12px;
-}
-
-.delete-btn {
- flex-shrink: 0;
- opacity: 0;
- transition: opacity 0.3s;
-}
-
-.records-list :deep(.ant-list-item:is(:hover, :focus-within)) .delete-btn {
- opacity: 1;
-}
-
-.delete-btn:hover {
- background: var(--theme-raised, #fff2f0);
-}
-
-@media (hover: none) {
-  .delete-btn { opacity: 1; }
-}
-
-.empty-tip {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 16px var(--workspace-panel-padding);
-  color: var(--workspace-muted);
-}
-
-.end-hint {
-  text-align: center;
-  padding: 16px;
-  color: var(--theme-muted, #bbb);
-  font-size: 13px;
-}
-
-.end-more {
-  cursor: pointer;
-  transition: color 0.2s;
-}
-
-.end-more:hover {
-  color: var(--theme-blue, #1890ff);
-}
-
-.empty-tip :deep(.anticon) {
-  font-size: 25px;
-  margin-bottom: 5px;
-}
-
-.empty-tip p {
-  margin: 4px 0;
-}
-
-.empty-hint {
-  font-size: 12px;
 }
 
 /* 右侧面板 */
@@ -1507,6 +1121,20 @@ onUnmounted(() => {
   margin: 0 0 8px 0;
   padding: 12px 24px;
   color: var(--theme-text, #fff);
+}
+
+.price-fundamentals {
+  container-type: inline-size;
+  border-top: 1px solid var(--workspace-line);
+  margin-top: 10px;
+  padding-top: 6px;
+}
+
+.price-fundamentals small {
+  display: block;
+  padding-inline: 6px;
+  color: var(--workspace-muted);
+  font-size: 11px;
 }
 
 .price-hero-stock {
@@ -1927,99 +1555,6 @@ onUnmounted(() => {
   word-break: break-all;
 }
 
-/* 十大流通股东 */
-.shareholder-table {
-  width: 100%;
-  font-size: 11px;
-}
-
-.sh-row {
-  display: flex;
-  align-items: center;
-  padding: 2px 0;
-  border-bottom: 1px solid var(--theme-line, #f0f0f0);
-  gap: 2px;
-}
-
-.sh-row.sh-header {
-  font-weight: 600;
-  color: var(--theme-text, #666);
-  font-size: 10px;
-  border-bottom: 2px solid var(--theme-line, #e8e8e8);
-}
-
-.sh-col-rank {
-  width: 20px;
-  min-width: 20px;
-  text-align: center;
-  color: var(--theme-muted, #999);
-}
-
-.sh-col-name {
-  flex: 1;
-  min-width: 0;
-  word-break: break-all;
-  line-height: 1.3;
-}
-
-.sh-col-type {
-  width: 48px;
-  min-width: 48px;
-  text-align: center;
-}
-
-.sh-col-share-type {
-  width: 48px;
-  min-width: 48px;
-  text-align: center;
-  color: var(--theme-text, #666);
-}
-
-.sh-col-holdnum {
-  width: 72px;
-  min-width: 72px;
-  text-align: right;
-  font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
-  font-size: 10px;
-}
-
-.sh-col-ratio {
-  width: 48px;
-  min-width: 48px;
-  text-align: right;
-  font-weight: 600;
-  color: var(--theme-text, #1a1a2e);
-}
-
-.sh-col-change {
-  width: 72px;
-  min-width: 72px;
-  text-align: right;
-  font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
-  font-size: 10px;
-}
-
-.sh-col-change-ratio {
-  width: 52px;
-  min-width: 52px;
-  text-align: right;
-  font-size: 10px;
-}
-
-.change-up {
-  color: var(--theme-red, #cf1322);
-}
-
-.change-down {
-  color: var(--theme-green, #006d2c);
-}
-
-.sh-type-tag {
-  font-size: 9px !important;
-  line-height: 14px !important;
-  padding: 0 3px !important;
-}
-
 .shareholder-analysis {
   margin-top: 4px;
   padding: 4px 8px;
@@ -2082,106 +1617,6 @@ onUnmounted(() => {
   font-size: 12px;
   color: var(--theme-amber, #faad14);
   margin-top: 4px;
-}
-
-/* 核心洞察文本 */
-.overview-section.core-insight {
-  border-left: 3px solid var(--theme-line, #faad14);
-}
-
-.core-insight-text {
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--theme-text, #333);
-}
-
-.core-insight-text p {
-  margin: 0 0 6px;
-}
-
-.core-insight-text p:last-child {
-  margin-bottom: 0;
-}
-
-/* 关联板块 */
-.related-sectors {
-  background: var(--theme-surface, #fff);
-  border-radius: 12px;
-  padding: 14px;
-  border: 1px solid var(--theme-line, #e8e8e8);
-}
-
-.sectors-grid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
-}
-
-.sector-card {
-  background: var(--theme-raised, #f8fafc);
-  border-radius: 8px;
-  padding: 12px;
-  text-align: center;
-}
-
-.sectors-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 10px;
-}
-
-.sector-card {
-  background: var(--theme-raised, #f8fafc);
-  border-radius: 8px;
-  padding: 12px;
-  text-align: center;
-  transition: all 0.3s ease;
-  cursor: pointer;
-}
-
-.sector-card:hover {
-  background: var(--theme-raised, #e6f7ff);
-  box-shadow: 0 2px 8px rgba(24, 144, 255, 0.1);
-}
-
-.sector-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--theme-text, #333);
-  margin-bottom: 6px;
-}
-
-.sector-performance {
-  font-size: 16px;
-  font-weight: bold;
-}
-
-.sector-performance.up {
-  color: var(--theme-green, #52c41a);
-}
-
-.sector-performance.down {
-  color: var(--theme-green, #006d2c);
-}
-
-.sector-correlation {
-  font-size: 11px;
-  color: var(--theme-muted, #999);
-  margin-top: 4px;
-}
-
-.sector-linkage {
-  font-size: 11px;
-  color: var(--theme-blue, #1890ff);
-  margin-top: 4px;
-  white-space: normal;
-  line-height: 1.4;
-}
-
-.sector-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 /* 相关资讯列表 - 紧凑型样式 */
@@ -2908,14 +2343,13 @@ onUnmounted(() => {
 
 
 /* 投研简报：以判断和证据为主线，弱化后台式卡片堆叠。 */
-.records-card,
 .analysis-form-card,
 .result-card { box-shadow: none; }
 .analysis-form-card { border-radius: var(--workspace-radius); }
 .result-card { background: transparent; }
 .result-card :deep(.ant-card-head) { min-height: 48px; padding: 0 2px; border-bottom: 1px solid var(--theme-line, #dfe6ef); }
 .result-card :deep(.ant-card-head-title) { min-width: 0; padding: 7px 0; }
-.result-card :deep(.ant-card-extra), .records-card :deep(.ant-card-extra) { display: flex; align-items: center; padding: 0; }
+.result-card :deep(.ant-card-extra) { display: flex; align-items: center; padding: 0; }
 .result-card :deep(.ant-card-extra) { padding-left: 8px; }
 .result-card :deep(.ant-card-body) { padding: 0; }
 .brief-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
@@ -2926,10 +2360,6 @@ onUnmounted(() => {
 .brief-identity strong { font-size: 1.1rem; letter-spacing: -.025em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brief-heading time { color: var(--theme-muted, #8491a5); font-size: 12px; white-space: nowrap; }
 .brief-actions :deep(.ant-btn) { margin-left: 2px; }
-.records-card :deep(.ant-card-head) { display: flex; align-items: center; min-height: 40px; padding: 0 10px; border-bottom: 1px solid var(--theme-line, #e1e7ef); }
-.records-card :deep(.ant-card-head-title) { padding: 0; }
-.records-card :deep(.ant-card-extra) { padding-left: 6px; }
-.records-refresh-button { color: var(--theme-muted, #5a7198); }
 .overview-content { padding: 9px 0 0; }
 .price-hero { padding: var(--workspace-panel-padding); margin: 0 0 var(--workspace-gap); color: var(--theme-text, #182a45); background: var(--workspace-soft-accent); border: 1px solid var(--theme-line, #dbe5f1); border-radius: 16px; }
 .ph-label, .ph-stat-label, .ph-vol-label { color: var(--theme-muted, #72819a); }
@@ -2956,9 +2386,6 @@ onUnmounted(() => {
 .bp-header { margin-bottom: 5px; font-size: 11px; }
 .bp-price { font-size: 18px; }
 .bp-desc { line-height: 1.45; }
-.shareholder-table { border-top: 1px solid var(--theme-line, #e0e6ef); }
-.sh-row { padding: 7px 2px; border-bottom-color: var(--theme-line, #e7ecf2); }
-.sh-row.sh-header { color: var(--theme-muted, #77859a); background: transparent; border-bottom-color: var(--theme-line, #dce3ed); }
 .news-item-compact { padding: 11px 12px; background: var(--theme-raised, #f7f9fc); border: 0; border-radius: 10px; }
 .news-item-compact:hover { border: 0; background: var(--theme-raised, #edf3fb); box-shadow: none; }
 
@@ -2968,250 +2395,16 @@ onUnmounted(() => {
 }
 
 @media (max-width: 768px) {
-  .brief-heading { align-items: start; flex-direction: column; gap: 4px; }
+  .brief-heading { flex-wrap: wrap; gap: 4px; }
   .brief-identity strong { font-size: 1rem; }
   .result-card :deep(.ant-card-head) { min-height: auto; padding: 0; }
+  .result-card :deep(.ant-card-head-wrapper) { flex-wrap: wrap; }
+  .result-card :deep(.ant-card-head-title) { flex-basis: 100%; }
   .result-card :deep(.ant-card-extra) { padding: 0 0 7px; }
 }
 
-.records-card, .analysis-form-card, .result-card { background: var(--workspace-surface); border-radius: var(--workspace-radius); }
-.end-more { width: 100%; border: 0; background: transparent; }
-.record-open {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  flex: 1;
-  gap: 3px;
-  min-width: 0;
-  padding: 2px 0;
-  background: transparent;
-  border: 0;
-  border-radius: 4px;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-@media (hover: none) { .delete-btn { opacity: 1; } }
-.records-refresh-button { color: var(--workspace-accent); }
+.analysis-form-card, .result-card { background: var(--workspace-surface); border-radius: var(--workspace-radius); }
 .analysis-form-card :deep(.ant-card-body) { padding: 7px var(--workspace-panel-padding); }
 .result-card { padding: 0 var(--workspace-panel-padding) var(--workspace-panel-padding); }
 
 </style>
-
-<style>
-/* Markdown内容样式 - 非 scoped，因为 v-html 不会添加 data-v 属性 */
-.markdown-content {
-  background: var(--theme-surface, #ffffff);
-  padding: 20px;
-  border-radius: 8px;
-  font-size: 14px;
-  line-height: 1.8;
-  color: var(--theme-text, #333);
-  word-wrap: break-word;
-  overflow-wrap: break-word;
-}
-
-.core-insight-text .markdown-content {
-  background: transparent;
-  padding: 0;
-}
-
-.markdown-content h1 {
-  font-size: 24px;
-  font-weight: bold;
-  color: var(--theme-text, #1a1a1a);
-  margin: 24px 0 16px 0;
-  padding-bottom: 12px;
-  border-bottom: 2px solid var(--theme-line, #1890ff);
-}
-
-.markdown-content h2 {
-  font-size: 20px;
-  font-weight: bold;
-  color: var(--theme-text, #262626);
-  margin: 20px 0 12px 0;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--theme-line, #e8e8e8);
-}
-
-.markdown-content h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--theme-text, #333);
-  margin: 16px 0 10px 0;
-}
-
-.markdown-content h4 {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--theme-text, #333);
-  margin: 14px 0 8px 0;
-}
-
-.markdown-content h5,
-.markdown-content h6 {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--theme-text, #333);
-  margin: 12px 0 6px 0;
-}
-
-.markdown-content p {
-  margin: 12px 0;
-  line-height: 1.8;
-}
-
-.markdown-content ul,
-.markdown-content ol {
-  padding-left: 28px;
-  margin: 12px 0;
-}
-
-.markdown-content ul {
-  list-style-type: disc;
-}
-
-.markdown-content ol {
-  list-style-type: decimal;
-}
-
-.markdown-content li {
-  margin: 8px 0;
-  line-height: 1.7;
-}
-
-.markdown-content blockquote {
-  border-left: 4px solid var(--theme-line, #1890ff);
-  padding: 12px 20px;
-  margin: 16px 0;
-  background: var(--theme-raised, #f6f8fa);
-  color: var(--theme-text, #555);
-  font-style: italic;
-  border-radius: 0 4px 4px 0;
-}
-
-.markdown-content code {
-  background: var(--theme-raised, #f4f4f4);
-  padding: 3px 8px;
-  border-radius: 4px;
-  font-size: 13px;
-  font-family: 'Monaco', 'Menlo', 'Consolas', 'Courier New', monospace;
-  color: var(--theme-purple, #c7254e);
-  line-height: 1.5;
-}
-
-.markdown-content pre {
-  background: var(--theme-raised, #2d2d2d);
-  padding: 16px;
-  border-radius: 8px;
-  overflow-x: auto;
-  margin: 16px 0;
-  border: 1px solid var(--theme-line, #3d3d3d);
-}
-
-.markdown-content pre code {
-  background: none;
-  padding: 0;
-  color: var(--theme-text, #e8e8e8);
-  font-size: 13px;
-  line-height: 1.6;
-  font-family: 'Monaco', 'Menlo', 'Consolas', 'Courier New', monospace;
-}
-
-.markdown-content a {
-  color: var(--theme-blue, #1890ff);
-  text-decoration: none;
-  border-bottom: 1px solid transparent;
-  transition: all 0.3s ease;
-}
-
-.markdown-content a:hover {
-  color: var(--theme-blue, #40a9ff);
-  border-bottom-color: var(--theme-line, #40a9ff);
-}
-
-.markdown-content strong {
-  font-weight: bold;
-  color: var(--theme-text, #1a1a1a);
-}
-
-.markdown-content em,
-.markdown-content i {
-  font-style: italic;
-  color: var(--theme-text, #555);
-}
-
-.markdown-content hr {
-  border: none;
-  border-top: 1px solid var(--theme-line, #e8e8e8);
-  margin: 24px 0;
-}
-
-.markdown-content table {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 16px 0;
-  font-size: 13px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-}
-
-.markdown-content th,
-.markdown-content td {
-  border: 1px solid var(--theme-line, #e8e8e8);
-  padding: 10px 14px;
-  text-align: left;
-}
-
-.markdown-content th {
-  background: var(--theme-raised, #fafafa);
-  font-weight: 600;
-  color: var(--theme-text, #1a1a1a);
-}
-
-.markdown-content tr:nth-child(even) {
-  background: var(--theme-raised, #fafafa);
-}
-
-.markdown-content tr:hover {
-  background: var(--theme-raised, #e6f7ff);
-}
-
-.markdown-content img {
-  max-width: 100%;
-  height: auto;
-  border-radius: 8px;
-  margin: 12px 0;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-}
-
-.markdown-content details {
-  margin: 12px 0;
-  padding: 12px;
-  background: var(--theme-raised, #f9f9f9);
-  border-radius: 6px;
-  border: 1px solid var(--theme-line, #e8e8e8);
-}
-
-.markdown-content summary {
-  cursor: pointer;
-  font-weight: 600;
-  color: var(--theme-blue, #1890ff);
-  padding: 4px 0;
-}
-
-.markdown-content summary:hover {
-  color: var(--theme-blue, #40a9ff);
-}
-
-.markdown-content del {
-  color: var(--theme-muted, #999);
-  text-decoration: line-through;
-}
-
-.markdown-content mark {
-  background: var(--theme-amber-surface, #fff3cd);
-  padding: 2px 4px;
-  border-radius: 2px;
-}
-</style>  

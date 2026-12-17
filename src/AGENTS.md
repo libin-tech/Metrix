@@ -10,7 +10,7 @@
 - Vue Router 4
 - Vue i18n
 - Axios
-- marked / markstream-vue
+- DOMPurify（HTML 报告）/ markstream-vue（对话）
 
 # 开发规范
 ## 1. 项目结构

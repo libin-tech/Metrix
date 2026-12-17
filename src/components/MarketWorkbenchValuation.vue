@@ -11,22 +11,7 @@
       <small v-else role="status">{{ t(loading ? 'marketWorkbench.valuation.loading' : 'marketWorkbench.valuation.unavailable') }}</small>
     </header>
     <div class="valuation-grid">
-      <dl class="valuation-multiples">
-        <div>
-          <dt>{{ t('marketWorkbench.valuation.peTtm') }}</dt>
-          <dd>{{ formatMultiple(valuation?.peTtm) }}</dd>
-        </div>
-        <div>
-          <dt>{{ t('marketWorkbench.valuation.pb') }}</dt>
-          <dd>{{ formatMultiple(valuation?.pb) }}</dd>
-        </div>
-        <div>
-          <dt>{{ t('marketWorkbench.valuation.marketCap') }}</dt>
-          <dd :title="valuation?.marketCap == null ? null : priceFormatter.format(valuation.marketCap)">
-            {{ valuation?.marketCap == null ? '—' : marketCapFormatter.format(valuation.marketCap) }}
-          </dd>
-        </div>
-      </dl>
+      <StockValuation :valuation="valuation" :industry="industry" show-pb />
       <dl class="valuation-ranges">
         <div v-for="(tier, index) in tiers" :key="tier">
           <dt>{{ t(`marketWorkbench.valuation.${tier}`) }}</dt>
@@ -42,8 +27,9 @@ import {computed, ref, watch} from 'vue'
 import {useI18n} from 'vue-i18n'
 import {InfoCircleOutlined} from '@ant-design/icons-vue'
 import {getMarketWorkbenchValuation} from '../api'
+import StockValuation from './StockValuation.vue'
 
-const props = defineProps({thscode: {type: String, default: ''}})
+const props = defineProps({thscode: {type: String, default: ''}, industry: {type: String, default: ''}})
 const {t, locale} = useI18n()
 const tiers = ['undervalued', 'fair', 'optimistic', 'overvalued']
 const valuation = ref(null)
@@ -53,14 +39,6 @@ const rangeHint = computed(() => t(hasRanges.value ? 'marketWorkbench.valuation.
 const priceFormatter = computed(() => new Intl.NumberFormat(locale.value, {
   style: 'currency', currency: 'CNY', currencyDisplay: 'narrowSymbol'
 }))
-const marketCapFormatter = computed(() => new Intl.NumberFormat(locale.value, {
-  style: 'currency', currency: 'CNY', currencyDisplay: 'narrowSymbol', notation: 'compact', maximumFractionDigits: 2
-}))
-
-function formatMultiple(value) {
-  return value == null ? '—' : `${Number(value).toFixed(2)}×`
-}
-
 function formatRange(index) {
   if (!hasRanges.value) return '—'
   const prices = valuation.value.priceCutoffs
@@ -111,16 +89,16 @@ h2 { margin: 0; font-size: .9rem; font-weight: 670; }
 }
 .valuation-help:hover, .valuation-help:focus-visible { color: var(--workspace-accent); }
 small, dt { color: var(--workspace-muted); font-size: 11px; }
-.valuation-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 4fr); gap: 5px; }
+.valuation-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 5px; }
 dl { display: grid; gap: 4px; margin: 0; }
-.valuation-multiples { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .valuation-ranges { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 dl div { min-width: 0; padding: 5px 6px; background: var(--workspace-raised); border-radius: var(--workspace-control-radius); }
-.valuation-multiples div { background: var(--workspace-soft-accent); }
-dd { margin: 2px 0 0; font-size: .75rem; font-weight: 650; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+dd { margin: 2px 0 0; font-size: .75rem; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
-@container (max-width: 620px) {
+@container (max-width: 980px) {
   .valuation-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 480px) {
   .valuation-ranges { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>

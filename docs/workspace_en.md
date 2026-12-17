@@ -45,6 +45,14 @@ Enable a model and start a report in **Stock Analysis**. Once it finishes, selec
 
 ![Stock analysis history and research brief](../public/previews/en-light-research.webp)
 
+## Analyze financial statements
+
+In **Deep Research**, search for an A-share stock by code, company name, or abbreviation. The search area keeps up to 20 recently opened stocks in the current browser. The section list opens company profiles, executives, shareholder transactions, top 10 free shareholders, company events, valuation percentiles, and the financial dashboard. **Performance and Growth** sits directly below **Financial Dashboard**. Company and valuation data come from Eastmoney. Daily candles and the financial dashboard use THS Fuyao.
+
+These sections cache data in SQLite for 24 hours per stock by default. Unexpired data remains available after a service restart. Once closing data becomes available, Company Overview reuses the cached daily candles until the next trading session. Earnings disclosures show year-to-date and single-quarter figures for each reporting period. Single-quarter figures include year-over-year and quarter-over-quarter changes.
+
+Select a stock to open the research sections. **Financial Analysis** displays the saved report for that stock. Configure Fuyao, sync the stock list, and enable an AI model. Select **Analyze financials** to create a report or **Analyze again** to update a saved report. Metrix retrieves five years of consolidated income statements, balance sheets, and cash flow statements. Charts compare the same reporting period across years.
+
 ## Ask follow-up questions
 
 In **Ask Me**, include a stock name or code in your question. Stop an answer as it streams, copy it, or regenerate it. Select a previous conversation to continue it. Choose a trusted model service because requests may include relevant market and portfolio context.

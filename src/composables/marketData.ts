@@ -1,8 +1,9 @@
+export {hasMarketInsightsData} from '../../shared/home.ts'
+
 export const MARKET_TURNOVER_THRESHOLD = 2_000_000_000_000
 
 type DailyTurnover = {date: string, amount: number}
 type Turnover = {history?: DailyTurnover[], data?: {history: DailyTurnover[]}} | null
-type Insights = {dragonTiger?: unknown[], fundFlow?: unknown[], popularityRank?: unknown[], industrySectors?: unknown[], limitPools?: Record<string,unknown[]>}
 const exchangeByCode: [RegExp,string][] = [[/^6/, 'SH'], [/^[03]/, 'SZ'], [/^(?:[48]|92)/, 'BJ']]
 
 export function normalizeAStockCode(value: unknown) {
@@ -45,22 +46,6 @@ export const getUpdatedMarketTurnover = (current:Turnover, incoming:Turnover) =>
   const latestCurrent = getLatestTurnoverItem(current)
   if (!latestIncoming?.date || latestCurrent?.date && latestIncoming.date < latestCurrent.date) return current
   return unwrapMarketTurnover(incoming)
-}
-
-export const hasMarketInsightsData = (insights: Insights | null) => {
-  if (!insights || typeof insights !== 'object') return false
-
-  const sections = [
-    insights.dragonTiger,
-    insights.fundFlow,
-    insights.popularityRank,
-    insights.industrySectors,
-    insights.limitPools?.limitUp,
-    insights.limitPools?.limitDown,
-    insights.limitPools?.strong,
-    insights.limitPools?.broken
-  ]
-  return sections.some(section => Array.isArray(section) && section.length > 0)
 }
 
 export const calculateMarketTurnoverAverage = (history: {amount: number | null}[], period = 60) => {

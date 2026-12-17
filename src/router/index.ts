@@ -1,6 +1,6 @@
-import {createRouter, createWebHistory} from 'vue-router'
+import {createRouter, createWebHistory, type RouteRecordRaw} from 'vue-router'
 
-const routes = [
+const routes: RouteRecordRaw[] = [
   {
     path: '/',
     redirect: '/workspace'
@@ -29,6 +29,16 @@ const routes = [
     name: 'Analysis',
     component: () => import('../views/Analysis.vue'),
     meta: { titleKey: 'menu.analysis' }
+  },
+  {
+    path: '/deep-research',
+    name: 'DeepResearch',
+    component: () => import('../views/DeepResearch.vue'),
+    meta: { titleKey: 'menu.deepResearch' }
+  },
+  {
+    path: '/financial-analysis',
+    redirect: (to) => ({ name: 'DeepResearch', query: { ...to.query, section: 'financialAnalysis' } })
   },
   {
     path: '/sector-rotation',
@@ -77,6 +87,12 @@ const routes = [
     name: 'AccountManagement',
     component: () => import('../views/AccountManagement.vue'),
     meta: { titleKey: 'menu.accountManagement' }
+  },
+  {
+    path: '/settings/logs',
+    name: 'LogManagement',
+    component: () => import('../views/LogManagement.vue'),
+    meta: { titleKey: 'settingsHub.entries.logs.title' }
   },
   {
     path: '/portfolio',

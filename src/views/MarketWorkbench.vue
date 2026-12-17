@@ -1,5 +1,5 @@
 <template>
-  <main class="market-workbench">
+  <main class="market-workbench workspace-viewport-page">
     <header class="workspace-page-header workbench-header">
       <div>
         <h1 class="workspace-title">{{ $t('marketWorkbench.title') }}</h1>
@@ -16,114 +16,115 @@
         <a-input-search size="large" :loading="loading" :aria-label="$t('marketWorkbench.searchPlaceholder')" @search="loadOverview(query)" />
       </a-auto-complete>
     </header>
+    <div class="workspace-viewport-scroll viewport-body" role="region" :aria-label="$t('marketWorkbench.title')" tabindex="0">
+      <section v-if="recentSearches.length" class="recent-searches" :aria-label="$t('marketWorkbench.recentSearches')">
+        <span>{{ $t('marketWorkbench.recentSearches') }}</span>
+        <button v-for="stock in recentSearches" :key="stock.thscode" type="button" @click="loadOverview(stock.thscode)">{{ stock.name }} · {{ stock.thscode }}</button>
+      </section>
 
-    <section v-if="recentSearches.length" class="recent-searches" :aria-label="$t('marketWorkbench.recentSearches')">
-      <span>{{ $t('marketWorkbench.recentSearches') }}</span>
-      <button v-for="stock in recentSearches" :key="stock.thscode" type="button" @click="loadOverview(stock.thscode)">{{ stock.name }} · {{ stock.thscode }}</button>
-    </section>
-
-    <section v-if="overview" class="quote-overview" :aria-label="$t('marketWorkbench.quoteOverview')">
-      <div class="instrument-identity">
-        <h2 :title="overview.instrument.name">{{ overview.instrument.name }}</h2><span>{{ overview.instrument.thscode }}</span>
-        <small>{{ overview.dataTime || $t('marketWorkbench.timeUnavailable') }}</small>
-      </div>
-      <div class="latest-price"><span>{{ $t('marketWorkbench.latestPrice') }}</span><strong>{{ formatPrice(overview.quote.lastPrice) }}</strong><em :class="changeClass(overview.quote.changePct)">{{ signedPercent(overview.quote.changePct) }}</em></div>
-      <div class="metric-item"><span>{{ $t('marketWorkbench.yearReturn') }}</span><strong :class="changeClass(overview.metrics.yearReturn)">{{ signedPercent(overview.metrics.yearReturn) }}</strong></div>
-      <div class="metric-item"><span>{{ $t('marketWorkbench.averageAmount') }}</span><strong>{{ formatAmount(overview.metrics.averageAmount20) }}</strong></div>
-      <div class="metric-item drawdown-metrics">
-        <span :title="$t('marketWorkbench.drawdownHint')">{{ $t('marketWorkbench.maxDrawdown') }}</span>
-        <div class="drawdown-grid">
-          <div v-for="window in windows" :key="window.key" class="drawdown-period">
-            <span>{{ $t(`marketWorkbench.drawdown${window.key}`) }}</span>
-            <strong :class="{negative: overview.metrics[`maxDrawdown${window.key}`] < 0}">{{ formatPercent(overview.metrics[`maxDrawdown${window.key}`]) }}</strong>
+      <section v-if="overview" class="quote-overview" :aria-label="$t('marketWorkbench.quoteOverview')">
+        <div class="instrument-identity">
+          <h2 :title="overview.instrument.name">{{ overview.instrument.name }}</h2><span>{{ overview.instrument.thscode }}</span>
+          <small>{{ overview.dataTime || $t('marketWorkbench.timeUnavailable') }}</small>
+        </div>
+        <div class="latest-price"><span>{{ $t('marketWorkbench.latestPrice') }}</span><strong>{{ formatPrice(overview.quote.lastPrice) }}</strong><em :class="changeClass(overview.quote.changePct)">{{ signedPercent(overview.quote.changePct) }}</em></div>
+        <div class="metric-item"><span>{{ $t('marketWorkbench.yearReturn') }}</span><strong :class="changeClass(overview.metrics.yearReturn)">{{ signedPercent(overview.metrics.yearReturn) }}</strong></div>
+        <div class="metric-item"><span>{{ $t('marketWorkbench.averageAmount') }}</span><strong>{{ formatAmount(overview.metrics.averageAmount20) }}</strong></div>
+        <div class="metric-item drawdown-metrics">
+          <span :title="$t('marketWorkbench.drawdownHint')">{{ $t('marketWorkbench.maxDrawdown') }}</span>
+          <div class="drawdown-grid">
+            <div v-for="window in windows" :key="window.key" class="drawdown-period">
+              <span>{{ $t(`marketWorkbench.drawdown${window.key}`) }}</span>
+              <strong :class="{negative: overview.metrics[`maxDrawdown${window.key}`] < 0}">{{ formatPercent(overview.metrics[`maxDrawdown${window.key}`]) }}</strong>
+            </div>
           </div>
         </div>
-      </div>
-      <MarketWorkbenchValuation :thscode="overview.instrument.thscode" />
-    </section>
-
-    <section class="workbench-layout">
-      <section class="workbench-primary">
-        <section v-if="error" class="workbench-error" role="alert"><ExclamationCircleOutlined /><div><strong>{{ $t('marketWorkbench.loadFailed') }}</strong><span>{{ error }}</span></div></section>
-        <section v-else-if="loading && !overview" class="workbench-loading"><a-skeleton active :paragraph="{rows: 9}" /></section>
-        <section v-else-if="!overview" class="workbench-empty"><FundOutlined /><h2>{{ $t('marketWorkbench.emptyTitle') }}</h2><p>{{ $t('marketWorkbench.emptyDescription') }}</p></section>
-        <article v-else class="chart-card">
-          <div class="card-heading"><div><h2>{{ $t(chartMode === 'intraday' ? 'marketWorkbench.intraday' : 'marketWorkbench.priceTrend') }}</h2><small>{{ $t(chartMode === 'intraday' ? 'marketWorkbench.intradayHint' : 'marketWorkbench.chartHint') }}</small></div><div class="range-tabs" role="group" :aria-label="$t('marketWorkbench.range')"><button type="button" :aria-pressed="chartMode === 'intraday'" @click="chartMode = 'intraday'">{{ $t('marketWorkbench.intraday') }}</button><button v-for="window in windows" :key="window.key" type="button" :aria-pressed="chartMode === 'daily' && selectedWindow === window.key" @click="selectWindow(window)">{{ window.label }}</button></div></div>
-          <IntradayChart v-if="chartMode === 'intraday'" :thscode="overview.instrument.thscode" />
-          <DailyCandlestickChart
-            v-else
-            v-model:range-start="rangeStart"
-            :bars="bars"
-            :range-count="rangeCount"
-            :latest-averages="overview.metrics"
-            :label="$t('marketWorkbench.chartKeyboardHint')"
-            zoomable
-            @zoom="zoomChart"
-          />
-        </article>
-        <section v-if="overview" class="data-card" aria-labelledby="recent-data-heading">
-          <div class="card-heading">
-            <div><h2 id="recent-data-heading">{{ $t('marketWorkbench.recentData') }}</h2><small>{{ $t('marketWorkbench.recentDataHint') }}</small></div>
-            <span>{{ $t('marketWorkbench.adjustment') }} · {{ overview.adjustment }}</span>
-          </div>
-          <div class="data-table-wrap" tabindex="0" role="region" aria-labelledby="recent-data-heading">
-            <table>
-              <thead>
-                <tr>
-                  <th>{{ $t('marketWorkbench.date') }}</th>
-                  <th>{{ $t('marketWorkbench.open') }}</th>
-                  <th>{{ $t('marketWorkbench.high') }}</th>
-                  <th>{{ $t('marketWorkbench.low') }}</th>
-                  <th>{{ $t('marketWorkbench.close') }}</th>
-                  <th>{{ $t('marketWorkbench.change') }}</th>
-                  <th>{{ $t('marketWorkbench.amount') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="bar in recentBars" :key="bar.timestamp">
-                  <td>{{ bar.date }}</td>
-                  <td>{{ formatPrice(bar.open) }}</td>
-                  <td>{{ formatPrice(bar.high) }}</td>
-                  <td>{{ formatPrice(bar.low) }}</td>
-                  <td>{{ formatPrice(bar.close) }}</td>
-                  <td :class="changeClass(bar.changePct)">{{ signedPercent(bar.changePct) }}</td>
-                  <td>{{ formatAmount(bar.amount) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <MarketWorkbenchValuation :thscode="overview.instrument.thscode" :industry="overview.instrument.industry" />
       </section>
-      <aside class="anomaly-column">
-        <section class="holding-strip" aria-labelledby="holdings-heading">
-          <h2 id="holdings-heading">{{ $t('marketWorkbench.holdings') }}</h2>
-          <div v-if="displayedHoldings.length" class="holding-list">
-            <button v-for="holding in displayedHoldings" :key="holding.stockCode" type="button" class="holding-chip" :aria-pressed="overview?.instrument.thscode === holding.stockCode" @click="loadOverview(holding.stockCode)">
-              <span :title="holding.stockName">{{ holding.stockName }}</span>
-              <small>{{ holding.stockCode }}</small>
-              <strong :class="changeClass(holding.profitLossPercent)">{{ signedPercent(holding.profitLossPercent) }}</strong>
-            </button>
-          </div>
-          <span v-else class="holding-empty">{{ $t('marketWorkbench.noHoldings') }}</span>
-        </section>
-        <article v-if="overview" class="structure-card"><div class="card-heading"><div><h2>{{ $t('marketWorkbench.tradeStructure') }}</h2><small>{{ $t('marketWorkbench.tradeStructureHint') }}</small></div></div><dl><div><dt>{{ $t('marketWorkbench.open') }}</dt><dd>{{ formatPrice(overview.quote.open) }}</dd></div><div><dt>{{ $t('marketWorkbench.high') }}</dt><dd>{{ formatPrice(overview.quote.high) }}</dd></div><div><dt>{{ $t('marketWorkbench.low') }}</dt><dd>{{ formatPrice(overview.quote.low) }}</dd></div><div><dt>{{ $t('marketWorkbench.prevClose') }}</dt><dd>{{ formatPrice(overview.quote.prevClose) }}</dd></div><div><dt>{{ $t('marketWorkbench.volume') }}</dt><dd>{{ formatVolume(overview.quote.volume) }}</dd></div><div><dt>{{ $t('marketWorkbench.amount') }}</dt><dd>{{ formatAmount(overview.quote.amount) }}</dd></div><div><dt>{{ $t('marketWorkbench.amplitude') }}</dt><dd>{{ formatPercent(overview.quote.amplitude) }}</dd></div><div><dt>{{ $t('marketWorkbench.changeAmount') }}</dt><dd :class="changeClass(overview.quote.changeAmount)">{{ signedNumber(overview.quote.changeAmount) }}</dd></div></dl></article>
-        <section v-if="displayedHoldings.length" class="anomaly-card" aria-labelledby="anomaly-heading">
-          <div class="anomaly-heading"><div><h2 id="anomaly-heading">{{ $t('marketWorkbench.anomalyTitle') }}</h2><small>{{ anomalyDataTime || $t('marketWorkbench.anomalyHint') }}</small></div></div>
-          <div v-if="anomalyLoading" class="anomaly-state">{{ $t('marketWorkbench.anomalyLoading') }}</div>
-          <div v-else-if="anomalyError" class="anomaly-state anomaly-error">{{ anomalyError }}</div>
-          <div v-else-if="anomalies.length" class="anomaly-list">
-            <button v-for="anomaly in anomalies" :key="`${anomaly.thscode}-${anomaly.tag_name}-${anomaly.analysis_content}`" type="button" class="anomaly-item" @click="loadOverview(anomaly.thscode)">
-              <span><strong>{{ anomaly.stock_name || anomaly.thscode }}</strong><small>{{ anomaly.thscode }}</small></span>
-              <p>{{ anomaly.analysis_content || anomaly.tag_name }}</p>
-              <em v-if="anomalyKeywords(anomaly)">{{ anomalyKeywords(anomaly) }}</em>
-            </button>
-          </div>
-          <div v-else class="anomaly-state">{{ $t('marketWorkbench.noAnomalies') }}</div>
-        </section>
-      </aside>
-    </section>
 
-    <footer v-if="overview" class="data-disclaimer"><span>{{ $t('marketWorkbench.code') }} {{ overview.instrument.thscode }}</span><span>{{ $t('marketWorkbench.source') }} {{ overview.source }}</span><span>{{ $t('marketWorkbench.adjustment') }} {{ overview.adjustment }}</span><span>{{ $t('marketWorkbench.disclaimer') }}</span></footer>
+      <section class="workbench-layout">
+        <section class="workbench-primary">
+          <section v-if="error" class="workbench-error" role="alert"><ExclamationCircleOutlined /><div><strong>{{ $t('marketWorkbench.loadFailed') }}</strong><span>{{ error }}</span></div></section>
+          <section v-else-if="loading && !overview" class="workbench-loading"><a-skeleton active :paragraph="{rows: 9}" /></section>
+          <section v-else-if="!overview" class="workbench-empty"><FundOutlined /><h2>{{ $t('marketWorkbench.emptyTitle') }}</h2><p>{{ $t('marketWorkbench.emptyDescription') }}</p></section>
+          <article v-else class="chart-card">
+            <div class="card-heading"><div><h2>{{ $t(chartMode === 'intraday' ? 'marketWorkbench.intraday' : 'marketWorkbench.priceTrend') }}</h2><small>{{ $t(chartMode === 'intraday' ? 'marketWorkbench.intradayHint' : 'marketWorkbench.chartHint') }}</small></div><div class="range-tabs" role="group" :aria-label="$t('marketWorkbench.range')"><button type="button" :aria-pressed="chartMode === 'intraday'" @click="chartMode = 'intraday'">{{ $t('marketWorkbench.intraday') }}</button><button v-for="window in windows" :key="window.key" type="button" :aria-pressed="chartMode === 'daily' && selectedWindow === window.key" @click="selectWindow(window)">{{ window.label }}</button></div></div>
+            <IntradayChart v-if="chartMode === 'intraday'" :thscode="overview.instrument.thscode" />
+            <DailyCandlestickChart
+              v-else
+              v-model:range-start="rangeStart"
+              :bars="bars"
+              :range-count="rangeCount"
+              :latest-averages="overview.metrics"
+              :label="$t('marketWorkbench.chartKeyboardHint')"
+              zoomable
+              @zoom="zoomChart"
+            />
+          </article>
+          <section v-if="overview" class="data-card" aria-labelledby="recent-data-heading">
+            <div class="card-heading">
+              <div><h2 id="recent-data-heading">{{ $t('marketWorkbench.recentData') }}</h2><small>{{ $t('marketWorkbench.recentDataHint') }}</small></div>
+              <span>{{ $t('marketWorkbench.adjustment') }} · {{ overview.adjustment }}</span>
+            </div>
+            <div class="data-table-wrap" tabindex="0" role="region" aria-labelledby="recent-data-heading">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{{ $t('marketWorkbench.date') }}</th>
+                    <th>{{ $t('marketWorkbench.open') }}</th>
+                    <th>{{ $t('marketWorkbench.high') }}</th>
+                    <th>{{ $t('marketWorkbench.low') }}</th>
+                    <th>{{ $t('marketWorkbench.close') }}</th>
+                    <th>{{ $t('marketWorkbench.change') }}</th>
+                    <th>{{ $t('marketWorkbench.amount') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="bar in recentBars" :key="bar.timestamp">
+                    <td>{{ bar.date }}</td>
+                    <td>{{ formatPrice(bar.open) }}</td>
+                    <td>{{ formatPrice(bar.high) }}</td>
+                    <td>{{ formatPrice(bar.low) }}</td>
+                    <td>{{ formatPrice(bar.close) }}</td>
+                    <td :class="changeClass(bar.changePct)">{{ signedPercent(bar.changePct) }}</td>
+                    <td>{{ formatAmount(bar.amount) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+        <aside class="anomaly-column">
+          <section class="holding-strip" aria-labelledby="holdings-heading">
+            <h2 id="holdings-heading">{{ $t('marketWorkbench.holdings') }}</h2>
+            <div v-if="displayedHoldings.length" class="holding-list">
+              <button v-for="holding in displayedHoldings" :key="holding.stockCode" type="button" class="holding-chip" :aria-pressed="overview?.instrument.thscode === holding.stockCode" @click="loadOverview(holding.stockCode)">
+                <span :title="holding.stockName">{{ holding.stockName }}</span>
+                <small>{{ holding.stockCode }}</small>
+                <strong :class="changeClass(holding.profitLossPercent)">{{ signedPercent(holding.profitLossPercent) }}</strong>
+              </button>
+            </div>
+            <span v-else class="holding-empty">{{ $t('marketWorkbench.noHoldings') }}</span>
+          </section>
+          <article v-if="overview" class="structure-card"><div class="card-heading"><div><h2>{{ $t('marketWorkbench.tradeStructure') }}</h2><small>{{ $t('marketWorkbench.tradeStructureHint') }}</small></div></div><dl><div><dt>{{ $t('marketWorkbench.open') }}</dt><dd>{{ formatPrice(overview.quote.open) }}</dd></div><div><dt>{{ $t('marketWorkbench.high') }}</dt><dd>{{ formatPrice(overview.quote.high) }}</dd></div><div><dt>{{ $t('marketWorkbench.low') }}</dt><dd>{{ formatPrice(overview.quote.low) }}</dd></div><div><dt>{{ $t('marketWorkbench.prevClose') }}</dt><dd>{{ formatPrice(overview.quote.prevClose) }}</dd></div><div><dt>{{ $t('marketWorkbench.volume') }}</dt><dd>{{ formatVolume(overview.quote.volume) }}</dd></div><div><dt>{{ $t('marketWorkbench.amount') }}</dt><dd>{{ formatAmount(overview.quote.amount) }}</dd></div><div><dt>{{ $t('marketWorkbench.amplitude') }}</dt><dd>{{ formatPercent(overview.quote.amplitude) }}</dd></div><div><dt>{{ $t('marketWorkbench.changeAmount') }}</dt><dd :class="changeClass(overview.quote.changeAmount)">{{ signedNumber(overview.quote.changeAmount) }}</dd></div></dl></article>
+          <section v-if="displayedHoldings.length" class="anomaly-card" aria-labelledby="anomaly-heading">
+            <div class="anomaly-heading"><div><h2 id="anomaly-heading">{{ $t('marketWorkbench.anomalyTitle') }}</h2><small>{{ anomalyDataTime || $t('marketWorkbench.anomalyHint') }}</small></div></div>
+            <div v-if="anomalyLoading" class="anomaly-state">{{ $t('marketWorkbench.anomalyLoading') }}</div>
+            <div v-else-if="anomalyError" class="anomaly-state anomaly-error">{{ anomalyError }}</div>
+            <div v-else-if="anomalies.length" class="anomaly-list">
+              <button v-for="anomaly in anomalies" :key="`${anomaly.thscode}-${anomaly.tag_name}-${anomaly.analysis_content}`" type="button" class="anomaly-item" @click="loadOverview(anomaly.thscode)">
+                <span><strong>{{ anomaly.stock_name || anomaly.thscode }}</strong><small>{{ anomaly.thscode }}</small></span>
+                <p>{{ anomaly.analysis_content || anomaly.tag_name }}</p>
+                <em v-if="anomalyKeywords(anomaly)">{{ anomalyKeywords(anomaly) }}</em>
+              </button>
+            </div>
+            <div v-else class="anomaly-state">{{ $t('marketWorkbench.noAnomalies') }}</div>
+          </section>
+        </aside>
+      </section>
+
+      <footer v-if="overview" class="data-disclaimer"><span>{{ $t('marketWorkbench.code') }} {{ overview.instrument.thscode }}</span><span>{{ $t('marketWorkbench.source') }} {{ overview.source }}</span><span>{{ $t('marketWorkbench.adjustment') }} {{ overview.adjustment }}</span><span>{{ $t('marketWorkbench.disclaimer') }}</span></footer>
+    </div>
   </main>
 </template>
 
@@ -241,6 +242,8 @@ function saveRecentSearch(instrument) { if (!instrument?.thscode || !instrument?
 </script>
 
 <style scoped>
+.viewport-body { display: grid; align-content: start; gap: var(--workspace-gap); }
+
 .market-workbench {
   display: grid;
   gap: var(--workspace-gap);

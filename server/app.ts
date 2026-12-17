@@ -9,6 +9,7 @@ import { Config } from './config.js'
 import { routes, Problem, requireValue, reason } from './core.js'
 import { Fuyao } from './market/fuyao.js'
 import { Market } from './market/market.js'
+import { registerResearch } from './market/research.js'
 import { Portfolio } from './portfolio.js'
 import { Models } from './ai/model.js'
 import { Jobs } from './ai/jobs.js'
@@ -29,6 +30,7 @@ export async function makeApp(dir = process.env.DATA_DIR || 'data', run = true) 
     chat = new Chat(db, models, market, portfolio),
     jobs = new Jobs(db, market, models)
   const route = routes(app)
+  db.logs.register(app, route)
   app.addHook('onRequest', async (req, reply) => {
     const origin = req.headers.origin
     requireValue(
@@ -40,6 +42,7 @@ export async function makeApp(dir = process.env.DATA_DIR || 'data', run = true) 
     reply.header('X-Content-Type-Options', 'nosniff').header('X-Frame-Options', 'DENY')
   })
   app.setErrorHandler((e: Error, req, reply) => {
+    db.logs.failure(req, e)
     const code =
       e instanceof Problem
         ? e.status
@@ -56,7 +59,11 @@ export async function makeApp(dir = process.env.DATA_DIR || 'data', run = true) 
     db.sql.prepare('SELECT 1').get()
     return { status: 'ready', marketConfigured: fu.configured() }
   })
-  config.register(route, () => market.reset())
+  const resetResearchMarketData = registerResearch(route, market, db)
+  config.register(route, () => {
+    market.reset()
+    resetResearchMarketData()
+  })
   portfolio.register(route)
   market.register(app, route)
   models.register(route)

@@ -1,103 +1,75 @@
 <template>
-  <div class="config-container">
-    <div class="config-header">
-      <h3>{{ $t('aiModel.title') }}</h3>
-      <a-button type="primary" @click="openForm()">{{ $t('config.add') }}</a-button>
-    </div>
-
-    <a-table :dataSource="configs" :columns="columns" row-key="id" bordered>
-      <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'modelType'">{{ protocolName(record.modelType) }}</template>
-        <template v-if="column.key === 'generation'">
-          {{
-            record.modelType === 'ANTHROPIC'
-              ? $t('aiModel.tokenLimit', { count: record.maxTokens || defaultMaxTokens })
-              : $t('aiModel.temperature') + ' ' + record.temperature
-          }}
-        </template>
-        <template v-if="column.key === 'isActive'">
-          <a-tag :color="record.isActive ? 'green' : 'red'">
-            {{ record.isActive ? $t('config.active') : $t('config.inactive') }}
-          </a-tag>
-        </template>
-        <template v-if="column.key === 'action'">
-          <a-space>
-            <a-button size="small" @click="openForm(record)">{{ $t('config.edit') }}</a-button>
-            <a-button size="small" danger @click="deleteConfig(record.id)">{{
-              $t('config.delete')
-            }}</a-button>
-          </a-space>
-        </template>
-      </template>
-    </a-table>
-
-    <a-modal
-      :title="editing ? $t('config.editTitle') : $t('config.addTitle')"
-      v-model:open="showAddModal"
-      @ok="saveConfig"
-      @cancel="closeForm"
-      :confirm-loading="saving"
-    >
-      <a-form :model="form" layout="vertical">
-        <a-form-item :label="$t('aiModel.modelType')">
-          <a-select :value="form.modelType" @change="switchProtocol">
-            <a-select-option v-for="key in protocols" :key="key" :value="key">{{
-              protocolName(key)
-            }}</a-select-option>
-          </a-select>
-        </a-form-item>
-
-        <a-form-item :label="$t('aiModel.apiBaseUrl')">
-          <a-input v-model:value="form.apiBaseUrl" :placeholder="modelDefaults[form.modelType].baseUrl" />
-          <span class="help-text">{{
-            $t('aiModel.endpointHelp', { path: modelDefaults[form.modelType].endpoint })
-          }}</span>
-        </a-form-item>
-        <a-form-item :label="$t('aiModel.apiKey')">
-          <a-input-password v-model:value="form.apiKey" />
-          <span class="help-text">{{
-            $t(form.modelType === 'ANTHROPIC' ? 'aiModel.anthropicKeyHelp' : 'aiModel.apiKeyHelp')
-          }}</span>
-        </a-form-item>
+  <ConfigPanel
+    kind="aiModel"
+    add-title="aiModel.add"
+    edit-title="aiModel.edit"
+    :defaults="defaults"
+    :prepare="prepareModel"
+  >
+    <template #name="{ record }">{{ record.modelName }}</template>
+    <template #detail="{ record }">
+      <div>{{ modelDefaults[record.modelType].label }} · {{ record.apiBaseUrl }}</div>
+      <span>{{ generation(record) }} · {{ $t('config.timeout', { seconds: record.timeout }) }}</span>
+    </template>
+    <template #default="{ form, original }">
+      <a-form-item :label="$t('aiModel.modelType')">
+        <a-segmented
+          block
+          :value="form.modelType"
+          :options="protocolOptions"
+          @change="switchProtocol(form, $event)"
+        />
+      </a-form-item>
+      <a-form-item :label="$t('aiModel.modelName')" required>
+        <a-input v-model:value="form.modelName" :aria-label="$t('aiModel.modelName')" />
+      </a-form-item>
+      <a-form-item
+        :label="$t('aiModel.apiBaseUrl')"
+        :extra="$t('aiModel.endpointHelp', { path: modelDefaults[form.modelType].endpoint })"
+      >
+        <a-input v-model:value="form.apiBaseUrl" :placeholder="modelDefaults[form.modelType].baseUrl" />
+      </a-form-item>
+      <a-form-item
+        :label="$t('aiModel.apiKey')"
+        :required="form.modelType === 'ANTHROPIC'"
+        :extra="$t(form.modelType === 'ANTHROPIC' ? 'aiModel.anthropicKeyHelp' : 'aiModel.apiKeyHelp')"
+      >
+        <div class="test-row">
+          <SecretInput
+            v-model:value="form.apiKey"
+            kind="aiModel"
+            :record-id="original?.id"
+            :key="form.apiBaseUrl"
+            :label="$t('aiModel.apiKey')"
+          />
+          <a-button :loading="testing" @click="testConnection(form, original)">{{
+            $t('aiModel.testConnection')
+          }}</a-button>
+        </div>
+      </a-form-item>
+      <div class="field-pair">
         <a-form-item v-if="form.modelType === 'ANTHROPIC'" :label="$t('aiModel.maxTokens')">
           <a-input-number v-model:value="form.maxTokens" :min="1" :max="1000000" :precision="0" />
         </a-form-item>
-        <a-form-item v-else :label="$t('aiModel.temperature')">
+        <a-form-item v-else :label="$t('aiModel.temperature')" :tooltip="$t('aiModel.temperatureHelp')">
           <a-input-number v-model:value="form.temperature" :step="0.1" :min="0" :max="2" />
-          <span class="help-text">{{ $t('aiModel.temperatureHelp') }}</span>
         </a-form-item>
-        <a-form-item :label="$t('aiModel.modelName')">
-          <a-input v-model:value="form.modelName" />
-          <a-space style="margin-top: 8px">
-            <a-button :loading="testing" @click="handleTestConnection">{{
-              $t('aiModel.testConnection')
-            }}</a-button>
-          </a-space>
-        </a-form-item>
-        <a-form-item :label="$t('aiModel.timeout')">
+        <a-form-item :label="$t('aiModel.timeout')" :tooltip="$t('aiModel.timeoutHelp')">
           <a-input-number v-model:value="form.timeout" :min="10" :max="600" :step="10" />
-          <span class="help-text">{{ $t('aiModel.timeoutHelp') }}</span>
         </a-form-item>
-        <a-form-item :label="$t('config.enable')">
-          <a-switch v-model:checked="form.isActive" />
-        </a-form-item>
-      </a-form>
-    </a-modal>
-  </div>
+      </div>
+    </template>
+  </ConfigPanel>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import {
-  createAiModelConfig,
-  deleteAiModelConfig,
-  getAiModelConfigs,
-  testAiModelConfig,
-  updateAiModelConfig,
-} from '../api'
+import { ref } from 'vue'
 import { message, Modal } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
-
+import { secretMask } from '../../shared/configSecrets.ts'
+import SecretInput from '../components/SecretInput.vue'
+import ConfigPanel from '../components/ConfigPanel.vue'
+import { getActiveAiModels, testAiModelConfig } from '../api'
 import {
   defaultMaxTokens,
   protocols,
@@ -105,21 +77,11 @@ import {
   modelEndpoint,
   type ModelProtocol,
 } from '../../shared/models.ts'
+
 const { t } = useI18n()
-const protocolName = (type: ModelProtocol) => modelDefaults[type].label
-
-const columns = computed(() => [
-  { title: t('config.id'), dataIndex: 'id', key: 'id', width: 80 },
-  { title: t('aiModel.modelType'), dataIndex: 'modelType', key: 'modelType' },
-  { title: t('aiModel.modelName'), dataIndex: 'modelName', key: 'modelName' },
-  { title: t('aiModel.apiBaseUrl'), dataIndex: 'apiBaseUrl', key: 'apiBaseUrl' },
-  { title: t('aiModel.timeoutShort'), dataIndex: 'timeout', key: 'timeout', width: 100 },
-  { title: t('aiModel.generation'), key: 'generation', width: 156 },
-  { title: t('config.status'), key: 'isActive', width: 80 },
-  { title: t('config.action'), key: 'action', width: 200 },
-])
-
-const defaults = () => ({
+const testing = ref(false)
+const protocolOptions = protocols.map((value) => ({ value, label: modelDefaults[value].label }))
+const defaults = {
   modelType: 'OPENAI' as ModelProtocol,
   modelName: '',
   apiBaseUrl: modelDefaults.OPENAI.baseUrl as string,
@@ -128,128 +90,81 @@ const defaults = () => ({
   maxTokens: defaultMaxTokens,
   timeout: 120,
   isActive: true,
-})
-type ModelRow = ReturnType<typeof defaults> & { id: number }
-const configs = ref<ModelRow[]>([])
-const showAddModal = ref(false)
-const editingId = ref<number | null>(null)
-const editing = computed(() => editingId.value != null)
-const form = reactive(defaults())
-const saving = ref(false)
-const testing = ref(false)
+}
+type Model = typeof defaults
+type ModelRow = Model & { id: number }
 
-function closeForm() {
-  showAddModal.value = false
-  editingId.value = null
-  Object.assign(form, defaults())
-}
-function openForm(config?: ModelRow) {
-  editingId.value = config?.id ?? null
-  const initial = defaults()
-  const fields = (Object.keys(initial) as (keyof typeof initial)[]).map((key) => [
-    key,
-    config?.[key] ?? initial[key],
-  ])
-  Object.assign(form, Object.fromEntries(fields))
-  showAddModal.value = true
-}
-function switchProtocol(type: ModelProtocol) {
+const generation = (row: Model) =>
+  row.modelType === 'ANTHROPIC'
+    ? t('aiModel.tokenLimit', { count: row.maxTokens || defaultMaxTokens })
+    : t('aiModel.temperature') + ' ' + row.temperature
+
+function switchProtocol(form: Model, type: ModelProtocol) {
   if (type === form.modelType) return
   Object.assign(form, { modelType: type, apiBaseUrl: modelDefaults[type].baseUrl, apiKey: '', modelName: '' })
 }
 
-function valid() {
+function valid(form: Model, original: ModelRow | null) {
   if (!form.modelName.trim() || !modelEndpoint(form.modelType, form.apiBaseUrl)) {
     message.warning(t('aiModel.fillRequired'))
     return false
   }
-  const original = configs.value.find((c) => c.id === editingId.value)
   const changed =
     original && (original.apiBaseUrl !== form.apiBaseUrl.trim() || original.modelType !== form.modelType)
-  if ((form.modelType === 'ANTHROPIC' && !form.apiKey.trim()) || (changed && form.apiKey === '********')) {
+  if ((form.modelType === 'ANTHROPIC' && !form.apiKey.trim()) || (changed && form.apiKey === secretMask)) {
     message.warning(t('aiModel.keyRequired'))
     return false
   }
   return true
 }
 
-const loadConfigs = async () => {
-  try {
-    const response = await getAiModelConfigs()
-    configs.value = response.data
-  } catch (error) {
-    message.error(t('config.loadFailed'))
-  }
-}
-
-const saveConfig = () => {
-  if (!valid() || saving.value) return
-  const conflict = configs.value.find((c) => c.isActive && c.id !== editingId.value)
-  if (form.isActive && conflict) {
+function confirmSwitch(active: ModelRow, name: string) {
+  return new Promise<boolean>((resolve) => {
     Modal.confirm({
+      centered: true,
       title: t('aiModel.confirmAction'),
       content: t('aiModel.conflictMessage', {
-        name: conflict.modelName,
-        type: protocolName(conflict.modelType),
+        name: active.modelName,
+        type: modelDefaults[active.modelType].label,
+        next: name,
       }),
-      onOk: doSave,
+      okText: t('aiModel.continueSave'),
+      cancelText: t('common.cancel'),
+      onOk: () => resolve(true),
+      onCancel: () => resolve(false),
     })
-    return
-  }
-  return doSave()
-}
-
-const doSave = async () => {
-  saving.value = true
-  try {
-    if (editingId.value != null) {
-      await updateAiModelConfig(editingId.value, form)
-    } else {
-      await createAiModelConfig(form)
-    }
-    closeForm()
-    await loadConfigs()
-    message.success(t('config.saveSuccess'))
-  } finally {
-    saving.value = false
-  }
-}
-
-const deleteConfig = (id: number) => {
-  Modal.confirm({
-    title: t('config.confirmDelete'),
-    content: t('config.confirmDeleteContent'),
-    onOk: async () => {
-      try {
-        await deleteAiModelConfig(id)
-        loadConfigs()
-        message.success(t('config.deleteSuccess'))
-      } catch (error) {
-        message.error(t('config.deleteFailed'))
-      }
-    },
   })
 }
 
-const handleTestConnection = async () => {
-  if (!valid() || testing.value) return
+async function prepareModel(form: Model, original: ModelRow | null) {
+  if (!valid(form, original)) return null
+  if (!form.isActive) return form
+  const { data } = await getActiveAiModels()
+  const active: ModelRow | undefined = data[0]
+  if (active && active.id !== original?.id && !(await confirmSwitch(active, form.modelName.trim())))
+    return null
+  return { ...form, expectedActiveId: active?.id ?? null }
+}
+
+async function testConnection(form: Model, original: ModelRow | null) {
+  if (testing.value || !valid(form, original)) return
   testing.value = true
   try {
-    await testAiModelConfig({ ...form, id: editingId.value })
+    await testAiModelConfig({ ...form, id: original?.id })
     message.success(t('aiModel.testSuccess'))
   } finally {
     testing.value = false
   }
 }
-onMounted(loadConfigs)
 </script>
 
 <style scoped>
-.help-text {
-  display: block;
-  font-size: 12px;
-  color: var(--theme-muted, #999);
-  margin-top: 4px;
-  line-height: 1.4;
+.test-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.test-row .ant-input-affix-wrapper {
+  min-width: 0;
 }
 </style>

@@ -103,10 +103,10 @@
 
             <div v-if="selectedRecord.coreSummary" class="core-summary">
               <div class="core-summary-title">{{ $t('marketReview.coreSummary') }}</div>
-              <div class="core-summary-content markdown-content" v-html="renderedCoreSummary"></div>
+              <ReportContent :html="selectedRecord.coreSummary" />
             </div>
 
-            <div v-if="selectedRecord.detail" class="review-detail markdown-content" v-html="renderedDetail"></div>
+            <ReportContent v-if="reviewBody" class="review-detail" :html="reviewBody" />
           </div>
           <div v-else class="empty-detail">
             <FundOutlined class="empty-detail-icon" />
@@ -124,8 +124,7 @@ import {useRoute} from 'vue-router'
 import {useI18n} from 'vue-i18n'
 import {message, Modal} from 'ant-design-vue'
 import {ClockCircleOutlined, DeleteOutlined, FundOutlined, ReloadOutlined} from '@ant-design/icons-vue'
-import DOMPurify from 'dompurify'
-import {marked} from 'marked'
+import ReportContent from '../components/ReportContent.vue'
 import {
   createMarketReview,
   deleteMarketReview,
@@ -141,6 +140,10 @@ const reviews = ref([])
 const loading = ref(false)
 const triggerLoading = ref(false)
 const selectedRecord = ref(null)
+const reviewBody = computed(() => {
+  const {detail = '', coreSummary} = selectedRecord.value ?? {}
+  return coreSummary ? detail.replace(coreSummary, '').trim() : detail
+})
 const refreshTimer = ref(null)
 const cursor = ref(null)
 const hasMore = ref(true)
@@ -175,16 +178,6 @@ const summaryColor = (summary) => {
   if (summary === '微跌') return '#006d2c'
   return 'default'
 }
-
-const renderedDetail = computed(() => {
-  if (!selectedRecord.value?.detail) return ''
-  return DOMPurify.sanitize(marked(selectedRecord.value.detail))
-})
-
-const renderedCoreSummary = computed(() => {
-  if (!selectedRecord.value?.coreSummary) return ''
-  return DOMPurify.sanitize(marked(selectedRecord.value.coreSummary))
-})
 
 const loadMore = async (reset = false) => {
   if (!reset && (!hasMore.value || loadingMore.value)) return
@@ -505,24 +498,6 @@ onUnmounted(() => {
   text-transform: uppercase;
 }
 
-.core-summary-content {
-  font-size: 14px;
-  line-height: 1.85;
-  color: var(--theme-text, #edf3fc);
-  white-space: pre-wrap;
-}
-
-.core-summary :deep(.core-summary-content.markdown-content) { padding: 0; color: var(--theme-text, #edf3fc); background: transparent; border-radius: 0; }
-.core-summary :deep(.core-summary-content.markdown-content p) { margin: 0 0 10px; color: var(--theme-text, #edf3fc); }
-.core-summary :deep(.core-summary-content.markdown-content p:last-child) { margin-bottom: 0; }
-.core-summary :deep(.core-summary-content.markdown-content h1),
-.core-summary :deep(.core-summary-content.markdown-content h2),
-.core-summary :deep(.core-summary-content.markdown-content h3),
-.core-summary :deep(.core-summary-content.markdown-content h4),
-.core-summary :deep(.core-summary-content.markdown-content strong) { color: var(--theme-text, #ffffff); }
-.core-summary :deep(.core-summary-content.markdown-content li),
-.core-summary :deep(.core-summary-content.markdown-content em) { color: var(--theme-text, #d9e5f7); }
-
 .review-error {
   padding: 12px;
   background: var(--theme-raised, #fff2f0);
@@ -557,52 +532,6 @@ onUnmounted(() => {
   color: var(--theme-text, #38475e);
 }
 
-.review-detail :deep(h1),
-.review-detail :deep(h2),
-.review-detail :deep(h3) {
-  margin-top: 12px;
-  margin-bottom: 6px;
-  color: var(--theme-text, #243652);
-}
-
-.review-detail :deep(h1:first-child), .review-detail :deep(h2:first-child), .review-detail :deep(h3:first-child) { margin-top: 0; }
-
-.review-detail :deep(p) {
-  margin-bottom: 8px;
-}
-
-.review-detail :deep(table) {
-  border-collapse: collapse;
-  width: 100%;
-  margin: 12px 0;
-}
-
-.review-detail :deep(th),
-.review-detail :deep(td) {
-  border: 1px solid var(--theme-line, #e8e8e8);
-  padding: 6px 12px;
-  text-align: left;
-}
-
-.review-detail :deep(th) {
-  background: var(--theme-raised, #eef3f9);
-  font-weight: bold;
-}
-
-.review-detail :deep(code) {
-  background: var(--theme-raised, #f5f5f5);
-  padding: 2px 6px;
-  border-radius: 3px;
-  font-size: 13px;
-}
-
-.review-detail :deep(pre) {
-  background: var(--theme-raised, #f5f5f5);
-  padding: 12px;
-  border-radius: 4px;
-  overflow-x: auto;
-}
-
 @media (max-width: 640px) {
   .detail-card :deep(.ant-card-head) { min-height: auto; padding: 0; }
   .detail-card :deep(.ant-card-extra) { padding: 0 0 6px; }
@@ -618,7 +547,6 @@ onUnmounted(() => {
 .records-list :deep(.ant-list-item.active) { background: var(--workspace-soft-accent); box-shadow: inset 2px 0 var(--workspace-accent); }
 .detail-card { padding-inline: var(--workspace-panel-padding); }
 .detail-card :deep(.ant-card-body) { padding: 4px 0 var(--workspace-panel-padding); }
-.review-detail { overflow-wrap: anywhere; }
 .review-detail :deep(p) { max-width: 90ch; }
 .empty-detail-icon { color: var(--workspace-accent); font-size: 25px; }
 

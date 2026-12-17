@@ -1,5 +1,5 @@
 <template>
-  <main class="rotation">
+  <main class="rotation workspace-viewport-page">
     <header class="workspace-page-header">
       <h1 class="workspace-title">{{ t('rotation.title') }}</h1>
       <div class="actions">
@@ -11,119 +11,121 @@
         </a-button>
       </div>
     </header>
-    <a-alert v-if="progress" show-icon :type="progress.state === 'loading' ? 'info' : 'warning'"
-      :message="t('rotation.' + progress.state, progress)" />
-    <a-alert v-else-if="failed" type="warning" show-icon :message="t('rotation.stale')" />
-    <a-skeleton v-if="!data && loading" active :paragraph="{rows: 14}" />
-    <template v-if="data">
-      <section class="market panel" :aria-label="t('rotation.overview')">
-        <div v-for="quote in indices" :key="quote.code" class="quote">
-          <div>
-            <span>{{ quote.name }}</span>
-            <strong>{{ formatNumber(quote.price) }}</strong>
-            <b :class="direction(quote.change)">{{ percent(quote.change) }}</b>
-          </div>
-          <svg v-if="quote.line" viewBox="0 0 108 44" preserveAspectRatio="none" :class="direction(quote.change)" aria-hidden="true">
-            <defs>
-              <linearGradient :id="'fill' + quote.code" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="currentColor" stop-opacity=".28" />
-                <stop offset="100%" stop-color="currentColor" stop-opacity="0" />
-              </linearGradient>
-            </defs>
-            <polygon :points="'0,44 ' + quote.line + ' 108,44'" :fill="'url(#fill' + quote.code + ')'" />
-            <polyline :points="quote.line" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
-          </svg>
-        </div>
-        <div class="quote amount">
-          <div>
-            <span>{{ t('rotation.turnover') }}</span>
-            <strong>{{ data.turnover == null ? '—' : formatNumber(data.turnover) }} <small>{{ t('rotation.unit') }}</small></strong>
-            <span>{{ t('rotation.breadth') }} <b class="positive">{{ t('rotation.rising', {n: rising}) }}</b> · <b class="negative">{{ t('rotation.falling', {n: falling}) }}</b></span>
-          </div>
-        </div>
-        <div class="headline">
-          <strong><ThunderboltFilled /> {{ t(today && !failed ? 'rotation.main' : 'rotation.historicalMain') }}</strong>
-          <span v-for="group in flowSummary" :key="group.key">
-            {{ t('rotation.' + group.key) }}
-            <b v-for="item in group.list" :key="item.code" :class="direction(item.net)">{{ item.name }} {{ signed(item.net) }}{{ t('rotation.shortUnit') }}</b>
-            <b v-if="!group.list.length">{{ t('rotation.none') }}</b>
-          </span>
-        </div>
-      </section>
-
-      <div class="filters"><a-input-search v-model:value="search" allow-clear :placeholder="t('rotation.search')" />
-        <small>{{ t('rotation.coverage', {count: ranking.length, total: data.sectors.length, time: data.fundsFetchedAt || '—'}) }}</small>
-      </div>
-      <div class="columns" @focusout="hover = null">
-        <section class="panel heat">
-          <header>
-            <h2><AppstoreOutlined /> {{ t('rotation.heat') }}</h2>
-            <div class="legend"><span>{{ t('rotation.down') }}</span><i /><span>{{ t('rotation.up') }}</span></div>
-            <a-segmented v-model:value="heatPeriod" size="small" :options="periods" />
-          </header>
-          <div class="tiles">
-            <button v-for="item in sorted" :key="item.code" type="button" class="tile"
-              :class="[direction(item[heatPeriod]), {active: highlighted === item.code}]"
-              :style="{'--intensity': intensity(item[heatPeriod])}"
-              :aria-pressed="selected === item.code" @click="select(item)" @mouseleave="hover = null" @mouseenter="hover = item.code" @focus="hover = item.code">
-              <span>{{ item.name }} <ArrowUpOutlined v-if="item[heatPeriod] > 0" /><ArrowDownOutlined v-if="item[heatPeriod] < 0" /></span>
-              <strong>{{ percent(item[heatPeriod]) }}</strong>
-              <small>{{ secondaryLabel }} {{ percent(item[secondaryPeriod]) }}</small>
-              <small v-if="item.leader">{{ item.leader }} {{ percent(item.leaderChange) }}</small>
-            </button>
-          </div>
-        </section>
-        <section class="panel ranking">
-          <header>
-            <h2><BarChartOutlined /> {{ t('rotation.ranking') }}</h2>
-            <small>{{ t('rotation.unit') }}</small>
-          </header>
-          <div class="bars">
-            <button v-for="(item, index) in ranking" :key="item.code" type="button"
-              class="row" :class="[direction(item.net), {active: highlighted === item.code}]" :aria-pressed="selected === item.code"
-              @click="select(item)" @mouseleave="hover = null" @mouseenter="hover = item.code" @focus="hover = item.code">
-              <small>{{ String(index + 1).padStart(2, '0') }}</small>
-              <span>{{ item.name }}</span>
-              <i><em :style="{width: Math.abs(item.net) / peakFlow * 50 + '%'}" /></i>
-              <b>{{ signed(item.net) }}</b>
-            </button>
-          </div>
-        </section>
-      </div>
-
-      <div class="columns">
-        <section v-if="pairs.length" class="panel styles">
-          <header>
-            <h2><SwapOutlined /> {{ t('rotation.style') }}</h2>
-            <a-segmented v-model:value="stylePeriod" size="small" :options="periods" />
-          </header>
-          <div v-for="{left, right, spread} in pairs" :key="left.code" class="pair">
+    <div class="workspace-viewport-scroll viewport-body" role="region" :aria-label="t('rotation.title')" tabindex="0">
+      <a-alert v-if="progress" show-icon :type="progress.state === 'loading' ? 'info' : 'warning'"
+        :message="t('rotation.' + progress.state, progress)" />
+      <a-alert v-else-if="failed" type="warning" show-icon :message="t('rotation.stale')" />
+      <a-skeleton v-if="!data && loading" active :paragraph="{rows: 14}" />
+      <template v-if="data">
+        <section class="market panel" :aria-label="t('rotation.overview')">
+          <div v-for="quote in indices" :key="quote.code" class="quote">
             <div>
-              <span>{{ left.name }} <b :class="direction(left[stylePeriod])">{{ percent(left[stylePeriod]) }}</b></span>
-              <small>{{ spread ? t('rotation.ahead', {name: spread > 0 ? right.name : left.name, value: formatNumber(Math.abs(spread))}) : t('rotation.equal') }}</small>
-              <span>{{ right.name }} <b :class="direction(right[stylePeriod])">{{ percent(right[stylePeriod]) }}</b></span>
+              <span>{{ quote.name }}</span>
+              <strong>{{ formatNumber(quote.price) }}</strong>
+              <b :class="direction(quote.change)">{{ percent(quote.change) }}</b>
             </div>
-            <div class="track"><i :style="{left: (50 + spread / maxSpread * 47) + '%'}" /></div>
+            <svg v-if="quote.line" viewBox="0 0 108 44" preserveAspectRatio="none" :class="direction(quote.change)" aria-hidden="true">
+              <defs>
+                <linearGradient :id="'fill' + quote.code" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="currentColor" stop-opacity=".28" />
+                  <stop offset="100%" stop-color="currentColor" stop-opacity="0" />
+                </linearGradient>
+              </defs>
+              <polygon :points="'0,44 ' + quote.line + ' 108,44'" :fill="'url(#fill' + quote.code + ')'" />
+              <polyline :points="quote.line" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+            </svg>
+          </div>
+          <div class="quote amount">
+            <div>
+              <span>{{ t('rotation.turnover') }}</span>
+              <strong>{{ data.turnover == null ? '—' : formatNumber(data.turnover) }} <small>{{ t('rotation.unit') }}</small></strong>
+              <span>{{ t('rotation.breadth') }} <b class="positive">{{ t('rotation.rising', {n: rising}) }}</b> · <b class="negative">{{ t('rotation.falling', {n: falling}) }}</b></span>
+            </div>
+          </div>
+          <div class="headline">
+            <strong><ThunderboltFilled /> {{ t(today && !failed ? 'rotation.main' : 'rotation.historicalMain') }}</strong>
+            <span v-for="group in flowSummary" :key="group.key">
+              {{ t('rotation.' + group.key) }}
+              <b v-for="item in group.list" :key="item.code" :class="direction(item.net)">{{ item.name }} {{ signed(item.net) }}{{ t('rotation.shortUnit') }}</b>
+              <b v-if="!group.list.length">{{ t('rotation.none') }}</b>
+            </span>
           </div>
         </section>
-        <NorthboundTrend class="panel" :rows="data.north" />
-      </div>
 
-      <section class="panel research">
-        <header><h2><ReadOutlined /> {{ t('rotation.research') }}</h2><small>{{ t('rotation.caution') }}</small></header>
-        <div class="notes">
-          <article v-for="({item, key}, i) in analysis.signals" :key="item.code">
-            <h3><span>0{{ i + 1 }}</span> {{ item.name }} · {{ t('rotation.' + key) }}</h3>
-            <p>{{ t('rotation.evidence', {change: percent(item.change), five: percent(item.five), net: signed(item.net)}) }}{{ t('rotation.' + key + 'Note') }}</p>
-          </article>
+        <div class="filters"><a-input-search v-model:value="search" allow-clear :placeholder="t('rotation.search')" />
+          <small>{{ t('rotation.coverage', {count: ranking.length, total: data.sectors.length, time: data.fundsFetchedAt || '—'}) }}</small>
         </div>
-      </section>
-      <footer>
-        <span>{{ t('rotation.source') }}</span>
-        <a v-for="(url, key) in sources" :key="key" :href="url" target="_blank" rel="noopener noreferrer">{{ t('rotation.' + key) }} ↗</a>
-        <span>{{ t('rotation.method') }}</span>
-      </footer>
-    </template>
+        <div class="columns" @focusout="hover = null">
+          <section class="panel heat">
+            <header>
+              <h2><AppstoreOutlined /> {{ t('rotation.heat') }}</h2>
+              <div class="legend"><span>{{ t('rotation.down') }}</span><i /><span>{{ t('rotation.up') }}</span></div>
+              <a-segmented v-model:value="heatPeriod" size="small" :options="periods" />
+            </header>
+            <div class="tiles">
+              <button v-for="item in sorted" :key="item.code" type="button" class="tile"
+                :class="[direction(item[heatPeriod]), {active: highlighted === item.code}]"
+                :style="{'--intensity': intensity(item[heatPeriod])}"
+                :aria-pressed="selected === item.code" @click="select(item)" @mouseleave="hover = null" @mouseenter="hover = item.code" @focus="hover = item.code">
+                <span>{{ item.name }} <ArrowUpOutlined v-if="item[heatPeriod] > 0" /><ArrowDownOutlined v-if="item[heatPeriod] < 0" /></span>
+                <strong>{{ percent(item[heatPeriod]) }}</strong>
+                <small>{{ secondaryLabel }} {{ percent(item[secondaryPeriod]) }}</small>
+                <small v-if="item.leader">{{ item.leader }} {{ percent(item.leaderChange) }}</small>
+              </button>
+            </div>
+          </section>
+          <section class="panel ranking">
+            <header>
+              <h2><BarChartOutlined /> {{ t('rotation.ranking') }}</h2>
+              <small>{{ t('rotation.unit') }}</small>
+            </header>
+            <div class="bars">
+              <button v-for="(item, index) in ranking" :key="item.code" type="button"
+                class="row" :class="[direction(item.net), {active: highlighted === item.code}]" :aria-pressed="selected === item.code"
+                @click="select(item)" @mouseleave="hover = null" @mouseenter="hover = item.code" @focus="hover = item.code">
+                <small>{{ String(index + 1).padStart(2, '0') }}</small>
+                <span>{{ item.name }}</span>
+                <i><em :style="{width: Math.abs(item.net) / peakFlow * 50 + '%'}" /></i>
+                <b>{{ signed(item.net) }}</b>
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <div class="columns">
+          <section v-if="pairs.length" class="panel styles">
+            <header>
+              <h2><SwapOutlined /> {{ t('rotation.style') }}</h2>
+              <a-segmented v-model:value="stylePeriod" size="small" :options="periods" />
+            </header>
+            <div v-for="{left, right, spread} in pairs" :key="left.code" class="pair">
+              <div>
+                <span>{{ left.name }} <b :class="direction(left[stylePeriod])">{{ percent(left[stylePeriod]) }}</b></span>
+                <small>{{ spread ? t('rotation.ahead', {name: spread > 0 ? right.name : left.name, value: formatNumber(Math.abs(spread))}) : t('rotation.equal') }}</small>
+                <span>{{ right.name }} <b :class="direction(right[stylePeriod])">{{ percent(right[stylePeriod]) }}</b></span>
+              </div>
+              <div class="track"><i :style="{left: (50 + spread / maxSpread * 47) + '%'}" /></div>
+            </div>
+          </section>
+          <NorthboundTrend class="panel" :rows="data.north" />
+        </div>
+
+        <section class="panel research">
+          <header><h2><ReadOutlined /> {{ t('rotation.research') }}</h2><small>{{ t('rotation.caution') }}</small></header>
+          <div class="notes">
+            <article v-for="({item, key}, i) in analysis.signals" :key="item.code">
+              <h3><span>0{{ i + 1 }}</span> {{ item.name }} · {{ t('rotation.' + key) }}</h3>
+              <p>{{ t('rotation.evidence', {change: percent(item.change), five: percent(item.five), net: signed(item.net)}) }}{{ t('rotation.' + key + 'Note') }}</p>
+            </article>
+          </div>
+        </section>
+        <footer>
+          <span>{{ t('rotation.source') }}</span>
+          <a v-for="(url, key) in sources" :key="key" :href="url" target="_blank" rel="noopener noreferrer">{{ t('rotation.' + key) }} ↗</a>
+          <span>{{ t('rotation.method') }}</span>
+        </footer>
+      </template>
+    </div>
   </main>
 </template>
 
@@ -234,6 +236,8 @@ onUnmounted(() => {
 .heat .tiles, .ranking .bars { max-height: 660px; overflow-y: auto; }
 .heat .tiles { grid-auto-rows: minmax(100px, auto); }
 .ranking .bars { grid-auto-rows: minmax(36px, auto); }
+.viewport-body { display: grid; align-content: start; gap: var(--workspace-gap); }
+
 .rotation {
   --up: var(--theme-red);
   --down: var(--theme-green);

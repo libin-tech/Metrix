@@ -145,7 +145,7 @@
             {{ $t(range.label) }}
           </button>
         </div>
-        <HomeIndexCharts class="home-index-charts" :visible-sessions="indexSessions" />
+        <HomeIndexCharts :key="closeDay" :close-day="closeDay" class="home-index-charts" :visible-sessions="indexSessions" />
       </div>
     </section>
   </main>
@@ -153,6 +153,7 @@
 
 <script setup lang="ts">
 import HomeIndexCharts from '../components/HomeIndexCharts.vue'
+import {readDashboard, saveDashboard} from '../composables/homeCache'
 import {useTheme} from '../composables/useTheme'
 import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue'
 import {useRouter} from 'vue-router'
@@ -182,11 +183,10 @@ const marketTurnover = ref(null)
 const marketInsights = ref(null)
 const marketDashboardWebSocketPath = '/api/ws/market-dashboard'
 const marketDashboardWebSocketReconnectInterval = 5 * 1000
-const marketDashboardOverviewMessageType = 'overview'
-const marketDashboardInsightsMessageType = 'insights'
+const closeDay = ref(null)
 const marketDashboardConnectionState = ref('Connecting')
 let marketDashboardSocket = null
-let marketDashboardSocketReconnectTimer = null
+let marketDashboardTimer = null
 let isMarketDashboardSocketActive = false
 const isLoadingMarketInsights = ref(true)
 let marketTurnoverChart = null
@@ -248,29 +248,70 @@ const getMarketDashboardWebSocketUrl = () => {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   return `${protocol}//${window.location.host}${marketDashboardWebSocketPath}`
 }
-const reconnectMarketDashboardSocket = () => {
-  if (!isMarketDashboardSocketActive || marketDashboardSocketReconnectTimer) return
-  marketDashboardSocketReconnectTimer = window.setTimeout(() => { marketDashboardSocketReconnectTimer = null; connectMarketDashboardSocket() }, marketDashboardWebSocketReconnectInterval)
+const applyOverview = data => {
+  needsMarketConfig.value = !!data.configurationRequired
+  marketActivity.value = data.marketActivity || marketActivity.value
+  marketIndex.value = data.marketIndex || marketIndex.value
+  marketTurnover.value = getUpdatedMarketTurnover(marketTurnover.value, data.marketTurnover)
 }
-const applyMarketDashboardMessage = message => {
-  const messageData = message?.data
-  if (!messageData || typeof messageData !== 'object') return
-  if (message.type === marketDashboardOverviewMessageType) {
-    needsMarketConfig.value = !!messageData.configurationRequired
-    marketActivity.value = messageData.marketActivity || marketActivity.value
-    marketIndex.value = messageData.marketIndex || marketIndex.value
-    marketTurnover.value = getUpdatedMarketTurnover(marketTurnover.value, messageData.marketTurnover)
-    return
-  }
-  if (message.type === marketDashboardInsightsMessageType) { marketInsights.value = messageData; isLoadingMarketInsights.value = false }
+const applyInsights = data => {
+  marketInsights.value = data
+  isLoadingMarketInsights.value = false
+}
+const dashboardHandlers = {overview: applyOverview, insights: applyInsights}
+const scheduleConnection = delay => {
+  if (!isMarketDashboardSocketActive || marketDashboardTimer) return
+  marketDashboardTimer = window.setTimeout(() => {
+    marketDashboardTimer = null
+    connectMarketDashboardSocket()
+  }, delay)
+}
+const pauseUntilOpen = snapshot => {
+  marketDashboardConnectionState.value = 'Closed'
+  closeDay.value = snapshot.day
+  const socket = marketDashboardSocket
+  marketDashboardSocket = null
+  socket?.close()
+  scheduleConnection(Math.max(0, snapshot.resumeAt - Date.now()))
 }
 const connectMarketDashboardSocket = () => {
   if (!isMarketDashboardSocketActive) return
-  marketDashboardSocket = new WebSocket(getMarketDashboardWebSocketUrl())
-  marketDashboardSocket.onopen = () => { marketDashboardConnectionState.value = 'Connected' }
-  marketDashboardSocket.onmessage = event => { try { applyMarketDashboardMessage(JSON.parse(event.data)) } catch (error) { console.warn('Unable to apply market dashboard update', error) } }
-  marketDashboardSocket.onerror = () => marketDashboardSocket?.close()
-  marketDashboardSocket.onclose = () => { marketDashboardSocket = null; marketDashboardConnectionState.value = 'Reconnecting'; reconnectMarketDashboardSocket() }
+  const saved = readDashboard()
+  if (saved) {
+    applyOverview(saved.overview)
+    applyInsights(saved.insights)
+    return pauseUntilOpen(saved)
+  }
+  const socket = new WebSocket(getMarketDashboardWebSocketUrl())
+  marketDashboardSocket = socket
+  const closing = {}
+  marketDashboardConnectionState.value = 'Connecting'
+  socket.onopen = () => { marketDashboardConnectionState.value = 'Connected' }
+  socket.onmessage = event => {
+    if (socket !== marketDashboardSocket) return
+    try {
+      const {type, data, close, cacheable} = JSON.parse(event.data)
+      if (!Object.hasOwn(dashboardHandlers, type) || !data) return
+      dashboardHandlers[type](data)
+      closeDay.value = close?.day ?? ''
+      if (!close) return
+      closing[type] = {data, cacheable}
+      if (!closing.overview || !closing.insights) return
+      const snapshot = {...close, overview: closing.overview.data, insights: closing.insights.data}
+      if (closing.overview.cacheable && closing.insights.cacheable) saveDashboard(snapshot)
+      pauseUntilOpen(close)
+    } catch (error) {
+      console.warn('Unable to apply market dashboard update', error)
+    }
+  }
+  socket.onerror = () => socket.close()
+  socket.onclose = () => {
+    if (socket !== marketDashboardSocket || !isMarketDashboardSocketActive) return
+    marketDashboardSocket = null
+    closeDay.value ??= ''
+    marketDashboardConnectionState.value = 'Reconnecting'
+    scheduleConnection(marketDashboardWebSocketReconnectInterval)
+  }
 }
 const formatChange = value => `${Number(value || 0) >= 0 ? '+' : ''}${Number(value || 0).toFixed(2)}%`
 const formatAmount = value => `${Number(value || 0) >= 0 ? '+' : ''}${(Number(value || 0) / 100000000).toFixed(2)}${t('homeDesk.hundredMillion')}`
@@ -329,7 +370,7 @@ watch(brokenPoolList, () => { brokenPoolPage.value = 1 })
 onMounted(() => { isMarketDashboardSocketActive = true; connectMarketDashboardSocket() })
 onUnmounted(() => {
   isMarketDashboardSocketActive = false
-  if (marketDashboardSocketReconnectTimer) window.clearTimeout(marketDashboardSocketReconnectTimer)
+  if (marketDashboardTimer) window.clearTimeout(marketDashboardTimer)
   marketDashboardSocket?.close()
   marketTurnoverObserver?.disconnect()
   marketTurnoverChart?.dispose()

@@ -1,50 +1,50 @@
 <template>
-  <div class="portfolio-page">
-    <div class="portfolio-layout" :class="{ 'has-holdings': holdingCodes.size }">
+  <div class="portfolio-page workspace-viewport-page">
+    <section class="portfolio-hero">
+      <div class="hero-top-row">
+        <div class="hero-title-block">
+          <h1 class="page-title workspace-title">
+            {{ $t('portfolio.title') }}
+          </h1>
+          <a-button type="text" class="eye-btn" :aria-label="$t('portfolio.toggleBalanceVisibility')" :aria-pressed="showSensitiveInfo" @click="showSensitiveInfo = !showSensitiveInfo">
+            <EyeOutlined v-if="showSensitiveInfo" />
+            <EyeInvisibleOutlined v-else />
+          </a-button>
+        </div>
+        <div class="top-actions">
+          <a-button class="hero-secondary-action" @click="router.push('/settings/account-management')">
+            <SettingOutlined /> {{ $t('portfolio.manageAccount') }}
+          </a-button>
+          <a-button class="hero-secondary-action" :loading="refreshing" @click="handleRefreshPrices">
+            <ReloadOutlined /> {{ $t('portfolio.refreshPrices') }}
+          </a-button>
+          <a-popconfirm
+            :title="$t('portfolio.applyDefaultTakeProfitConfirm')"
+            :description="$t('portfolio.applyDefaultTakeProfitDescription')"
+            @confirm="handleApplyDefaultTakeProfitPlans"
+          >
+            <a-button class="hero-secondary-action" :loading="applyingDefaultTakeProfitPlans">
+              {{ $t('portfolio.applyDefaultTakeProfit') }}
+            </a-button>
+          </a-popconfirm>
+          <a-button class="batch-evaluate-button" :loading="batchEvaluating" @click="handleBatchEvaluate">
+            <PlayCircleOutlined /> {{ $t('portfolio.batchEvaluate') }}
+          </a-button>
+          <a-button type="primary" class="hero-primary-action" @click="showAddHoldingModal = true">
+            <PlusOutlined /> {{ $t('portfolio.addHolding') }}
+          </a-button>
+        </div>
+      </div>
+      <div class="hero-meta-row">
+        <span class="refresh-hint"><ReloadOutlined /> {{ $t('portfolio.refreshHint') }}</span>
+        <span class="hero-meta-divider" aria-hidden="true"></span>
+        <InfoCircleOutlined class="disclaimer-icon" />
+        <span class="disclaimer-text">{{ $t('portfolio.disclaimer') }}</span>
+      </div>
+    </section>
+    <div class="portfolio-layout workspace-viewport-scroll" :class="{ 'has-holdings': holdingCodes.size }"
+      role="region" :aria-label="$t('portfolio.title')" tabindex="0">
       <div class="portfolio-main">
-        <section class="portfolio-hero">
-          <div class="hero-top-row">
-            <div class="hero-title-block">
-              <h1 class="page-title workspace-title">
-                {{ $t('portfolio.title') }}
-              </h1>
-              <a-button type="text" class="eye-btn" :aria-label="$t('portfolio.toggleBalanceVisibility')" :aria-pressed="showSensitiveInfo" @click="showSensitiveInfo = !showSensitiveInfo">
-                <EyeOutlined v-if="showSensitiveInfo" />
-                <EyeInvisibleOutlined v-else />
-              </a-button>
-            </div>
-            <div class="top-actions">
-              <a-button class="hero-secondary-action" @click="router.push('/settings/account-management')">
-                <SettingOutlined /> {{ $t('portfolio.manageAccount') }}
-              </a-button>
-              <a-button class="hero-secondary-action" :loading="refreshing" @click="handleRefreshPrices">
-                <ReloadOutlined /> {{ $t('portfolio.refreshPrices') }}
-              </a-button>
-              <a-popconfirm
-                :title="$t('portfolio.applyDefaultTakeProfitConfirm')"
-                :description="$t('portfolio.applyDefaultTakeProfitDescription')"
-                @confirm="handleApplyDefaultTakeProfitPlans"
-              >
-                <a-button class="hero-secondary-action" :loading="applyingDefaultTakeProfitPlans">
-                  {{ $t('portfolio.applyDefaultTakeProfit') }}
-                </a-button>
-              </a-popconfirm>
-              <a-button class="batch-evaluate-button" :loading="batchEvaluating" @click="handleBatchEvaluate">
-                <PlayCircleOutlined /> {{ $t('portfolio.batchEvaluate') }}
-              </a-button>
-              <a-button type="primary" class="hero-primary-action" @click="showAddHoldingModal = true">
-                <PlusOutlined /> {{ $t('portfolio.addHolding') }}
-              </a-button>
-            </div>
-          </div>
-          <div class="hero-meta-row">
-            <span class="refresh-hint"><ReloadOutlined /> {{ $t('portfolio.refreshHint') }}</span>
-            <span class="hero-meta-divider" aria-hidden="true"></span>
-            <InfoCircleOutlined class="disclaimer-icon" />
-            <span class="disclaimer-text">{{ $t('portfolio.disclaimer') }}</span>
-          </div>
-        </section>
-
         <div v-if="summary" class="summary-section">
           <div v-if="accountSummary" class="summary-grid account-overview" role="region" :aria-label="$t('portfolio.overview')" tabindex="0">
             <div v-for="metric in overviewMetrics" :key="metric.key" class="summary-card">
@@ -1344,6 +1344,7 @@ onMounted(async () => {
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas: 'summary' 'holdings';
   align-items: start;
+  align-content: start;
   gap: var(--workspace-gap);
 }
 .portfolio-main { grid-area: summary; min-width: 0; container-type: inline-size; }
@@ -1354,10 +1355,6 @@ onMounted(async () => {
 .portfolio-anomaly-item small { font-size: 12px; }
 .hero-top-row, .portfolio-controls, .holdings-actions { flex-wrap: wrap; }
 .top-actions { flex-wrap: wrap; }
-@media (min-width: 1101px) and (max-width: 1600px) {
-  .hero-top-row { flex-direction: column; align-items: stretch; }
-  .top-actions { justify-content: flex-start; }
-}
 @media (min-width: 1101px) {
   .portfolio-layout.has-holdings {
     grid-template-columns: minmax(0, 1fr) minmax(250px, 290px);

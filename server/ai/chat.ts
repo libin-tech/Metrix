@@ -101,7 +101,10 @@ export class Chat {
       tokens = answer.tokens
     } catch (e) {
       status = ctrl.signal.aborted ? 'stopped' : 'error'
-      if (status === 'error') send('error', reason(e))
+      if (status === 'error') {
+        this.db.logs.failure(reply.request, e)
+        send('error', reason(e))
+      }
     } finally {
       try {
         steps.push({ stage: 'complete', state: status })

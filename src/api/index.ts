@@ -1,4 +1,8 @@
+import type { ResearchCacheMode, ResearchData, ResearchFeed, ResearchSnapshot, ResearchSnapshotFeed, ResearchStock } from '../../shared/research.ts'
 import axios from 'axios'
+import { ref } from 'vue'
+import type {LogPage, LogQuery} from '../../shared/logs.ts'
+import type {SecretField, SecretKind} from '../../shared/configSecrets.ts'
 import {message} from 'ant-design-vue'
 import i18n from '../i18n'
 import {readAgentStream, type StreamCallbacks} from '../composables/agentStream.ts'
@@ -10,6 +14,7 @@ const service = axios.create({
   baseURL: '/api',
   timeout: 10000
 })
+export const marketDataRevision = ref(0)
 
 // Avoid implicit form content types on bodyless actions, including fetch/SSE regeneration.
 service.interceptors.request.use(config => {
@@ -27,6 +32,9 @@ service.interceptors.response.use(
       Object.assign(requestError, {notified: true})
       return Promise.reject(requestError)
     }
+    const { url, method } = response.config
+    if (/^\/market-data(?:\/\d+)?$/.test(url ?? '') && ['post', 'put', 'delete'].includes(method ?? ''))
+      marketDataRevision.value++
     return body
   },
   error => {
@@ -49,25 +57,41 @@ export const getQueueStatus = () => service.get('/analysis/queue/status')
 
 export const searchStocks = (keyword: string, signal?: AbortSignal) => service.get('/stocks/search', { params: { keyword }, signal })
 
-export const getAiModelConfigs = () => service.get('/ai-model')
-export const createAiModelConfig = (data: object) => service.post('/ai-model', data)
-export const updateAiModelConfig = (id: number, data: object) => service.put(`/ai-model/${id}`, data)
-export const deleteAiModelConfig = (id: number) => service.delete(`/ai-model/${id}`)
+export const searchResearchStocks = (keyword: string, signal?: AbortSignal) =>
+  service.get<ResearchStock[]>('/deep-research/search', { params: { keyword }, signal, timeout: 18000, silent: true })
+export const getResearchFeed = <K extends ResearchFeed>(feed: K, thscode: string, signal?: AbortSignal) =>
+  service.get<ResearchData[K]>(`/deep-research/${feed}`, {
+    params: { thscode }, signal, timeout: feed === 'quote' ? 90000 : 75000, silent: true,
+  })
+export const getResearchSnapshot = <K extends ResearchSnapshotFeed>(feed: K, thscode: string, cacheMode: ResearchCacheMode, period?: string) =>
+  service.get<ResearchSnapshot<ResearchData[K]> | null>(`/deep-research/${feed}`, {
+    params: { thscode, cacheMode, period }, timeout: cacheMode === 'only' ? 10000 : feed === 'quote' ? 90000 : 75000, silent: true,
+  })
 
-export const getNotificationConfigs = () => service.get('/notification')
-export const createNotificationConfig = (data: object) => service.post('/notification', data)
-export const updateNotificationConfig = (id: number, data: object) => service.put(`/notification/${id}`, data)
-export const deleteNotificationConfig = (id: number) => service.delete(`/notification/${id}`)
+export const getLogs = (params: LogQuery, signal: AbortSignal) =>
+  service.get<LogPage>('/logs', {params, signal, silent: true})
 
-export const getNewsSourceConfigs = () => service.get('/news-source')
-export const createNewsSourceConfig = (data: object) => service.post('/news-source', data)
-export const updateNewsSourceConfig = (id: number, data: object) => service.put(`/news-source/${id}`, data)
-export const deleteNewsSourceConfig = (id: number) => service.delete(`/news-source/${id}`)
+function configApi(path: string) {
+  return {
+    list: () => service.get(path),
+    create: (data: object) => service.post(path, data),
+    update: (id: number, data: object) => service.put(`${path}/${id}`, data),
+    remove: (id: number) => service.delete(`${path}/${id}`),
+  }
+}
 
-export const getMarketDataConfigs = () => service.get('/market-data')
-export const createMarketDataConfig = (data: object) => service.post('/market-data', data)
-export const updateMarketDataConfig = (id: number, data: object) => service.put(`/market-data/${id}`, data)
-export const deleteMarketDataConfig = (id: number) => service.delete(`/market-data/${id}`)
+export const settingsApi = {
+  aiModel: configApi('/ai-model'),
+  accounts: configApi('/portfolio/accounts'),
+  notification: configApi('/notification'),
+  newsSource: configApi('/news-source'),
+  marketData: configApi('/market-data'),
+}
+export const revealSetting = (kind: SecretKind, id: number, field: SecretField, signal: AbortSignal) =>
+  service.post<{value: string}>('/settings/reveal', {kind, id, field}, {signal, silent: true})
+
+export const getNotificationConfigs = settingsApi.notification.list
+export const getActiveAiModels = () => service.get('/ai-model/active')
 
 export const testAiModelConfig = (data: {timeout: number}) => service.post('/ai-model/test', data, {timeout: data.timeout * 1000 + 5000})
 
@@ -76,16 +100,13 @@ export const syncStockBasic = () => service.post('/stock-basic/sync', null, { ti
 export const getSectorRotation = (signal?: AbortSignal) =>
   service.get('/market-insights/sector-rotation', { signal, timeout: 65000, silent: true })
 export const getMarketIndexHistory = (signal?: AbortSignal) => service.get('/market-index/history', { signal, timeout: 130000, silent: true })
-export const getMarketWorkbenchOverview = (thscode: string, signal?: AbortSignal) => service.get('/market-workbench/overview', { params: { thscode }, signal, timeout: 90000 })
+export const getMarketWorkbenchOverview = (thscode: string, signal?: AbortSignal, silent = false) => service.get('/market-workbench/overview', { params: { thscode }, signal, timeout: 90000, silent })
 export const getMarketWorkbenchIntraday = (thscode: string) => service.get('/market-workbench/intraday', { params: { thscode }, timeout: 90000 })
 export const getMarketWorkbenchValuation = (thscode: string, signal?: AbortSignal) =>
   service.get('/market-workbench/valuation', { params: { thscode }, signal, timeout: 15000, silent: true })
 export const getMarketWorkbenchHoldings = () => service.get('/market-workbench/holdings')
 export const getMarketWorkbenchAnomalies = (signal?: AbortSignal) => service.get('/market-workbench/anomalies', { signal, timeout: 90000 })
-export const getBrokerAccounts = () => service.get('/portfolio/accounts')
-export const createBrokerAccount = (data: object) => service.post('/portfolio/accounts', data)
-export const updateBrokerAccount = (id: number, data: object) => service.put(`/portfolio/accounts/${id}`, data)
-export const deleteBrokerAccount = (id: number) => service.delete(`/portfolio/accounts/${id}`)
+export const getBrokerAccounts = settingsApi.accounts.list
 
 export const getPortfolioHoldings = (keyword?: string, accountId?: number) => service.get('/portfolio/holdings', { params: { keyword, accountId } })
 export const createPortfolioHolding = (data: object) => service.post('/portfolio/holdings', data)
@@ -129,3 +150,22 @@ export const getMarketReviewDetail = (id: number) => service.get(`/market-review
 export const deleteMarketReview = (id: number) => service.delete(`/market-review/${id}`)
 export const triggerMarketReview = () => service.post('/market-review/trigger', {}, {timeout: 65000})
 export const createMarketReview = (reviewDate: string) => service.post('/market-review/create', null, { params: { reviewDate } })
+
+export interface FinancialRecord {
+  id: number
+  stockCode: string
+  stockName: string
+  createTime: string
+  updateTime: string
+  status: 'ANALYZING' | 'READY' | 'COMPLETED' | 'FAILED'
+  fetching?: boolean
+  reports?: { name: string; periodEnd: string; disclosed: string }[]
+  analysisResult?: string
+  errorMessage?: string
+}
+
+const financialPath = '/financial-analysis'
+export const getStockFinancialReport = (stockCode: string, signal: AbortSignal) =>
+  service.get<FinancialRecord | null>(`${financialPath}/stock/${encodeURIComponent(stockCode)}`, { signal, silent: true })
+export const startFinancialAnalysis = (keyword: string, regenerate: boolean, signal: AbortSignal) =>
+  service.post<FinancialRecord>(financialPath, { keyword, regenerate, runAnalysis: true }, { signal })
