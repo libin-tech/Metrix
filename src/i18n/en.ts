@@ -6,14 +6,24 @@ export default {
     navigation: 'Website navigation', navigationFeatures: 'Features', navigationAdvantages: 'Why Metrix', navigationGuide: 'Quick start',
     startNow: 'Get started', exploreFeatures: 'Explore Metrix online',
     heroTitle: 'A clearer view of the market.',
-    description: 'Metrix is an open-source financial analysis workspace for A-share research. Follow quotes, compare sector flows, analyze financial statements, and track accounts and holdings in one place.',
+    description: 'Metrix is an open-source workspace for A-share research. Follow market quotes and sector flows, screen stocks, backtest strategies, analyze financial statements with AI, and track accounts and holdings in one place.',
     featuresTitle: 'Your A-share research workspace',
-    featuresDescription: 'Compare sectors and stock prices, then track unusual moves in your holdings.',
+    featuresDescription: 'Research sectors, stock prices and company fundamentals alongside financial reports, AI conversations and portfolio activity.',
     scenesLabel: 'Choose a feature',
     scenes: {
       market: {tab: 'Quotes', title: 'Follow quotes and unusual moves', description: 'Search synced A-share instruments to check intraday prices, candlesticks, moving averages, drawdowns, and unusual moves in your holdings.'},
       rotation: {tab: 'Sectors', title: 'Compare sector returns and fund flows', description: 'Switch between daily and five-session returns, check sector leaders and net flows, and compare Shanghai and Shenzhen Connect turnover.'},
       portfolio: {tab: 'Portfolio', title: 'See your accounts and holdings together', description: 'Filter positions by account or stock to see matching unusual moves. Refresh prices, check returns, and set take-profit plans.'},
+      research: {tab: 'Research & AI', title: 'Explore company fundamentals and financial reports with AI', description: 'Review company profiles, shareholder changes, valuation percentiles, financial metrics and growth. Generate and revisit financial analysis reports, or continue researching a stock through AI conversations.'},
+    },
+    quant: {
+      description: 'Use historical prices, valuation, financial and ownership factors to build screening rules, test strategies and track trading signals.',
+      filter: 'Choose from 13 featured strategies or combine custom conditions. Review scores and factor weights, and save your own strategies.',
+      backtest: 'Set dates, rebalancing and trading costs. Compare cumulative and annualized returns, drawdowns and win rates across strategies and periods.',
+      holders: 'Track the top ten free-float shareholders by disclosure date, ownership trends and increases or decreases in holdings.',
+      short: 'Review market sentiment, sector strength and auction signals, then record trade plans and review trading activity.',
+      tail: 'Screen every minute from 14:30 on trading days, retain up to five candidates, archive at the close, and track one-, three- and five-session returns.',
+      data: 'Manage historical prices, financial reports, shareholders and minute bars in local DuckDB storage, with sync progress and coverage checks.'
     },
     preview: {
       sample: 'Metrix interface · Sample data',
@@ -25,21 +35,22 @@ export default {
       }
     },
     integrationsTitle: 'Connect your research data and tools',
-    integrationsDescription: 'Connect THS market data and an AI model to check quotes, analyze financial statements, and ask about your holdings.',
-    providers: {market: 'THS market data', models: 'OpenAI-compatible APIs', anthropic: 'Anthropic Messages'},
+    integrationsDescription: 'Use THS Fuyao, Eastmoney, BaoStock and other sources for quotes and historical factors. Connect a compatible AI model for financial reports and conversations.',
+    providers: {market: 'THS market data', history: 'Eastmoney and BaoStock', models: 'OpenAI-compatible APIs', anthropic: 'Anthropic Messages'},
     advantagesTitle: 'Keep your research traceable',
     advantagesDescription: 'Keep the context for each question, the data you looked at, and the conclusions you want to revisit.',
     advantages: {
       focus: {title: 'Start with a question', description: 'Find technical data, capital flows, and news for the stocks or market moves you are studying.'},
-      traceable: {title: 'Revisit chats and financial reports', description: 'Continue an earlier conversation or read a saved financial analysis in Deep Research.'},
+      traceable: {title: 'Revisit factors, backtests and research', description: 'Inspect screening scores and weights, saved backtests and closing selections, or continue earlier conversations and financial reports.'},
       yours: {title: 'Make your own judgment', description: 'AI contributes information and analysis you can use to make your own investment and risk decisions.'}
     },
     guideTitle: 'Start researching in three steps', openWorkspace: 'Open Metrix',
     guide: {
       configure: {title: 'Configure your sources', description: 'Enable Fuyao in Settings. Enable a model to use AI features.'},
-      sync: {title: 'Sync instruments', description: 'Check the A-share list under Settings → Instruments. Start a manual sync if needed.'},
-      research: {title: 'Start researching', description: 'Search stocks, check sector rotation, or manage holdings.'}
+      sync: {title: 'Sync instruments and history', description: 'Check the A-share list under Settings → Instruments. For quantitative research, sync the needed history in Quant data management.'},
+      research: {title: 'Start researching', description: 'Explore quotes and company fundamentals, build and backtest strategies, or manage your portfolio.'}
     },
+    version: 'Version {version}',
     disclaimer: 'Disclaimer: Information, analysis, and tools on this website are for learning and research only. They are not investment advice, an offer, or a recommendation. Investing involves risk; make independent decisions based on your own circumstances.',
     contactTitle: 'Contact us', contactDescription: 'Scan to follow the Metrix Lab WeChat official account for product updates and research notes.', wechatQrAlt: 'Metrix Lab WeChat official account QR code'
   },

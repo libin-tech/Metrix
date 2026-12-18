@@ -45,8 +45,31 @@
         <div class="scene-copy">
           <h3>{{ $t(`landing.scenes.${activeScene}.title`) }}</h3>
           <p>{{ $t(`landing.scenes.${activeScene}.description`) }}</p>
+          <div class="scene-links">
+            <RouterLink v-for="link in sceneLinks[activeScene]" :key="link.path" :to="link.path">
+              {{ $t(link.label) }} <ArrowRightOutlined aria-hidden="true" />
+            </RouterLink>
+          </div>
         </div>
-        <div class="scene-media"><LandingPreview :key="activeScene" :view="activeScene" /></div>
+        <div class="scene-media"><LandingPreview :key="activeScene" :view="activeScene" :featured="activeScene === 'research'" /></div>
+      </div>
+    </section>
+
+    <section id="quant" class="section-wrap quant-section">
+      <div class="section-heading centered-heading">
+        <h2>{{ $t('quant.title') }}</h2>
+        <p>{{ $t('landing.quant.description') }}</p>
+      </div>
+      <div class="quant-feature-grid">
+        <RouterLink v-for="feature in quantFeatures" :key="feature.key" :to="feature.path" class="value-card quant-feature-card">
+          <component :is="feature.icon" aria-hidden="true" />
+          <h3>{{ $t(`quant.${feature.key}`) }} <ArrowRightOutlined aria-hidden="true" /></h3>
+          <p>{{ $t(`landing.quant.${feature.key}`) }}</p>
+        </RouterLink>
+      </div>
+      <div class="quant-data-link">
+        <p>{{ $t('landing.quant.data') }}</p>
+        <RouterLink class="feature-link" to="/settings/quant-data">{{ $t('quant.dataManagement') }} <ArrowRightOutlined aria-hidden="true" /></RouterLink>
       </div>
     </section>
 
@@ -93,7 +116,7 @@
 
   <footer class="site-footer">
     <div class="section-wrap footer-layout">
-      <div class="footer-copy"><MetrixBrand /><p>{{ $t('landing.disclaimer') }}</p></div>
+      <div class="footer-copy"><MetrixBrand /><p>{{ $t('landing.version', {version}) }}</p><p>{{ $t('landing.disclaimer') }}</p></div>
       <nav :aria-label="$t('landing.navigation')">
         <RouterLink v-for="item in navigation.slice(1)" :key="item.hash" :to="{path:'/about', hash:item.hash}">{{ $t(item.label) }}</RouterLink>
       </nav>
@@ -110,9 +133,11 @@ import {computed, ref} from 'vue'
 import {useRoute} from 'vue-router'
 import {useI18n} from 'vue-i18n'
 import {
-  ApiOutlined, ArrowRightOutlined, DatabaseOutlined, DownOutlined, FileSearchOutlined, FundOutlined,
-  LineChartOutlined, SafetyCertificateOutlined, SettingOutlined
+  ApiOutlined, ArrowRightOutlined, ClockCircleOutlined, DatabaseOutlined, DownOutlined, FileSearchOutlined,
+  FilterOutlined, FundOutlined, LineChartOutlined, SafetyCertificateOutlined, SettingOutlined,
+  TeamOutlined, ThunderboltOutlined
 } from '@ant-design/icons-vue'
+import {version} from '../../package.json'
 import LandingPreview from '../components/LandingPreview.vue'
 import LanguageToggle from '../components/LanguageToggle.vue'
 import MetrixBrand from '../components/MetrixBrand.vue'
@@ -124,15 +149,30 @@ const activeScene = ref('market')
 const navigation = [
   {hash: '#top', label: 'menu.home'},
   {hash: '#features', label: 'landing.navigationFeatures'},
+  {hash: '#quant', label: 'quant.title'},
   {hash: '#advantages', label: 'landing.navigationAdvantages'},
   {hash: '#guide', label: 'landing.navigationGuide'}
 ]
 const currentSection = computed(() => route.hash || '#top')
-const sceneOptions = computed(() => ['market', 'rotation', 'portfolio'].map(view => ({
+const sceneLinks: Record<string, {path: string; label: string}[]> = {
+  market: [{path: '/market-workbench', label: 'menu.marketWorkbench'}],
+  rotation: [{path: '/sector-rotation', label: 'menu.sectorRotation'}],
+  portfolio: [{path: '/portfolio', label: 'menu.portfolio'}],
+  research: [{path: '/deep-research', label: 'menu.deepResearch'}, {path: '/chat', label: 'menu.chat'}]
+}
+const sceneOptions = computed(() => Object.keys(sceneLinks).map(view => ({
   value: view, label: t(`landing.scenes.${view}.tab`)
 })))
+const quantFeatures = [
+  {key: 'filter', path: '/quant/factor-filter', icon: FilterOutlined},
+  {key: 'backtest', path: '/quant/backtest', icon: LineChartOutlined},
+  {key: 'holders', path: '/quant/holders', icon: TeamOutlined},
+  {key: 'short', path: '/quant/short-term', icon: ThunderboltOutlined},
+  {key: 'tail', path: '/quant/tail-selection', icon: ClockCircleOutlined}
+]
 const providers = [
   {label: 'landing.providers.market', icon: FundOutlined},
+  {label: 'landing.providers.history', icon: DatabaseOutlined},
   {label: 'landing.providers.models', icon: ApiOutlined},
   {label: 'landing.providers.anthropic', icon: DatabaseOutlined}
 ]
@@ -246,8 +286,20 @@ const guideSteps = [
 .scene-copy { display: grid; align-content: center; gap: 8px; padding: clamp(16px, 2.8vw, 36px); }
 .scene-copy h3 { margin: 0; font-size: clamp(1.45rem, 2.5vw, 2rem); line-height: 1.35; font-weight: 650; letter-spacing: -.035em; text-wrap: balance; }
 .scene-copy p, .value-card p, .guide-grid p { margin: 0; color: var(--workspace-muted); font-size: 15px; line-height: 1.75; }
+.scene-links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 6px; }
+.scene-links a { display: inline-flex; align-items: center; gap: 6px; color: var(--workspace-accent); font-weight: 550; text-decoration: none; }
+.scene-links a:hover { text-decoration: underline; }
 .scene-media { display: grid; align-items: center; min-width: 0; min-height: 350px; padding: clamp(12px, 3.2vw, 46px); background: radial-gradient(ellipse at 55% 80%, var(--workspace-halo), transparent 75%), var(--workspace-raised); }
 .scene-media > * { width: min(100%, 605px); margin-inline: auto; }
+.quant-section { padding-block: 0 clamp(30px, 4vw, 52px); }
+.quant-feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.quant-feature-card { color: var(--workspace-ink); text-decoration: none; }
+.quant-feature-card:hover { color: var(--workspace-accent); border-color: var(--workspace-accent); }
+.quant-feature-card h3 { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.quant-feature-card h3 > .anticon { flex-shrink: 0; color: var(--workspace-accent); font-size: 13px; }
+.quant-data-link { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.quant-data-link p { flex: 1 1 390px; margin: 0; color: var(--workspace-muted); font-size: 14px; line-height: 1.65; }
+.quant-data-link .feature-link { min-height: 32px; }
 .integrations { padding-top: 10px; }
 .integration-list { display: flex; justify-content: center; flex-wrap: wrap; gap: 9px 12px; padding: 0; margin: 0; list-style: none; }
 .integration-list li { display: flex; align-items: center; gap: 8px; padding: 9px 15px; color: var(--workspace-muted); background: var(--workspace-raised); border: 1px solid var(--workspace-line); border-radius: 999px; font-size: 14px; }
@@ -297,6 +349,7 @@ const guideSteps = [
 }
 
 @media (max-width: 550px) {
+  .landing-page { --site-header-height: 136px; }
   .header-start { display: none; }
   .site-nav { gap: 0 14px; }
   .site-nav a { font-size: 13px; }

@@ -18,7 +18,7 @@ ssh -N -L 127.0.0.1:8088:127.0.0.1:8088 your-host
 
 Compose 中的 `metrix-data` 卷保存整个 `/app/data` 目录。默认项目名为 `metrix-ts`，Docker 中对应的卷名通常为 `metrix-ts_metrix-data`。普通停止和重新创建容器会保留数据。删除卷会丢失所有记录。
 
-为保证 SQLite 文件和密钥一致，以下示例在停服期间复制完整目录。
+为保证 SQLite、量化数据库 `quant.duckdb` 和密钥一致，以下示例在停服期间复制完整目录。量化数据库按需创建，首次使用前可能尚不存在。
 
 ```bash
 umask 077

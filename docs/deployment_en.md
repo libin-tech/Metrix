@@ -14,7 +14,7 @@ docker compose ps
 curl -fsS http://127.0.0.1:8088/ready
 ```
 
-Open [the workspace](http://127.0.0.1:8088). The `metrix-ts` Compose project uses one Node.js 26 container and an independent `metrix-data` volume (normally named `metrix-ts_metrix-data` by Docker). It starts empty. Set `FRONTEND_PORT` if port 8088 is occupied. Stop the service and back up the full `/app/data` directory, including `secret.key` and SQLite files, together. Encrypt backups and do not delete the volume.
+Open [the workspace](http://127.0.0.1:8088). The `metrix-ts` Compose project uses one Node.js 26 container and an independent `metrix-data` volume (normally named `metrix-ts_metrix-data` by Docker). It starts empty. Set `FRONTEND_PORT` if port 8088 is occupied. Stop the service and back up the full `/app/data` directory, including `secret.key`, SQLite files and `quant.duckdb` when initialized. Encrypt backups and do not delete the volume.
 
 ## Settings
 
@@ -24,10 +24,13 @@ Choose OpenAI Chat Completions or [Anthropic Messages](https://platform.claude.c
 
 Settings lists and save responses mask credentials. From localhost, 127.0.0.1 or [::1], use the eye in the editor to view a saved API key. It hides again on a second click, tab change, dialog close or after 30 seconds. Anyone with access to the local port or SSH tunnel can view these values. Restrict access to trusted users. Only use Compose’s `METRIX_LOOPBACK_PORT` with a loopback port binding.
 
+Before using quantitative analysis, open [Quant data management](http://127.0.0.1:8088/settings/quant-data). Choose a date range, data types and instrument scope; blank stock codes initialize the available market. The default date range covers the previous five years. Review background job details and coverage, and retry gaps as needed. Closing selection also requires minute bars for the session and the preceding five trading sessions.
+
 ## Verify the workspace
 
 - Open [Sector Rotation](http://127.0.0.1:8088/sector-rotation) and wait for the heatmap and flow ranking. The northbound chart fills the row if paired style indices are unavailable. Its latest session may precede the quote date. See [northbound turnover](./workspace_en.md#compare-northbound-turnover).
 - Search for a synced instrument in [Market Workbench](http://127.0.0.1:8088/market-workbench). Create a [brokerage account](http://127.0.0.1:8088/settings/account-management) and enter positions manually in [My Portfolio](http://127.0.0.1:8088/portfolio). Refresh prices and check the timestamp. Empty portfolios skip the unusual moves request. See [portfolio checks](./workspace_en.md#add-and-check-holdings).
+- Open [Quant Analysis](http://127.0.0.1:8088/quant). Confirm the historical coverage for a featured screening strategy, run a screen and backtest a covered date range. Review incomplete jobs and gaps in Quant data management. See the [quant research guide](./workspace_en.md#quant-research).
 - For remote use, run `ssh -N -L 127.0.0.1:8088:127.0.0.1:8088 your-host` locally and keep the tunnel open. Before upgrading, back up the data directory as described above. To deploy updated code or screenshots, run `docker compose up -d --build` from the original project directory. Restarting an existing container keeps its old assets.
 
 ## Troubleshooting
@@ -38,4 +41,4 @@ Select Third-party → After close for HTTP requests and BaoStock TCP operations
 
 ## Local development
 
-Use Node.js 26 and the pinned pnpm version. Run `pnpm install --frozen-lockfile`, `pnpm check` and `pnpm test`. Run `pnpm dev` and `pnpm dev:web` in separate terminals for live development. Vite loads `src/main.ts` from the root `index.html`. Fastify serves the compiled site from `dist/web/`. To serve the built app on port 8080, use `pnpm build` and `pnpm start`. The default local directory is `data/`. Override it with `DATA_DIR`.
+Use Node.js 26 and the pinned pnpm version. Run `pnpm install --frozen-lockfile`, `pnpm check` and `pnpm test`. Run `pnpm dev` and `pnpm dev:web` in separate terminals for live development. Vite loads `src/main.ts` from the root `index.html`. Fastify serves the compiled site from `dist/web/`. To serve the built app on port 8080, use `pnpm build` and `pnpm start`. The default local directory is `data/`; it contains the SQLite database, encryption key and the quant database created on demand. Override it with `DATA_DIR`.

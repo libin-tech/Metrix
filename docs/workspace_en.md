@@ -41,7 +41,7 @@ Use the holdings table to edit a take-profit plan. Plans track targets, percenta
 
 ## Analyze financial statements
 
-In **Deep Research**, search for an A-share stock by code, company name, or abbreviation. The search area keeps up to 20 recently opened stocks in the current browser. The section list opens company profiles, executives, shareholder transactions, top 10 free shareholders, company events, valuation percentiles, and the financial dashboard. **Performance and Growth** sits directly below **Financial Dashboard**. Company and valuation data come from Eastmoney. Daily candles and the financial dashboard use THS Fuyao.
+In **Deep Research**, search for an A-share stock by code, company name, or abbreviation. The search area keeps up to 20 recently opened stocks in the current browser. Sections cover company overview, business composition, industry position, executives, shareholder changes, the top ten free-float shareholders, company events, institutional reports, scoring, valuation percentiles, dividends and the financial dashboard. Explore growth, profitability, expenses, cash flows and asset structure in the financial sections. Company and valuation data come from Eastmoney. Daily candles and the financial dashboard use THS Fuyao.
 
 These sections cache data in SQLite for 24 hours per stock by default. Unexpired data remains available after a service restart. Once closing data becomes available, Company Overview reuses the cached daily candles until the next trading session. Earnings disclosures show year-to-date and single-quarter figures for each reporting period. Single-quarter figures include year-over-year and quarter-over-quarter changes.
 
@@ -55,12 +55,24 @@ In **Ask Me**, include a stock name or code in your question. Stop an answer as 
 
 ## Quant research
 
+### Initialize historical data
+
 Open **Settings → Quant data management** to initialize daily prices and historical valuation, financials, disclosed holders, classification and minute data. Leave stock codes blank to cover the available A-share universe. The initial daily sync uses the Fuyao market dump, supplemented by Eastmoney valuations, financial and shareholder reports, BaoStock historical trading status, and SZSE name-change records. Tencent provides recent minute prices, additional delisted stock history, and segmented benchmark history. Sina supplements Beijing Stock Exchange minute data and delisted stock daily prices. Background tasks save coverage checkpoints and pause requests to restricted sources. Missing data can be reviewed and retried when available.
 
-- **Factor screening** supports condition groups, comparisons, weighted ranking, named strategies and CSV export.
-- **Backtesting** runs stored daily and closing-selection strategies with time-available data, trading costs, equity curves, drawdown and report comparison. Cash dividends are credited to cash, while share distributions and rights are accounted for from corporate actions.
-- **Major holders** tracks disclosed free-float ownership, rankings, filters, and watched holders.
-- **Short-term trading** combines sentiment, sector strength, auction data, trade plans and journal reviews.
-- **Closing selection** defaults to CNY 5–10 billion in float capitalization, a 2–5% price change, an opening gap of at most 3%, same-time volume ratio of 1.2–2, bullish moving averages and confirming volume. On each trading day, the running service screens from 14:30, updates every minute and archives at the close, with at most five stocks.
+### Factor screening
+
+Select one of 13 featured strategies or expand the custom conditions to combine AND/OR groups, factor comparisons, ranges and factor weights. Select the score next to a stock name to inspect its factor scores, weights and contributions. Sort or export the results as CSV. Open **Mine → Manage** to review, edit and use saved strategies. Featured strategies exclude ST and *ST stocks by default.
+
+### Backtesting
+
+Expand the settings to choose a strategy, dates, benchmark, initial cash, rebalancing, holding period, position limits and costs. Start the job and open its details in the history to review equity curves, monthly returns, drawdowns, trades, rebalances and holdings. Sort any of the seven performance metrics in history or comparison tables. Gains appear red, losses and drawdowns green. Compare at least two completed jobs; the date range distinguishes different runs of the same strategy. Daily and 14:30 closing signals are supported. Cash dividends are credited to cash, while share distributions and rights follow recorded corporate actions.
+
+### Major holders and short-term trading
+
+Major holders tracks the top ten free-float shareholders using their disclosure dates, trends, rankings, filters and watched holders. Short-term trading brings together market sentiment, sector strength, limit-up and failed-limit-up rankings, auction screens and stock candidates. Record trade plans, risk rules and journals for AI-assisted reviews. Automatic candidates and rankings exclude ST and *ST stocks by default.
+
+### Closing selection
+
+Defaults are CNY 5–10 billion in float capitalization, a 2–5% price change, an opening gap of at most 3%, same-time volume ratio of 1.2–2, bullish moving averages and confirming volume. ST and *ST stocks are excluded by default. The service screens every minute from 14:30 on trading days, retains at most five stocks and archives the final selection at the close. Expand the configuration beside the enable switch to adjust parameters and weights together. Select a date or use the previous/next-day controls to review archived results, expand the intraday chart and open factor score details. Follow-up performance tracks one-, three- and five-session returns as data becomes available.
 
 Minute strategies need the day's bars and the preceding five trading sessions for volume comparison. Historical gaps and unavailable factor data are shown in the analysis. Historical themes use recorded membership snapshots. The quant database `quant.duckdb` is stored in the same data directory as the business database and should be included in backups.
