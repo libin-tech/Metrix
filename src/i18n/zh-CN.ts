@@ -1,4 +1,7 @@
+import { zh as quant } from './quant'
+
 export default {
+  quant,
   landing: {
     navigation: '官网导航', navigationFeatures: '功能场景', navigationAdvantages: '产品特点', navigationGuide: '使用指南',
     startNow: '开始使用', exploreFeatures: '在线了解 Metrix',
@@ -527,6 +530,7 @@ export default {
     industryCapital5: "行业 5 日累计净流入",
   },
   menu: {
+    quant: '量化分析',
     deepResearch: "深度研判",
     financialAnalysis: '财报分析',
     sectorRotation: '行业轮动',
@@ -685,6 +689,7 @@ export default {
     total: '共 {count} 条', retention: '本地时间 · 保留最近 {count} 条日志',
     noData: '暂无符合条件的日志', failed: '无法加载日志，请重试', unknown: '未匹配的接口',
     tasks: {
+      'quant-sync': '量化数据同步', 'quant-backtest': '策略回测', 'quant-scheduler': '量化定时任务',
       'financial-analysis': '财报分析',
       stockSync: '标的同步', rotation: '行业轮动', portfolio: '持仓行情刷新', dashboard: '首页行情推送'
     }
@@ -695,6 +700,7 @@ export default {
     title: '设置',
     openSettings: '打开设置',
     entries: {
+      quantData: {title: '量化数据管理', description: '同步历史行情、财务、股东及分钟行情'},
       logs: {title: '日志管理', description: '查看本地请求、第三方调用和错误'},
       aiModel: {title: 'AI 模型', description: '配置用于研究和问答的模型'},
       marketData: {title: '行情数据', description: '管理行情数据的接入来源'},

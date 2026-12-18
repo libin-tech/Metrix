@@ -39,7 +39,7 @@ export class Fuyao {
   configured() {
     return !!this.config.active('market-data')
   }
-  private async request(path: string, signal: AbortSignal): Promise<Data> {
+  private async payload(path: string, signal: AbortSignal): Promise<Row> {
     const settings = this.config.active('market-data')
     requireValue(settings, '请先配置同花顺 Fuyao 数据源', 409)
     const gap = settings.requestGapMs ?? fuyaoDefaults.requestGapMs
@@ -54,8 +54,18 @@ export class Fuyao {
     )
     const payload = (await response.json()) as Row
     if (payload.code !== 0) throw new Problem('Fuyao 请求失败 ' + Number(payload.code), 502)
-    requireValue(Array.isArray(payload.data?.item), 'Fuyao 响应格式错误', 502)
-    return payload.data as Data
+    return payload.data as Row
+  }
+  private async request(path: string, signal: AbortSignal): Promise<Data> {
+    const data = await this.payload(path, signal)
+    requireValue(Array.isArray(data?.item), 'Fuyao 响应格式错误', 502)
+    return data as Data
+  }
+  async marketDump(kind: 'daily-k' | 'daily-k-10d' | 'adjustment-factors', signal: AbortSignal) {
+    const data = await this.payload('dump/market-dumps/' + kind + '/download-url', AbortSignal.any([this.controller.signal, signal]))
+    const link = typeof data?.presigned_url === 'string' ? new URL(data.presigned_url) : null
+    requireValue(link?.protocol === 'https:' && !link.username && !link.password, '全市场数据下载地址无效', 502)
+    return link
   }
   get(path: string, ttl = 0) {
     const key = path.includes('/prices/snapshot?') ? marketPeriod() + path : path

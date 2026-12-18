@@ -14,6 +14,7 @@ import { Portfolio } from './portfolio.js'
 import { Models } from './ai/model.js'
 import { Jobs } from './ai/jobs.js'
 import { Chat } from './ai/chat.js'
+import { Quant } from './quant/index.js'
 
 export async function makeApp(dir = process.env.DATA_DIR || 'data', run = true) {
   const app = Fastify({
@@ -29,6 +30,7 @@ export async function makeApp(dir = process.env.DATA_DIR || 'data', run = true) 
     models = new Models(config),
     chat = new Chat(db, models, market, portfolio),
     jobs = new Jobs(db, market, models)
+  const quant = new Quant(db, market, models, portfolio, dir)
   const route = routes(app)
   db.logs.register(app, route)
   app.addHook('onRequest', async (req, reply) => {
@@ -69,6 +71,7 @@ export async function makeApp(dir = process.env.DATA_DIR || 'data', run = true) 
   models.register(route)
   jobs.register(route)
   chat.register(app, route)
+  quant.register(route)
   const root = resolve('dist/web')
   if (existsSync(resolve(root, 'index.html'))) {
     await app.register(assets, { root })
@@ -79,6 +82,7 @@ export async function makeApp(dir = process.env.DATA_DIR || 'data', run = true) 
     })
   }
   app.addHook('preClose', async () => {
+    await quant.close()
     jobs.close()
     chat.close()
     market.rotation.reset()
@@ -88,7 +92,8 @@ export async function makeApp(dir = process.env.DATA_DIR || 'data', run = true) 
   if (run) {
     market.reset()
     jobs.start()
+    quant.start()
   }
-  return { app, db, market, models, portfolio, jobs }
+  return { app, db, market, models, portfolio, jobs, quant }
 }
 type RowError = Error & { statusCode?: number }

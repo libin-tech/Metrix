@@ -52,3 +52,15 @@ Select a stock to open the research sections. **Financial Analysis** displays th
 In **Ask Me**, include a stock name or code in your question. Stop an answer as it streams, copy it, or regenerate it. Select a previous conversation to continue it. Choose a trusted model service because requests may include relevant market and portfolio context.
 
 ![Sample conversation about Kweichow Moutai’s price and trading volume](../public/previews/en-light-chat-hero.webp)
+
+## Quant research
+
+Open **Settings → Quant data management** to initialize daily prices and historical valuation, financials, disclosed holders, classification and minute data. Leave stock codes blank to cover the available A-share universe. The initial daily sync uses the Fuyao market dump, supplemented by Eastmoney valuations, financial and shareholder reports, BaoStock historical trading status, and SZSE name-change records. Tencent provides recent minute prices, additional delisted stock history, and segmented benchmark history. Sina supplements Beijing Stock Exchange minute data and delisted stock daily prices. Background tasks save coverage checkpoints and pause requests to restricted sources. Missing data can be reviewed and retried when available.
+
+- **Factor screening** supports condition groups, comparisons, weighted ranking, named strategies and CSV export.
+- **Backtesting** runs stored daily and closing-selection strategies with time-available data, trading costs, equity curves, drawdown and report comparison. Cash dividends are credited to cash, while share distributions and rights are accounted for from corporate actions.
+- **Major holders** tracks disclosed free-float ownership, rankings, filters, and watched holders.
+- **Short-term trading** combines sentiment, sector strength, auction data, trade plans and journal reviews.
+- **Closing selection** defaults to CNY 5–10 billion in float capitalization, a 2–5% price change, an opening gap of at most 3%, same-time volume ratio of 1.2–2, bullish moving averages and confirming volume. On each trading day, the running service screens from 14:30, updates every minute and archives at the close, with at most five stocks.
+
+Minute strategies need the day's bars and the preceding five trading sessions for volume comparison. Historical gaps and unavailable factor data are shown in the analysis. Historical themes use recorded membership snapshots. The quant database `quant.duckdb` is stored in the same data directory as the business database and should be included in backups.

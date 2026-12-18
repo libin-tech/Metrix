@@ -26,6 +26,7 @@ docker compose up -d --build
 | --- | --- |
 | Home and Market Workbench | Check market breadth and turnover, intraday quotes, forward-adjusted daily candles, moving averages, valuation, and drawdowns. |
 | Sector Rotation | Compare daily and five-session returns, sector leaders, and net main fund flows. Inspect 10 or 20 sessions of northbound turnover. |
+| Quant Analysis | Build factor screens and backtests, track disclosed shareholdings, plan short-term trades and screen closing candidates at 14:30 on trading days. |
 | My Portfolio | Add positions in batches, filter by account, refresh prices, check P&L and unusual moves, and set take-profit plans. |
 | Deep Research | Find A-share stocks and review company profiles, executives, shareholder transactions, events, valuation percentiles, and financial dashboards. Open Financial Analysis from the same page. |
 | Ask Me | Ask follow-up questions, read streaming answers, stop or regenerate responses, and revisit conversations. |
@@ -36,7 +37,7 @@ Metrix supports Chinese and English in light and dark themes. See the [illustrat
 
 ## Runtime and development
 
-The Vue 3 frontend and Fastify service use TypeScript and run in one Node.js 26 container. The first launch creates an empty SQLite database. The database and its key share a data volume. See [settings](./docs/deployment_en.md#settings) and [local development](./docs/deployment_en.md#local-development).
+The Vue 3 frontend and Fastify service use TypeScript and run in one Node.js 26 container. The first launch creates an empty SQLite database. Quant research creates a DuckDB database on demand. Both databases and the key share a data volume. See [settings](./docs/deployment_en.md#settings) and [local development](./docs/deployment_en.md#local-development).
 
 ## License
 

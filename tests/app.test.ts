@@ -34,7 +34,7 @@ const fixture = async (t: TestContext) => {
 test('all existing HTTP routes plus WebSocket and same-origin restriction', async (t) => {
   const { app } = await fixture(t)
   const paths = readFileSync('tests/endpoints.txt', 'utf8').trim().split('\n')
-  assert.equal(new Set(paths).size, 58)
+  assert.equal(new Set(paths).size, 100)
   for (const entry of paths) {
     const [method, url] = entry.split(' ')
     assert(app.hasRoute({ method: method as HTTPMethods, url }), entry)

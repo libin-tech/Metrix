@@ -325,6 +325,11 @@ function submit() {
   void runSearch(term, true)
 }
 
+watch(() => route.query.stock, (value) => {
+  if (typeof value !== 'string' || !value.trim()) return
+  query.value = value.trim()
+  submit()
+}, { immediate: true })
 onUnmounted(cancelSearch)
 </script>
 

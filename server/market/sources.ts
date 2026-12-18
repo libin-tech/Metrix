@@ -40,6 +40,41 @@ export async function report(reportName: string, params: Row, signal?: AbortSign
   }
   throw Error('Too many pages')
 }
+
+export async function marketReport(reportName: string, params: Row, signal: AbortSignal): Promise<Row[]> {
+  const rows: Row[] = []
+  const load = async (page: number) => {
+    const query = new URLSearchParams({
+      reportName, columns: 'ALL', source: 'WEB', client: 'WEB',
+      pageNumber: String(page), ...params,
+    })
+    let error: unknown
+    for (let attempt = 0; attempt < 3; attempt++) {
+      signal.throwIfAborted()
+      try {
+        const data = await json('https://datacenter-web.eastmoney.com/api/data/v1/get?' + query, {signal})
+        if (data.code === 9201 && data.result == null) return {data: [], pages: 1, count: 0}
+        requireValue(Array.isArray(data.result?.data), '东方财富全市场报表获取失败', 502)
+        return data.result
+      } catch (cause) {
+        error = cause
+        await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)))
+      }
+    }
+    throw error
+  }
+  const first = await load(1)
+  requireValue(first.pages <= 250, '东方财富报表分页超限', 502)
+  rows.push(...first.data)
+  for (let page = 2; page <= first.pages; page++) {
+    signal.throwIfAborted()
+    await new Promise(resolve => setTimeout(resolve, 120))
+    const next = await load(page)
+    rows.push(...next.data)
+  }
+  requireValue(rows.length === first.count, '东方财富报表分页不完整', 502)
+  return rows
+}
 export async function disclosureDates(code: string, signal: AbortSignal) {
   const symbolCode = code.slice(0, 6)
   const rows = await report(
@@ -274,29 +309,25 @@ export function latestFreeShareholders(code: string) {
   return cached('owners:' + code, () => loadFreeShareholders(code), 3600000)
 }
 
+export async function freeShareholdersAt(code: string, period: string): Promise<(FreeShareholder & { disclosed: string })[]> {
+  const res = await json('https://emweb.securities.eastmoney.com/PC_HSF10/ShareholderResearch/PageSDLTGD?' +
+    new URLSearchParams({ code: symbol(code).toUpperCase(), date: period }))
+  if (res.sdltgd == null) return []
+  requireValue(Array.isArray(res.sdltgd), '东方财富未返回有效流通股东数据', 502)
+  return res.sdltgd.filter((r: Row) => typeof r.HOLDER_NAME === 'string' && String(r.END_DATE).slice(0,10) === period)
+    .slice(0,10).map((r: Row) => ({
+      date: r.END_DATE, rank: r.HOLDER_RANK, holder_name: r.HOLDER_NAME, holder_type: r.HOLDER_TYPE,
+      share_type: r.SHARES_TYPE, hold_num: r.HOLD_NUM, free_holdnum_ratio: r.FREE_HOLDNUM_RATIO,
+      change_num: r.HOLD_NUM_CHANGE, change_ratio: r.CHANGE_RATIO, disclosed: String(r.NOTICE_DATE ?? '').slice(0,10),
+    }))
+}
+
 async function loadFreeShareholders(code: string): Promise<FreeShareholder[]> {
-  const sym = symbol(code).toUpperCase()
   const now = new Date(date())
   for (let i = 0; i < 4; i++) {
     const last = new Date(Date.UTC(now.getUTCFullYear(), (Math.floor(now.getUTCMonth() / 3) - i) * 3, 0))
-    const res = await json(
-      'https://emweb.securities.eastmoney.com/PC_HSF10/ShareholderResearch/PageSDLTGD?code=' +
-        sym +
-        '&date=' +
-        date(+last),
-    )
-    if (res.sdltgd?.length)
-      return res.sdltgd.slice(0, 10).map((r: Row) => ({
-        date: r.END_DATE,
-        rank: r.HOLDER_RANK,
-        holder_name: r.HOLDER_NAME,
-        holder_type: r.HOLDER_TYPE,
-        share_type: r.SHARES_TYPE,
-        hold_num: r.HOLD_NUM,
-        free_holdnum_ratio: r.FREE_HOLDNUM_RATIO,
-        change_num: r.HOLD_NUM_CHANGE,
-        change_ratio: r.CHANGE_RATIO,
-      }))
+    const rows = await freeShareholdersAt(code, date(+last))
+    if (rows.length) return rows.map(({ disclosed: _disclosed, ...row }) => row)
   }
   return []
 }

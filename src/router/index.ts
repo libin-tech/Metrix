@@ -35,6 +35,24 @@ const routes: RouteRecordRaw[] = [
     redirect: (to) => ({ name: 'DeepResearch', query: { ...to.query, section: 'financialAnalysis' } })
   },
   {
+    path: '/quant',
+    component: () => import('../views/quant/QuantAnalysis.vue'),
+    redirect: '/quant/factor-filter',
+    meta: { titleKey: 'menu.quant' },
+    children: [
+      { path: 'factor-filter', component: () => import('../views/quant/FactorFilter.vue') },
+      { path: 'backtest', component: () => import('../views/quant/Backtest.vue') },
+      { path: 'holders', component: () => import('../views/quant/Holders.vue') },
+      { path: 'short-term', component: () => import('../views/quant/ShortTerm.vue') },
+      { path: 'tail-selection', component: () => import('../views/quant/TailSelection.vue') },
+    ],
+  },
+  {
+    path: '/settings/quant-data',
+    component: () => import('../views/quant/QuantData.vue'),
+    meta: { titleKey: 'quant.dataManagement' },
+  },
+  {
     path: '/sector-rotation',
     name: 'SectorRotation',
     component: () => import('../views/SectorRotation.vue'),

@@ -150,3 +150,34 @@ export const getStockFinancialReport = (stockCode: string, signal: AbortSignal) 
   service.get<FinancialRecord | null>(`${financialPath}/stock/${encodeURIComponent(stockCode)}`, { signal, silent: true })
 export const startFinancialAnalysis = (keyword: string, regenerate: boolean, signal: AbortSignal) =>
   service.post<FinancialRecord>(financialPath, { keyword, regenerate, runAnalysis: true }, { signal })
+
+export const quantApi = {
+  status: () => service.get('/quant/status'),
+  sync: (data: object) => service.post('/quant/sync', data),
+  strategies: () => service.get('/quant/strategies'),
+  saveStrategy: (data: object, id?: number) => id ? service.put('/quant/strategies/' + id, data) : service.post('/quant/strategies', data),
+  deleteStrategy: (id: number) => service.delete('/quant/strategies/' + id),
+  screen: (data: object) => service.post('/quant/screen', data, { timeout: 120000 }),
+  backtest: (data: object) => service.post('/quant/backtest', data),
+  tasks: (kind: 'sync' | 'backtest') => service.get('/quant/' + kind),
+  task: (kind: 'sync' | 'backtest', id: number) => service.get('/quant/' + kind + '/' + id),
+  taskAction: (kind: 'sync' | 'backtest', id: number, action: 'cancel' | 'retry' | 'delete') => action === 'delete' ? service.delete('/quant/' + kind + '/' + id) : service.post('/quant/' + kind + '/' + id + '/' + action),
+  holders: (params: object) => service.get('/quant/holders', { params, timeout: 60000 }),
+  holderWatches: () => service.get('/quant/holders/watch'),
+  watchHolder: (data: object) => service.post('/quant/holders/watch', data),
+  unwatchHolder: (id: number) => service.delete('/quant/holders/watch/' + id),
+  shortNews: (code: string) => service.get('/quant/short/news', { params: { code }, timeout: 60000 }),
+  holder: (name: string) => service.get('/quant/holders/detail', { params: { name }, timeout: 120000 }),
+  short: () => service.get('/quant/short', { timeout: 120000 }),
+  shortSettings: () => service.get('/quant/short/settings'),
+  saveShortSettings: (data: object) => service.put('/quant/short/settings', data),
+  auction: (codes: string[]) => service.post('/quant/short/auction', { codes }, { timeout: 90000 }),
+  shortRecords: (kind: 'plans' | 'trades' | 'reviews') => service.get('/quant/short/' + kind),
+  saveShortRecord: (kind: 'plans' | 'trades' | 'reviews', data: object, id?: number) => id ? service.put('/quant/short/' + kind + '/' + id, data) : service.post('/quant/short/' + kind, data, { timeout: 180000 }),
+  deleteShortRecord: (kind: 'plans' | 'trades', id: number) => service.delete('/quant/short/' + kind + '/' + id),
+  tailSettings: () => service.get('/quant/tail/settings'),
+  saveTailSettings: (data: object) => service.put('/quant/tail/settings', data),
+  tail: (date?: string, time?: string) => service.get('/quant/tail', { params: { date, time }, timeout: 60000 }),
+  tailMinutes: (date: string, time: string, code: string) => service.get('/quant/tail/minutes', { params: { date, time, code } }),
+  runTail: (date?: string) => service.post('/quant/tail/run', { date }, { timeout: 180000 }),
+}

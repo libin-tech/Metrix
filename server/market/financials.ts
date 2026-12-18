@@ -87,7 +87,7 @@ export function currentReports(row: Row, today = date()) {
   )
 }
 
-export async function financialReports(fu: Fuyao, code: string, today: string, signal: AbortSignal) {
+export async function financialReports(fu: Fuyao, code: string, today: string, signal: AbortSignal, pointInTime = false) {
   const { start, end } = windowFor(today)
   const reports = new Map<string, FinancialReport>()
   // Quarterly includes Q4 (the annual report). Merge statements by period, never by array position.
@@ -118,7 +118,7 @@ export async function financialReports(fu: Fuyao, code: string, today: string, s
         values: {},
       }
       const disclosed = date(row.report_date_ms)
-      if (!report.disclosed || disclosed < report.disclosed) report.disclosed = disclosed
+      if (!report.disclosed || (pointInTime ? disclosed > report.disclosed : disclosed < report.disclosed)) report.disclosed = disclosed
       for (const [key, label] of Object.entries(fields)) {
         const value = row[key]
         requireValue(value == null || Number.isFinite(value), '财报数值无效', 502)
@@ -128,7 +128,14 @@ export async function financialReports(fu: Fuyao, code: string, today: string, s
     }
   }
   const sorted = [...reports.values()]
-  await verifyDisclosures(sorted, code, signal)
+  if (pointInTime) {
+    const dates = await disclosureDates(code, signal).catch(() => new Map<string,string>())
+    signal.throwIfAborted()
+    for (const report of sorted) {
+      const disclosed = dates.get(report.periodEnd)
+      if (disclosed && disclosed > report.disclosed) report.disclosed = disclosed
+    }
+  } else await verifyDisclosures(sorted, code, signal)
   sorted.sort((a, b) => b.disclosed.localeCompare(a.disclosed) || b.periodEnd.localeCompare(a.periodEnd))
   requireValue(
     sorted.some((r) => Object.values(r.values).some((v) => v != null)),

@@ -1,0 +1,362 @@
+import { date, reason, requireValue } from '../core.js'
+import type { Entity, Store } from '../store.js'
+import { isAShare, type QuantSources } from './sources.js'
+import type { QuantRepository } from './repository.js'
+import type { Backtest } from './backtest.js'
+import type { SyncParams, BacktestParams, StockMeta } from '../../shared/quant.js'
+
+const syncKind = 'quant-sync',
+  backtestKind = 'quant-backtest'
+export class QuantTasks {
+  private active = new Map<number, { controller: AbortController; promise: Promise<void> }>()
+  private closed = false
+  constructor(
+    private db: Store,
+    private repo: QuantRepository,
+    private sources: QuantSources,
+    private backtest: Backtest,
+  ) {}
+  list(kind: 'sync' | 'backtest') {
+    return this.db.list(kind === 'sync' ? syncKind : backtestKind).map(({ result, ...row }) => ({
+      ...row,
+      status: row.status,
+      metrics: row.metrics ?? result?.metrics,
+      coverage: row.coverage ?? result?.coverage,
+    }))
+  }
+  async get(kind: 'sync' | 'backtest', id: unknown) {
+    const row = this.db.get(kind === 'sync' ? syncKind : backtestKind, id)
+    if (kind === 'backtest' && row.status === 'completed')
+      return { ...row, result: await this.repo.backtestResult(row.id) }
+    return row
+  }
+  create(kind: 'sync', params: SyncParams): Entity
+  create(kind: 'backtest', params: BacktestParams): Entity
+  create(kind: 'sync' | 'backtest', params: SyncParams | BacktestParams) {
+    requireValue(!this.closed, '服务正在停止', 503)
+    const table = kind === 'sync' ? syncKind : backtestKind
+    const queue = this.db.list(table).filter((r) => r.status === 'queued' || r.status === 'running')
+    requireValue(queue.length < 5, '后台任务队列已满', 429)
+    const record = this.db.create(table, {
+      params,
+      status: 'queued',
+      progress: 0,
+      total: 0,
+    })
+    this.dispatch()
+    return record
+  }
+  cancel(kind: 'sync' | 'backtest', key: unknown) {
+    const table = kind === 'sync' ? syncKind : backtestKind,
+      row = this.db.get(table, key)
+    if (!['queued', 'running'].includes(row.status)) return row
+    this.active.get(row.id)?.controller.abort()
+    return this.db.update(table, row.id, { status: 'cancelled' })
+  }
+  retry(kind: 'sync' | 'backtest', key: unknown) {
+    const table = kind === 'sync' ? syncKind : backtestKind,
+      row = this.db.get(table, key)
+    requireValue(!['queued', 'running'].includes(row.status), '任务仍在运行', 409)
+    const updated = this.db.update(table, row.id, {
+      status: 'queued',
+      progress: 0,
+      total: 0,
+      error: null,
+      result: null,
+      metrics: null,
+      coverage: null,
+    })
+    this.dispatch()
+    return updated
+  }
+  async remove(kind: 'sync' | 'backtest', key: unknown) {
+    const row = this.db.get(kind === 'sync' ? syncKind : backtestKind, key)
+    requireValue(!['queued', 'running'].includes(row.status), '请先取消任务', 409)
+    if (kind === 'backtest') await this.repo.deleteBacktestResult(row.id)
+    this.db.remove(kind === 'sync' ? syncKind : backtestKind, row.id)
+  }
+  start() {
+    for (const kind of [syncKind, backtestKind])
+      for (const row of this.db.byStatus(kind, 'running')) this.db.update(kind, row.id, { status: 'queued' })
+    this.dispatch()
+  }
+  private dispatch() {
+    if (this.closed) return
+    for (const kind of [syncKind, backtestKind] as const) {
+      const running = this.db.byStatus(kind, 'running')
+      const used = new Set(running.flatMap((row) => row.params.kinds ?? []))
+      const limit = kind === syncKind ? 4 : 1
+      for (const queued of this.db.byStatus(kind, 'queued').reverse()) {
+        if (running.length >= limit) break
+        const kinds: string[] = queued.params.kinds ?? []
+        if (this.active.has(queued.id) || kinds.some((item) => used.has(item))) continue
+        const controller = new AbortController()
+        running.push(queued)
+        kinds.forEach((item) => used.add(item))
+        this.db.update(kind, queued.id, { status: 'running' })
+        const promise = this.execute(kind, queued, controller.signal).finally(() => {
+          this.active.delete(queued.id)
+          this.dispatch()
+        })
+        this.active.set(queued.id, { controller, promise })
+      }
+    }
+  }
+  private async execute(kind: typeof syncKind | typeof backtestKind, row: Entity, signal: AbortSignal) {
+    try {
+      const progress = (done: number, total: number, stage?: string) => {
+        if (!signal.aborted) this.db.update(kind, row.id, { progress: done, total, stage })
+      }
+      if (kind === syncKind) {
+        const result = await this.sync(row.params, signal, progress)
+        if (!signal.aborted)
+          this.db.update(kind, row.id, {
+            status: result.errors.length ? 'partial' : 'completed',
+            result,
+          })
+      } else {
+        const p = row.params as BacktestParams
+        const benchmark = await this.repo.benchmark(p.benchmark, p.start, p.end)
+        const dates = await this.repo.days(p.start, p.end)
+        const available = new Set(benchmark.map((row) => row.date))
+        if (!benchmark.length || dates.some((row) => !available.has(row.date)))
+          await this.sources.benchmark(p.benchmark, p.start, p.end, signal).catch(() => undefined)
+        signal.throwIfAborted()
+        const result = await this.backtest.run(p, signal, progress)
+        signal.throwIfAborted()
+        await this.repo.saveBacktestResult(row.id, result)
+        if (!signal.aborted)
+          this.db.update(kind, row.id, {
+            status: 'completed',
+            metrics: result.metrics,
+            coverage: result.coverage,
+          })
+      }
+    } catch (error) {
+      if (signal.aborted) return
+      this.db.logs.background(kind, error)
+      this.db.update(kind, row.id, { status: 'failed', error: reason(error) })
+    }
+  }
+  private async sync(
+    params: SyncParams,
+    signal: AbortSignal,
+    progress: (done: number, total: number, stage?: string) => void,
+  ) {
+    const all = await this.sources.instruments()
+    const selected = params.codes.length
+      ? params.codes.map(
+          (code) =>
+            all.find((row) => row.code === code) ??
+            ({ code, name: code, market: code.slice(-2) } as StockMeta),
+        )
+      : all
+    let stocks = selected.filter(
+      (stock) =>
+        (!stock.listed || stock.listed <= params.end) && (!stock.delisted || stock.delisted >= params.start),
+    )
+    requireValue(stocks.length, '请先同步标的列表或选择股票', 409)
+    const errors: { code: string; kind: string; message: string }[] = []
+    const handlers = {
+      daily: async (stock: StockMeta) => {
+        const lookback = await this.repo.daily(
+          stock.code,
+          new Date(Date.parse(params.start) - 550 * 86400000).toISOString().slice(0, 10),
+          params.start,
+        )
+        const buffer = lookback.length >= 250 ? 10 : 550
+        const historyStart = new Date(Date.parse(params.start) - buffer * 86400000).toISOString().slice(0, 10)
+        const bars = await this.sources.daily(stock, historyStart, params.end, signal)
+        requireValue(bars.length, '日线数据缺失', 502)
+        await this.repo.saveDaily(bars)
+        return bars.at(-1)!.date
+      },
+      minutes: async (stock: StockMeta) => {
+        const rows = await this.sources.minutes(stock, params.start, params.end, signal)
+        requireValue(rows.length, '分钟行情缺失', 502)
+        await this.repo.saveHistoricalMinutes(rows)
+        return rows.at(-1)!.date
+      },
+      financial: (stock: StockMeta) => this.sources.financial(stock, signal),
+      holders: (stock: StockMeta) => this.sources.holders(stock, params.start, params.end, signal),
+    }
+    let count = 0
+    const dailyKind = params.kinds.includes('daily')
+    const bulk = dailyKind && !params.codes.length && this.sources.configured
+    const metadata = params.kinds.includes('metadata')
+    const kinds = params.kinds.filter((kind): kind is keyof typeof handlers => kind !== 'metadata')
+    progress(0, stocks.length * kinds.length + Number(metadata), bulk ? 'dump' : 'metadata')
+    if (bulk && !(await this.repo.coverage('dump', 'all', params.start, params.end)).length) {
+      try {
+        await this.sources.marketDump(params.start, params.end, signal)
+        await this.repo.saveCoverage('dump', 'all', params.start, params.end)
+        const known = await this.repo.meta()
+        stocks = known.filter(
+          (stock) =>
+            isAShare(stock.code) &&
+            (!stock.listed || stock.listed <= params.end) &&
+            (!stock.delisted || stock.delisted >= params.start),
+        )
+      } catch (error) {
+        signal.throwIfAborted()
+        errors.push({ code: 'ALL', kind: 'dump', message: reason(error) })
+      }
+    }
+    if (bulk) {
+      try {
+        await this.sources.corporateActions(params.end, signal)
+      } catch (error) {
+        signal.throwIfAborted()
+        errors.push({ code: 'ALL', kind: 'corporate-actions', message: reason(error) })
+      }
+    }
+    if (dailyKind) {
+      for (const code of ['000300.SH', '000905.SH', '000852.SH']) {
+        signal.throwIfAborted()
+        await this.sources
+          .benchmark(code, params.start, params.end, signal)
+          .catch((error) => errors.push({ code, kind: 'benchmark', message: reason(error) }))
+      }
+    }
+    const total = stocks.length * kinds.length + Number(metadata)
+    let metadataTotal = 1
+    if (metadata) {
+      try {
+        if (!(await this.repo.coverage('metadata', 'all', params.end, params.end)).length) {
+          const result = await this.sources.classifications(
+            stocks,
+            params.start,
+            params.end,
+            signal,
+            (done, steps) => {
+              metadataTotal = steps
+              if (!kinds.length) progress(done, steps, 'metadata')
+            },
+          )
+          errors.push(...result)
+          if (!result.length) await this.repo.saveCoverage('metadata', 'all', params.end, params.end)
+        }
+      } catch (error) {
+        signal.throwIfAborted()
+        errors.push({ code: 'ALL', kind: 'metadata', message: reason(error) })
+      }
+      count++
+      progress(kinds.length ? count : metadataTotal, kinds.length ? total : metadataTotal, 'metadata')
+    }
+    for (const kind of kinds) {
+      if (!params.codes.length && ['financial', 'holders'].includes(kind)) {
+        const update = (done: number, total: number) =>
+          progress(
+            count + Math.floor((done / total) * stocks.length),
+            stocks.length * kinds.length + Number(metadata),
+            kind,
+          )
+        const result =
+          kind === 'financial'
+            ? await this.sources.marketFinancial(stocks, params.start, params.end, signal, update)
+            : await this.sources.marketHolders(stocks, params.start, params.end, signal, update)
+        errors.push(...result)
+        count += stocks.length
+        continue
+      }
+      if (
+        !params.codes.length &&
+        (kind === 'minutes' ||
+          (kind === 'daily' &&
+            bulk &&
+            (await this.repo.coverage('dump', 'all', params.start, params.end)).length))
+      ) {
+        const latest = await this.repo.latestDay()
+        if (kind === 'daily' && latest) {
+          try {
+            await this.sources.latestValuations(latest, signal)
+          } catch (error) {
+            signal.throwIfAborted()
+            this.db.logs.background('quant-sync', error, 'warn')
+          }
+        }
+        if (kind === 'minutes' && latest) {
+          const priority = new Set(
+            (await this.repo.dailyOn(latest))
+              .filter((row) => row.floatCap != null && row.floatCap >= 40 && row.floatCap <= 140)
+              .map((row) => row.code),
+          )
+          stocks.sort((a, b) => Number(priority.has(b.code)) - Number(priority.has(a.code)))
+        }
+        if (kind === 'daily') {
+          let historical = 0,
+            valuations = 0,
+            restored = 0,
+            restoreTotal = 0
+          const update = () =>
+            progress(
+              count +
+                Math.floor(
+                  ((historical + valuations + restored) * stocks.length) / (2 * stocks.length + restoreTotal),
+                ),
+              total,
+              kind,
+            )
+          const results = await Promise.all([
+            this.sources.marketHistory(kind, stocks, params.start, params.end, signal, (done) => {
+              historical = done
+              update()
+            }),
+            this.sources.marketValuationHistory(stocks, params.start, params.end, signal, (done) => {
+              valuations = done
+              update()
+            }),
+            this.sources.restoreMissingDaily(stocks, params.start, params.end, signal, (done, steps) => {
+              restored = done
+              restoreTotal = steps
+              update()
+            }),
+          ])
+          const noTrading = await this.repo.coverageCodes('no-trading', params.start, params.end)
+          errors.push(...results.flat().filter((error) => !noTrading.has(error.code)))
+        } else {
+          const recent = Date.parse(params.end) - Date.parse(params.start) <= 30 * 86400000
+          const result = recent
+            ? await this.sources.recentMarketMinutes(stocks, params.start, params.end, signal, (done) =>
+                progress(count + done, total, kind),
+              )
+            : await this.sources.marketHistory(kind, stocks, params.start, params.end, signal, (done) =>
+                progress(count + done, total, kind),
+              )
+          errors.push(...result)
+        }
+        count += stocks.length
+        continue
+      }
+      for (const stock of stocks) {
+        signal.throwIfAborted()
+        try {
+          const saved = await this.repo.coverage(kind, stock.code, params.start, params.end)
+          if (!saved.length) {
+            const until = await handlers[kind](stock)
+            signal.throwIfAborted()
+            const finish =
+              typeof until === 'string' && params.end === date() && until < params.end ? until : params.end
+            if (finish >= params.start) await this.repo.saveCoverage(kind, stock.code, params.start, finish)
+            if (finish < params.end && params.start === params.end)
+              errors.push({
+                code: stock.code,
+                kind,
+                message: '当日历史数据尚未就绪',
+              })
+          }
+        } catch (error) {
+          if (signal.aborted) throw error
+          errors.push({ code: stock.code, kind, message: reason(error) })
+        }
+        progress(++count, total, kind)
+      }
+    }
+    return { stocks: stocks.length, errors, total }
+  }
+  async close() {
+    this.closed = true
+    for (const item of this.active.values()) item.controller.abort()
+    await Promise.allSettled([...this.active.values()].map((item) => item.promise))
+  }
+}

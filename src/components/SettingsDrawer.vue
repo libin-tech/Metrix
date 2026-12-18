@@ -86,6 +86,7 @@ const detailPanel = ref(null)
 const pageComponents = {
   aiModel: defineAsyncComponent(() => import('../views/AiModelConfig.vue')),
   marketData: defineAsyncComponent(() => import('../views/MarketDataConfig.vue')),
+  quantData: defineAsyncComponent(() => import('../views/quant/QuantData.vue')),
   stockBasic: defineAsyncComponent(() => import('../views/StockBasic.vue')),
   logs: defineAsyncComponent(() => import('../views/LogManagement.vue')),
   accounts: defineAsyncComponent(() => import('../views/AccountManagement.vue')),
@@ -95,6 +96,7 @@ const entries = computed(() =>
   [
     { key: 'aiModel', icon: RobotOutlined, group: 'services' },
     { key: 'marketData', icon: DatabaseOutlined, group: 'services' },
+    { key: 'quantData', icon: DatabaseOutlined, group: 'management' },
     { key: 'stockBasic', icon: BookOutlined, group: 'management' },
     { key: 'accounts', icon: WalletOutlined, group: 'management' },
     { key: 'logs', icon: HistoryOutlined, group: 'management' },

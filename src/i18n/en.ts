@@ -1,4 +1,7 @@
+import { en as quant } from './quant'
+
 export default {
+  quant,
   landing: {
     navigation: 'Website navigation', navigationFeatures: 'Features', navigationAdvantages: 'Why Metrix', navigationGuide: 'Quick start',
     startNow: 'Get started', exploreFeatures: 'Explore Metrix online',
@@ -527,6 +530,7 @@ export default {
     industryCapital5: "Industry 5-day cumulative net inflow",
   },
   menu: {
+    quant: 'Quant Analysis',
     deepResearch: "Deep Research",
     financialAnalysis: 'Financials',
     sectorRotation: 'Sector Rotation',
@@ -685,6 +689,7 @@ export default {
     total: '{count} total', retention: 'Local time · Latest {count} logs retained',
     noData: 'No matching logs', failed: 'Could not load logs. Please try again.', unknown: 'Unknown endpoint',
     tasks: {
+      'quant-sync': 'Quant sync', 'quant-backtest': 'Backtesting', 'quant-scheduler': 'Quant scheduler',
       'financial-analysis': 'Financials',
       stockSync: 'Instrument sync', rotation: 'Sector rotation', portfolio: 'Portfolio refresh', dashboard: 'Dashboard feed'
     }
@@ -695,6 +700,7 @@ export default {
     title: 'Settings',
     openSettings: 'Open settings',
     entries: {
+      quantData: {title: 'Quant data', description: 'Sync historical prices, financials, holders and minute bars'},
       logs: {title: 'Logs', description: 'Review local requests, external calls and errors'},
       aiModel: {title: 'AI models', description: 'Configure models for research and chat'},
       marketData: {title: 'Market data', description: 'Manage market data connections'},

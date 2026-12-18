@@ -6,7 +6,7 @@
         <div class="topbar-inner">
           <MetrixBrand class="topbar-brand" to="/workspace" />
           <nav class="workspace-nav" :aria-label="$t('layout.navigation')">
-            <RouterLink v-for="item in navigationItems" :key="item.path" class="nav-link" :to="item.path">
+            <RouterLink v-for="item in navigationItems" :key="item.path" class="nav-link" :class="{ 'quant-active': item.path === '/quant' && route.path.startsWith('/quant/') }" :to="item.path">
               <component :is="item.icon" aria-hidden="true" />
               <span>{{ $t(item.label) }}</span>
             </RouterLink>
@@ -41,7 +41,7 @@
                 <span>{{ routeLabel }}</span><DownOutlined aria-hidden="true" />
               </button>
               <template #overlay>
-                <a-menu :selected-keys="[route.path]">
+                <a-menu :selected-keys="[route.path.startsWith('/quant/') ? '/quant' : route.path]">
                   <a-menu-item v-for="item in navigationItems" :key="item.path" @click="navigateFromMobile(item.path)">
                     <span class="mobile-nav-link"><component :is="item.icon" aria-hidden="true" />{{ $t(item.label) }}</span>
                   </a-menu-item>
@@ -74,7 +74,7 @@ import enUS from 'ant-design-vue/es/locale/en_US'
 import zhCN from 'ant-design-vue/es/locale/zh_CN'
 import {
   AppstoreOutlined, ChromeOutlined, CloudOutlined, DownOutlined, FundProjectionScreenOutlined, HomeOutlined,
-  BarChartOutlined, MessageOutlined, SettingOutlined, WalletOutlined
+  BarChartOutlined, LineChartOutlined, MessageOutlined, SettingOutlined, WalletOutlined
 } from '@ant-design/icons-vue'
 import LanguageToggle from './components/LanguageToggle.vue'
 import MetrixBrand from './components/MetrixBrand.vue'
@@ -152,6 +152,7 @@ const navigationItems = [
   {path: '/workspace', label: 'menu.home', icon: HomeOutlined},
   {path: '/market-workbench', label: 'menu.marketWorkbench', icon: FundProjectionScreenOutlined},
   {path: '/sector-rotation', label: 'menu.sectorRotation', icon: AppstoreOutlined},
+  {path: '/quant', label: 'menu.quant', icon: LineChartOutlined},
   {path: '/deep-research', label: 'menu.deepResearch', icon: BarChartOutlined},
   {path: '/portfolio', label: 'menu.portfolio', icon: WalletOutlined},
   {path: '/chat', label: 'menu.chat', icon: MessageOutlined}
@@ -234,7 +235,7 @@ watch(() => route.path, () => {
 }
 
 .nav-link .anticon { flex: none; font-size: 15px; }
-.nav-link.router-link-exact-active { color: var(--workspace-accent); background: var(--workspace-soft-accent); }
+.nav-link.router-link-exact-active, .nav-link.quant-active { color: var(--workspace-accent); background: var(--workspace-soft-accent); }
 .nav-link:active { background: var(--workspace-soft-accent); }
 
 .topbar-actions { grid-area: actions; display: flex; align-items: center; justify-self: end; gap: 6px; }
