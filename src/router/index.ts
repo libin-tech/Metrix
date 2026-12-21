@@ -8,7 +8,14 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/about',
     name: 'Landing',
-    component: () => import('../views/Landing.vue')
+    component: () => import('../views/Landing.vue'),
+    meta: { publicSite: true }
+  },
+  {
+    path: '/help/:articleId?',
+    name: 'Help',
+    component: () => import('../views/Help.vue'),
+    meta: { publicSite: true, titleKey: 'help.title' }
   },
   {
     path: '/workspace',

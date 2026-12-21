@@ -8,7 +8,7 @@ export default defineConfig({
   server: {
     port: 5173,
     // Keep the local database, keys and server files outside Vite's served paths.
-    fs: { allow: ['index.html', 'src', 'public', 'shared', 'node_modules'] },
+    fs: { allow: ['index.html', 'package.json', 'src', 'public', 'shared', 'node_modules'] },
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8080',

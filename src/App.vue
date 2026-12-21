@@ -1,6 +1,6 @@
 <template>
   <a-config-provider :theme="workspaceTheme" :locale="componentLocale">
-    <router-view v-if="route.name === 'Landing'" />
+    <router-view v-if="route.meta.publicSite" />
     <div v-else class="workspace-shell">
       <header class="workspace-topbar">
         <div class="topbar-inner">
@@ -31,6 +31,9 @@
               aria-haspopup="dialog"
               @click="settingsDrawerOpen = true"
             ><SettingOutlined aria-hidden="true" /></button>
+            <RouterLink class="toolbar-icon" :to="helpPathForTool(route.path)" :aria-label="$t('help.menu')" :title="$t('help.menu')">
+              <QuestionCircleOutlined aria-hidden="true" />
+            </RouterLink>
             <ThemeToggle />
             <LanguageToggle />
           </div>
@@ -55,7 +58,10 @@
       <div class="content">
         <router-view />
         <footer class="app-footer">
-          <RouterLink to="/about">{{ $t('layout.about') }}</RouterLink>
+          <div class="footer-links">
+            <RouterLink to="/about">{{ $t('layout.about') }}</RouterLink>
+            <RouterLink to="/help">{{ $t('help.title') }}</RouterLink>
+          </div>
           <span><ChromeOutlined /> {{ $t('common.recommendChrome') }}</span>
           <span>{{ $t('common.copyright', {year: new Date().getFullYear()}) }}</span>
         </footer>
@@ -74,13 +80,14 @@ import enUS from 'ant-design-vue/es/locale/en_US'
 import zhCN from 'ant-design-vue/es/locale/zh_CN'
 import {
   AppstoreOutlined, ChromeOutlined, CloudOutlined, DownOutlined, FundProjectionScreenOutlined, HomeOutlined,
-  BarChartOutlined, LineChartOutlined, MessageOutlined, SettingOutlined, WalletOutlined
+  BarChartOutlined, LineChartOutlined, MessageOutlined, QuestionCircleOutlined, SettingOutlined, WalletOutlined
 } from '@ant-design/icons-vue'
 import LanguageToggle from './components/LanguageToggle.vue'
 import MetrixBrand from './components/MetrixBrand.vue'
 import SettingsDrawer from './components/SettingsDrawer.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
 import {useTheme} from './composables/useTheme'
+import {helpPathForTool} from './data/helpArticles'
 
 const {t, locale} = useI18n()
 const componentLocale = computed(() => locale.value === 'zh-CN' ? zhCN : enUS)
@@ -266,6 +273,7 @@ watch(() => route.path, () => {
   max-width: 144rem;
   padding-inline: max(clamp(12px, 1.1vw, 26px), env(safe-area-inset-left)) max(clamp(12px, 1.1vw, 26px), env(safe-area-inset-right));
 }
+.footer-links { display: flex; gap: 16px; }
 .app-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; padding: 8px 0 0; color: var(--workspace-muted); border-top: 1px solid var(--workspace-line); font-size: .75rem; }
 
 .workspace-shell:has(> .content > .workspace-viewport-page) {

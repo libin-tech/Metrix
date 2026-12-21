@@ -2,7 +2,7 @@
 
 [中文](./workspace.md) · [Back to the README](../README_en.md) · [Deployment and settings](./deployment_en.md)
 
-These screenshots show the current interface with sample quotes, positions, conversations, and reports. With the default local deployment, you can also browse the [product tour](http://127.0.0.1:8088/about#features).
+These screenshots show the current interface with sample quotes, positions, conversations, and reports. With the default local deployment, you can also browse the [product tour](http://127.0.0.1:8088/about#quant) and search the [Help Center](http://127.0.0.1:8088/help) for feature and stock selection guides.
 
 ## Explore sector rotation
 
@@ -59,20 +59,36 @@ In **Ask Me**, include a stock name or code in your question. Stop an answer as 
 
 Open **Settings → Quant data management** to initialize daily prices and historical valuation, financials, disclosed holders, classification and minute data. Leave stock codes blank to cover the available A-share universe. The initial daily sync uses the Fuyao market dump, supplemented by Eastmoney valuations, financial and shareholder reports, BaoStock historical trading status, and SZSE name-change records. Tencent provides recent minute prices, additional delisted stock history, and segmented benchmark history. Sina supplements Beijing Stock Exchange minute data and delisted stock daily prices. Background tasks save coverage checkpoints and pause requests to restricted sources. Missing data can be reviewed and retried when available.
 
+![Quant data management with dataset coverage, sync settings and task history (sample data)](../public/previews/en-light-data-sync.webp)
+
 ### Factor screening
 
 Select one of 13 featured strategies or expand the custom conditions to combine AND/OR groups, factor comparisons, ranges and factor weights. Select the score next to a stock name to inspect its factor scores, weights and contributions. Sort or export the results as CSV. Open **Mine → Manage** to review, edit and use saved strategies. Featured strategies exclude ST and *ST stocks by default.
+
+![Featured strategy and screening results (sample data)](../public/previews/en-light-factor-filter.webp)
+
+![Custom selection conditions and factor weights](../public/previews/en-light-factor-editor.webp)
 
 ### Backtesting
 
 Expand the settings to choose a strategy, dates, benchmark, initial cash, rebalancing, holding period, position limits and costs. Start the job and open its details in the history to review equity curves, monthly returns, drawdowns, trades, rebalances and holdings. Sort any of the seven performance metrics in history or comparison tables. Gains appear red, losses and drawdowns green. Compare at least two completed jobs; the date range distinguishes different runs of the same strategy. Daily and 14:30 closing signals are supported. Cash dividends are credited to cash, while share distributions and rights follow recorded corporate actions.
 
+![Backtest performance metrics and equity curve (sample data)](../public/previews/en-light-backtest-report.webp)
+
+![Comparison of two strategies (sample data)](../public/previews/en-light-backtest-compare.webp)
+
 ### Major holders and short-term trading
 
 Major holders tracks the top ten free-float shareholders using their disclosure dates, trends, rankings, filters and watched holders. Short-term trading brings together market sentiment, sector strength, limit-up and failed-limit-up rankings, auction screens and stock candidates. Record trade plans, risk rules and journals for AI-assisted reviews. Automatic candidates and rankings exclude ST and *ST stocks by default.
 
+![Major holder lookup (sample data)](../public/previews/en-light-holders.webp)
+
+![Short-term trading sentiment and risk controls (sample data)](../public/previews/en-light-short-term.webp)
+
 ### Closing selection
 
 Defaults are CNY 5–10 billion in float capitalization, a 2–5% price change, an opening gap of at most 3%, same-time volume ratio of 1.2–2, bullish moving averages and confirming volume. ST and *ST stocks are excluded by default. The service screens every minute from 14:30 on trading days, retains at most five stocks and archives the final selection at the close. Expand the configuration beside the enable switch to adjust parameters and weights together. Select a date or use the previous/next-day controls to review archived results, expand the intraday chart and open factor score details. Follow-up performance tracks one-, three- and five-session returns as data becomes available.
+
+![Closing selection results and qualifying stocks (sample data)](../public/previews/en-light-tail-selection.webp)
 
 Minute strategies need the day's bars and the preceding five trading sessions for volume comparison. Historical gaps and unavailable factor data are shown in the analysis. Historical themes use recorded membership snapshots. The quant database `quant.duckdb` is stored in the same data directory as the business database and should be included in backups.

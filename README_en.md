@@ -35,7 +35,7 @@ docker compose up -d --build
 
 ![Account totals, unusual moves, and position details with sample data](./public/previews/en-light-portfolio.webp)
 
-Metrix supports Chinese and English in light and dark themes. See the [illustrated guide](./docs/workspace_en.md) for filters, linked charts, and data definitions. You can also browse the [local product tour](http://127.0.0.1:8088/about#features). Screenshots use sample data.
+Metrix supports Chinese and English in light and dark themes. See the [illustrated guide](./docs/workspace_en.md) for filters, linked charts, and data definitions. You can also browse the [local product tour](http://127.0.0.1:8088/about#quant) and read feature and strategy guides in the [Help Center](http://127.0.0.1:8088/help). Screenshots use sample data.
 
 ## Runtime and development
 

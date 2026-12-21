@@ -1,55 +1,62 @@
 import { en as quant } from './quant'
 
+import { enHelp as help } from './help'
+
 export default {
   quant,
+  help,
   landing: {
-    navigation: 'Website navigation', navigationFeatures: 'Features', navigationAdvantages: 'Why Metrix', navigationGuide: 'Quick start',
-    startNow: 'Get started', exploreFeatures: 'Explore Metrix online',
-    heroTitle: 'A clearer view of the market.',
-    description: 'Metrix is an open-source workspace for A-share research. Follow market quotes and sector flows, screen stocks, backtest strategies, analyze financial statements with AI, and track accounts and holdings in one place.',
-    featuresTitle: 'Your A-share research workspace',
-    featuresDescription: 'Research sectors, stock prices and company fundamentals alongside financial reports, AI conversations and portfolio activity.',
-    scenesLabel: 'Choose a feature',
-    scenes: {
-      market: {tab: 'Quotes', title: 'Follow quotes and unusual moves', description: 'Search synced A-share instruments to check intraday prices, candlesticks, moving averages, drawdowns, and unusual moves in your holdings.'},
-      rotation: {tab: 'Sectors', title: 'Compare sector returns and fund flows', description: 'Switch between daily and five-session returns, check sector leaders and net flows, and compare Shanghai and Shenzhen Connect turnover.'},
-      portfolio: {tab: 'Portfolio', title: 'See your accounts and holdings together', description: 'Filter positions by account or stock to see matching unusual moves. Refresh prices, check returns, and set take-profit plans.'},
-      research: {tab: 'Research & AI', title: 'Explore company fundamentals and financial reports with AI', description: 'Review company profiles, shareholder changes, valuation percentiles, financial metrics and growth. Generate and revisit financial analysis reports, or continue researching a stock through AI conversations.'},
+    navigation: 'Website navigation', navigationFeatures: 'More tools', navigationGuide: 'Read the guides',
+    startNow: 'Get started',
+    kicker: 'Open-source A-share research workspace',
+    heroTitle: 'From screening rules ', heroAccent: 'to strategy validation',
+    description: 'Build a traceable research process using historical prices, valuations, financials and ownership data.',
+    featuresTitle: 'More research tools',
+    guideDescription: 'Find illustrated guides for data setup, strategy building and backtesting.',
+    quantShowcase: {
+      filter: {action: 'Screen stocks'},
+      backtest: {action: 'Run a backtest'}
     },
     quant: {
-      description: 'Use historical prices, valuation, financial and ownership factors to build screening rules, test strategies and track trading signals.',
-      filter: 'Choose from 13 featured strategies or combine custom conditions. Review scores and factor weights, and save your own strategies.',
-      backtest: 'Set dates, rebalancing and trading costs. Compare cumulative and annualized returns, drawdowns and win rates across strategies and periods.',
-      holders: 'Track the top ten free-float shareholders by disclosure date, ownership trends and increases or decreases in holdings.',
-      short: 'Review market sentiment, sector strength and auction signals, then record trade plans and review trading activity.',
-      tail: 'Screen every minute from 14:30 on trading days, retain up to five candidates, archive at the close, and track one-, three- and five-session returns.',
-      data: 'Manage historical prices, financial reports, shareholders and minute bars in local DuckDB storage, with sync progress and coverage checks.'
+      filter: 'Choose from 13 featured strategies or combine custom AND / OR conditions, rank stocks by factors and save your strategies.',
+      backtest: 'Set rebalancing rules and trading costs. Compare strategy returns, equity curves and maximum drawdown.'
     },
     preview: {
-      sample: 'Metrix interface · Sample data',
+      sample: "Metrix interface · Sample data",
+      enlarge: "Enlarge · {title}",
+      actualSize: 'Actual size',
+      fitWidth: 'Fit width',
+      openOriginal: "View original in a new tab",
       screens: {
-        chatHero: 'Ask Me with an example conversation about Kweichow Moutai’s price and trading volume',
-        market: 'Market workbench with a quote summary, candlestick chart, and holdings',
-        rotation: 'Sector heatmap alongside industries ranked by net fund flows',
-        portfolio: 'Portfolio with account totals, unusual moves in held stocks, and a holdings table',
+        "ai-settings": "AI model configuration with protocol, model, API endpoint and key",
+        "backtest-compare": "Backtest comparison with cumulative return curves and performance metrics for two strategies",
+        "backtest-history": "Backtest history with task status, returns, drawdown and report details",
+        "backtest-params": "Backtest parameters for strategy, dates, benchmark, position sizing and costs",
+        "backtest-report": "Backtest report with seven performance metrics, portfolio equity, benchmark and invested value",
+        "chat-hero": "Ask Me with an example conversation about Kweichow Moutai’s price and trading volume",
+        "data-sync": "Quant data management with coverage, date ranges and dataset selection",
+        "factor-editor": "Custom selection conditions with valuation ranges, sorting and factor weights",
+        "factor-filter": "Multi-factor screening with a selected preset, matching stocks and combined scores",
+        "factor-score": "Combined score detail with factor values, rank scores, weights and weighted contributions",
+        "financial-analysis": "Financial analysis in Deep Research with the action to analyze a selected stock",
+        "holders-ranking": "Smart Money rankings for increasing, new and decreasing disclosed holdings",
+        "holders": "Major holder lookup with reporting period, holder type and free-float holder summaries",
+        "market-settings": "THS Fuyao market data configuration with API key and activation switch",
+        "market": "Market workbench with a quote summary, candlestick chart, and holdings",
+        "momentum-rules": "Bullish trend pullback preset with its selection conditions and scoring weights",
+        "portfolio-account": "Brokerage account form for broker name, principal and account information",
+        "portfolio-add": "Add holdings form with brokerage account, stock, cost and quantity fields",
+        "portfolio": "Portfolio with account totals, unusual moves in held stocks, and a holdings table",
+        "research": "Deep Research with stock search, company details, valuations and candlestick chart",
+        "reversal-rules": "Bullish divergence reversal preset with return, MACD and declining shareholder count rules",
+        "rotation": "Sector heatmap alongside industries ranked by net fund flows",
+        "short-plan": "Short-term trade plan form with entry, stop loss, take profit, sizing and holding period",
+        "short-term": "Short-term trading dashboard with sentiment, risk controls, themes and limit-up ladder",
+        "tail-selection": "Closing selection results with data coverage, scores and qualifying stocks",
+        "tail-settings": "Closing selection conditions and price-volume, trend, closing strength and volume weights",
       }
     },
-    integrationsTitle: 'Connect your research data and tools',
-    integrationsDescription: 'Use THS Fuyao, Eastmoney, BaoStock and other sources for quotes and historical factors. Connect a compatible AI model for financial reports and conversations.',
-    providers: {market: 'THS market data', history: 'Eastmoney and BaoStock', models: 'OpenAI-compatible APIs', anthropic: 'Anthropic Messages'},
-    advantagesTitle: 'Keep your research traceable',
-    advantagesDescription: 'Keep the context for each question, the data you looked at, and the conclusions you want to revisit.',
-    advantages: {
-      focus: {title: 'Start with a question', description: 'Find technical data, capital flows, and news for the stocks or market moves you are studying.'},
-      traceable: {title: 'Revisit factors, backtests and research', description: 'Inspect screening scores and weights, saved backtests and closing selections, or continue earlier conversations and financial reports.'},
-      yours: {title: 'Make your own judgment', description: 'AI contributes information and analysis you can use to make your own investment and risk decisions.'}
-    },
-    guideTitle: 'Start researching in three steps', openWorkspace: 'Open Metrix',
-    guide: {
-      configure: {title: 'Configure your sources', description: 'Enable Fuyao in Settings. Enable a model to use AI features.'},
-      sync: {title: 'Sync instruments and history', description: 'Check the A-share list under Settings → Instruments. For quantitative research, sync the needed history in Quant data management.'},
-      research: {title: 'Start researching', description: 'Explore quotes and company fundamentals, build and backtest strategies, or manage your portfolio.'}
-    },
+    openWorkspace: 'Open Metrix',
     version: 'Version {version}',
     disclaimer: 'Disclaimer: Information, analysis, and tools on this website are for learning and research only. They are not investment advice, an offer, or a recommendation. Investing involves risk; make independent decisions based on your own circumstances.',
     contactTitle: 'Contact us', contactDescription: 'Scan to follow the Metrix Lab WeChat official account for product updates and research notes.', wechatQrAlt: 'Metrix Lab WeChat official account QR code'

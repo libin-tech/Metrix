@@ -1,55 +1,62 @@
 import { zh as quant } from './quant'
 
+import { zhHelp as help } from './help'
+
 export default {
   quant,
+  help,
   landing: {
-    navigation: '官网导航', navigationFeatures: '功能场景', navigationAdvantages: '产品特点', navigationGuide: '使用指南',
-    startNow: '开始使用', exploreFeatures: '在线了解 Metrix',
-    heroTitle: '把市场看得更清楚。',
-    description: 'Metrix 是面向 A 股研究的开源投研工作台。在同一个空间查看市场行情和行业资金流向，开展量化选股、策略回测、财报研判和 AI 分析，并跟踪账户与持仓。',
-    featuresTitle: '你的 A 股研究工作台',
-    featuresDescription: '从行业轮动、个股行情和公司基本面入手，结合财务数据、研究报告、AI 对话与持仓跟踪开展研究。',
-    scenesLabel: '选择功能场景',
-    scenes: {
-      market: {tab: '行情', title: '在一处看行情与异动', description: '搜索任意已同步的 A 股标的，查看分时、K 线、均线与最大回撤，并追踪持仓标的的当日异动。'},
-      rotation: {tab: '行业', title: '对照行业涨跌与资金流向', description: '切换当日和近 5 日热力图，查看行业领涨股与主力净流入排行。在北向资金图上回看沪股通和深股通成交额。'},
-      portfolio: {tab: '持仓', title: '集中管理账户与持仓', description: '按账户或标的筛选持仓，查看对应的当日异动。刷新行情核对盈亏，并设置止盈计划。'},
-      research: {tab: '研判与 AI', title: '从公司资料深入到财报与 AI 分析', description: '查看公司资料、股东变动、估值分位、财务指标与成长性，生成并回看财报分析报告。围绕标的继续提问，保留研究上下文。'},
+    navigation: '官网导航', navigationFeatures: '更多工具', navigationGuide: '阅读指南',
+    startNow: '开始使用',
+    kicker: '开源 A 股投研工作台',
+    heroTitle: '从选股规则到', heroAccent: '策略验证',
+    description: '基于历史行情、估值、财务与股东数据，构建可复查的投资研究流程。',
+    featuresTitle: '更多投研工具',
+    guideDescription: '查看数据配置、策略构建与回测操作的图文指南。',
+    quantShowcase: {
+      filter: {action: '开始选股'},
+      backtest: {action: '开始回测'}
     },
     quant: {
-      description: '使用历史行情、估值、财务和股东等因子，从构建规则、验证策略到跟踪交易信号开展量化研究。',
-      filter: '使用 13 套精选策略或自定义组合条件筛选全市场，查看综合得分及因子权重，并保存自己的策略。',
-      backtest: '设置日期、调仓和交易成本，查看累计收益、年化收益、回撤及胜率，对比不同策略和回测区间。',
-      holders: '按公告日期追踪十大流通股东，查看持仓趋势、股东变动和增减持榜单。',
-      short: '研判市场情绪、板块强度和竞价信号，制定交易计划，记录交易并开展复盘。',
-      tail: '交易日 14:30 起每分钟筛选、最多选出 5 只股票，收盘归档并跟踪次日、3 日和 5 日收益。',
-      data: '在本地 DuckDB 中管理历史行情、财务、股东和分钟数据，查看同步进度、数据覆盖和缺口。'
+      filter: '13 套精选策略、自定义 AND / OR 条件与因子评分，支持保存策略。',
+      backtest: '设置调仓规则与交易成本，对比净值曲线、收益与最大回撤。'
     },
     preview: {
-      sample: '实际界面 · 示例数据',
+      sample: "实际界面 · 示例数据",
+      enlarge: "查看大图 · {title}",
+      actualSize: '原始尺寸',
+      fitWidth: '适应宽度',
+      openOriginal: "在新标签页查看原图",
       screens: {
-        chatHero: '问一问界面，示例对话分析贵州茅台的走势和成交量',
-        market: '行情工作台，包含个股报价、K 线和持仓看板',
-        rotation: '行业轮动页面，左侧为一级行业热力图，右侧为主力资金净流入排行',
-        portfolio: '我的持仓页面，包含账户汇总、持仓股当日异动和持仓明细',
+        "ai-settings": "AI 模型配置，选择接口协议并填写模型名称、API 地址和密钥",
+        "backtest-compare": "回测对比，两套策略的累计收益曲线及绩效指标比较",
+        "backtest-history": "历史回测任务，查看状态、累计收益、回撤和详情入口",
+        "backtest-params": "回测参数设置，选择策略、日期区间、基准、仓位及交易成本",
+        "backtest-report": "回测报告的七项绩效指标、组合净值、基准与持仓市值曲线",
+        "chat-hero": "问一问界面，示例对话分析贵州茅台的走势和成交量",
+        "data-sync": "量化数据管理，查看历史数据覆盖、选择同步区间及数据类型",
+        "factor-editor": "自定义选股条件，设置估值区间、排序方式及因子权重",
+        "factor-filter": "多因子选股界面，运行精选策略并查看入围股票和综合得分",
+        "factor-score": "综合得分明细，查看因子值、排名得分、权重和加权贡献",
+        "financial-analysis": "深度研判的财报分析入口，选择标的后点击开始分析",
+        "holders-ranking": "聪明钱动向，按披露股东变化查看加减持和新进排行",
+        "holders": "主力持仓查询，按报告期和股东类型查看十大流通股东汇总",
+        "market-settings": "同花顺 Fuyao 行情配置，填写 API Key 并启用数据服务",
+        "market": "行情工作台，包含个股报价、K 线和持仓看板",
+        "momentum-rules": "趋势多头回踩精选策略的条件组与评分权重",
+        "portfolio-account": "券商账户录入表单，填写券商名称、总本金和其他账户信息",
+        "portfolio-add": "新增持仓标的，选择券商账户并批量录入股票、成本和数量",
+        "portfolio": "我的持仓，查看账户汇总、当日异动和持仓明细",
+        "research": "深度研判，选择个股并查看公司资料、估值及 K 线",
+        "reversal-rules": "底部背离反转精选策略的涨幅、MACD 与股东减少条件",
+        "rotation": "行业轮动的一级行业热力图与主力资金净流入排行",
+        "short-plan": "短线交易计划表单，设置计划价格、止损、止盈、仓位和持有期",
+        "short-term": "短线交易的市场情绪、风险纪律、热点题材和涨停梯队",
+        "tail-selection": "尾盘选股的收盘确认结果、数据覆盖和候选股评分",
+        "tail-settings": "尾盘策略参数和量价、趋势、尾盘强度及放量评分权重",
       }
     },
-    integrationsTitle: '连接常用的投研数据和工具',
-    integrationsDescription: '使用同花顺 Fuyao、东方财富、BaoStock 等数据源补充行情与历史因子，连接兼容的 AI 模型开展财报分析和对话。',
-    providers: {market: '同花顺行情', history: '东方财富与 BaoStock', models: 'OpenAI 兼容接口', anthropic: 'Anthropic Messages'},
-    advantagesTitle: '让研究有据可循',
-    advantagesDescription: '从提出问题、整理证据到回顾结论，Metrix 帮你保留每一步的研究上下文。',
-    advantages: {
-      focus: {title: '从问题出发', description: '围绕你关心的标的或市场现象，按需整理技术、资金和资讯信息。'},
-      traceable: {title: '复查因子、回测和研究记录', description: '查看选股评分与权重明细、历史回测和尾盘结果，也可以继续历史对话、回看已保存的财报分析。'},
-      yours: {title: '由你做出判断', description: 'AI 提供信息和分析视角，最终判断、风险控制和行动由你决定。'}
-    },
-    guideTitle: '三步开启投研工作台', openWorkspace: '进入 Metrix',
-    guide: {
-      configure: {title: '配置数据源', description: '在设置中启用同花顺 Fuyao。使用 AI 功能时，另需启用一个模型。'},
-      sync: {title: '同步标的和历史数据', description: '在「标的数据」中确认 A 股列表已加载。使用量化功能前，在「量化数据管理」同步所需历史数据。'},
-      research: {title: '开始研究', description: '查看行情、研判公司基本面、构建及回测策略，或管理账户持仓。'}
-    },
+    openWorkspace: '进入 Metrix',
     version: '版本 {version}',
     disclaimer: '免责声明：本网站提供的信息、分析及工具仅供学习和研究参考，不构成任何投资建议、要约或推荐。投资有风险，请结合自身情况独立判断。',
     contactTitle: '联系方式', contactDescription: '扫码关注 Metrix Lab 微信公众号，获取产品动态与研究内容。', wechatQrAlt: 'Metrix Lab 微信公众号二维码'
