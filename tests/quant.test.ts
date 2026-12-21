@@ -61,6 +61,68 @@ const fixture = async (t: import('node:test').TestContext) => {
   })
   return context
 }
+test('daily sync reuses complete records even when the supplementary source is unavailable', async (t) => {
+  const { quant } = await fixture(t)
+  const stock = { code: '000001.SZ', name: '平安银行', market: 'SZ' }
+  await quant.repository.saveDaily([bar(stock.code, 2, 10)])
+  t.mock.getter(quant.sources, 'baoAvailable', () => false)
+  const fallback = t.mock.method(quant.sources as any, 'completeHistoricalStatus', async () => [
+    { code: stock.code, kind: 'daily', message: 'source unavailable' },
+  ])
+  const progress: number[] = []
+  const errors = await quant.sources.marketHistory(
+    'daily', [stock], makeDate(2), makeDate(2), new AbortController().signal, (count) => progress.push(count),
+  )
+  assert.deepEqual(errors, [])
+  assert.equal(fallback.mock.callCount(), 0)
+  assert.equal(progress.at(-1), 1)
+})
+test('historical industry fallback fills valid intervals and terminal trading gaps without replacing official classifications', async (t) => {
+  const { quant } = await fixture(t)
+  const repo = quant.repository
+  const code = '000001.SZ', delisted = '000002.SZ'
+  await repo.saveMeta([
+    { code, name: 'Fixture A', market: 'SZ' },
+    { code: delisted, name: 'Fixture B', market: 'SZ', delisted: makeDate(6) },
+  ], makeDate(1))
+  await repo.saveDaily([bar(code, 2, 10), bar(code, 3, 11), bar(code, 4, 12)])
+  await repo.saveDaily([bar(delisted, 2, 10), bar(delisted, 3, 11), bar(delisted, 4, 12)])
+  await repo.saveHistoricalIndustries([
+    { code, day: makeDate(3), validUntil: makeDate(3), industry: '银行', source: 'CNIndex historical industry' },
+    { code: delisted, day: makeDate(2), validUntil: makeDate(2), industry: '房地产业', source: 'CNIndex historical industry' },
+  ])
+  await repo.fillHistoricalIndustryGaps([{ code, day: makeDate(3), validUntil: makeDate(4), industry: '货币金融服务', source: 'BaoStock historical CSRC industry' }])
+  await repo.fillDelistingIndustryGaps(makeDate(2), makeDate(4))
+  const rows = await repo.read<{ code: string; day: string; industry: string }>('SELECT code,day,industry FROM historical_industries ORDER BY code,day')
+  assert.deepEqual(rows.map((row) => [row.code, row.day, row.industry]), [
+    [code, makeDate(3), '银行'], [code, makeDate(4), '货币金融服务'],
+    [delisted, makeDate(2), '房地产业'], [delisted, makeDate(3), '房地产业'], [delisted, makeDate(4), '房地产业'],
+  ])
+  assert.deepEqual(await repo.historicalIndustryGaps(makeDate(2), makeDate(4)), { sessions: 1, stocks: 1 })
+})
+test('daily scheduler resumes the partial sync that was waiting for the current session to close', async (t) => {
+  const { db, quant } = await fixture(t)
+  const params = { start: makeDate(1), end: makeDate(4), codes: [], kinds: ['daily', 'metadata'] }
+  const waiting = db.create('quant-sync', { params, status: 'partial', result: { waitingForDailyClose: true } })
+  db.create('quant-sync', { params, status: 'partial', result: { waitingForDailyClose: false } })
+  const retry = t.mock.method(quant.tasks, 'retry', (_kind: 'sync' | 'backtest', key: unknown) => ({ id: key }))
+  assert.equal(quant.tasks.resumeDailyClose(makeDate(3)), null)
+  assert.equal(quant.tasks.resumeDailyClose(makeDate(4))?.id, waiting.id)
+  assert.equal(retry.mock.callCount(), 1)
+})
+test('adjacent daily dump ranges reuse existing history and missing cashflow valuations use disclosed data', async (t) => {
+  const { quant } = await fixture(t)
+  const repo = quant.repository
+  await repo.saveCoverage('dump', 'all', makeDate(1), makeDate(5))
+  await repo.saveCoverage('dump', 'all', makeDate(6), makeDate(9))
+  assert.equal(await repo.contiguousCoverage('dump', 'all', makeDate(2), makeDate(9)), true)
+  assert.equal(await repo.contiguousCoverage('dump', 'all', makeDate(2), makeDate(10)), false)
+  const code = '000001.SZ'
+  await repo.saveDaily([{ ...bar(code, 2, 10), pcf: null }, { ...bar(code, 3, 11), pcf: null }])
+  await repo.run('INSERT INTO cashflows VALUES (?,?,?,?,?)', [code, '2024-09-30', makeDate(2), 1e9, 1e9])
+  await repo.fillCashflowValuations(makeDate(2), makeDate(3))
+  assert.deepEqual((await repo.daily(code, makeDate(2), makeDate(3))).map((row) => row.pcf), [null, 9])
+})
 test('nested strategies, factor comparisons, missing values and weighted ranks', () => {
   const row = (code: string, pe: number | null, ma5: number, ma20: number): FactorRow => ({
     code,

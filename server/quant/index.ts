@@ -11,6 +11,7 @@ import {
   tailStrategy,
   type BacktestParams,
   type StrategyDefinition,
+  type SyncParams,
   type TailResult,
 } from '../../shared/quant.js'
 import { QuantRepository } from './repository.js'
@@ -272,13 +273,22 @@ export class Quant {
       if (!previous || this.tasks.list('sync').some((r) => ['running', 'queued'].includes(r.status))) return
       const configured = this.db.read('quant-daily-sync')
       const codes = configured?.codes ?? []
+      const kinds = configured?.kinds?.length ? configured.kinds : ['daily']
+      const resumed = this.tasks.resumeDailyClose(day)
+      if (resumed) {
+        const requested = resumed.params as SyncParams
+        const coversCodes = !requested.codes.length || (codes.length > 0 && codes.every((code: string) => requested.codes.includes(code)))
+        if (coversCodes && kinds.every((kind: SyncParams['kinds'][number]) => requested.kinds.includes(kind)))
+          this.db.save('quant-daily-day', { day })
+        return
+      }
       const start =
         previous < day ? new Date(Date.parse(previous) + 86400000).toISOString().slice(0, 10) : day
       this.tasks.create('sync', {
         start,
         end: day,
         codes,
-        kinds: configured?.kinds?.length ? configured.kinds : ['daily'],
+        kinds,
       })
       this.db.save('quant-daily-day', { day })
       return

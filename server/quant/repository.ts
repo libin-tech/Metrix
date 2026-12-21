@@ -226,6 +226,39 @@ export class QuantRepository {
       )
     )[0]
   }
+  async missingHistoricalIndustryDays(start: string, end: string) {
+    return (await this.read<{ date: string }>(
+      `SELECT DISTINCT d.date FROM daily d WHERE d.tradable AND d.date BETWEEN ? AND ?
+      AND (ends_with(d.code,'.SH') OR ends_with(d.code,'.SZ'))
+      AND NOT EXISTS(SELECT 1 FROM historical_industries h WHERE h.code=d.code AND h.day<=d.date
+        AND (h.validUntil IS NULL OR h.validUntil>=d.date)) ORDER BY d.date DESC`, [start, end],
+    )).map((row) => row.date)
+  }
+  fillHistoricalIndustryGaps(rows: { code: string; day: string; industry: string; validUntil: string; source: string }[]) {
+    return this.write(
+      'historical_industries',
+      ['code', 'day', 'industry', 'validUntil', 'source'],
+      rows.map((row) => [row.code, row.day, row.industry, row.validUntil, row.source]),
+      `INSERT INTO historical_industries (code,day,industry,validUntil,source)
+      SELECT d.code,d.date,s.industry,d.date,s.source FROM daily d JOIN staging s
+        ON d.code=s.code AND d.date BETWEEN s.day AND s.validUntil
+      WHERE d.tradable AND NOT EXISTS(SELECT 1 FROM historical_industries h WHERE h.code=d.code AND h.day<=d.date
+        AND (h.validUntil IS NULL OR h.validUntil>=d.date))
+      QUALIFY row_number() OVER(PARTITION BY d.code,d.date ORDER BY s.day DESC)=1`,
+    )
+  }
+  fillDelistingIndustryGaps(start: string, end: string) {
+    return this.run(`INSERT INTO historical_industries (code,day,industry,validUntil,source)
+      SELECT d.code,d.date,h.industry,d.date,h.source||' / delisting-period continuation' FROM daily d
+      JOIN instruments i ON i.code=d.code AND i.delisted IS NOT NULL AND d.date<=i.delisted
+      JOIN LATERAL (SELECT industry,source,coalesce(validUntil,day) AS finish FROM historical_industries
+        WHERE code=d.code AND day<=d.date ORDER BY day DESC LIMIT 1) h ON true
+      WHERE d.tradable AND d.date BETWEEN ? AND ? AND d.date>h.finish
+      AND date_diff('day',try_cast(h.finish AS DATE),try_cast(i.delisted AS DATE)) BETWEEN 1 AND 60
+      AND NOT EXISTS(SELECT 1 FROM historical_industries k WHERE k.code=d.code AND k.day>h.finish)
+      AND NOT EXISTS(SELECT 1 FROM historical_industries k WHERE k.code=d.code AND k.day<=d.date
+        AND (k.validUntil IS NULL OR k.validUntil>=d.date))`, [start, end])
+  }
   async meta() {
     return this.read<StockMeta>(`SELECT i.*, c.industry,c.concept FROM instruments i
       LEFT JOIN LATERAL (SELECT industry,concept FROM classifications WHERE code=i.code ORDER BY day DESC LIMIT 1) c ON true`)
@@ -415,6 +448,21 @@ export class QuantRepository {
         )
       ).map((row) => row.code),
     )
+  }
+  async marketValuationGaps(start: string, end: string) {
+    return new Set((await this.read<{ code: string }>(
+      `SELECT DISTINCT code FROM daily WHERE date BETWEEN ? AND ? AND tradable
+       AND (floatCap IS NULL OR marketCap IS NULL OR
+        ((pe IS NULL OR pb IS NULL OR ps IS NULL) AND NOT contains(source,'Eastmoney')))`,
+      [start, end],
+    )).map((row) => row.code))
+  }
+  async fillCashflowValuations(start: string, end: string) {
+    await this.run(`UPDATE daily SET pcf=s.pcf,factors='{}',source=daily.source||' / historical cashflow valuation'
+      FROM (SELECT d.code,d.date,d.marketCap*1e8/cf.ttm AS pcf FROM daily d
+      JOIN LATERAL (SELECT ttm FROM cashflows WHERE code=d.code AND disclosed<d.date ORDER BY period DESC,disclosed DESC LIMIT 1) cf ON true
+      WHERE d.date BETWEEN ? AND ? AND d.tradable AND d.pcf IS NULL AND d.marketCap>0 AND cf.ttm<>0) s
+      WHERE daily.code=s.code AND daily.date=s.date AND isfinite(s.pcf)`, [start, end])
   }
   async reconstructCapitalValuations(codes: string[], start: string, end: string) {
     if (!codes.length) return new Map<string, { code: string; expected: number; complete: number }>()
@@ -919,6 +967,25 @@ export class QuantRepository {
       ).map((row) => row.code),
     )
   }
+  async dailySupplementGaps(start: string, end: string) {
+    return new Set(
+      (
+        await this.read<{ code: string }>(
+          `SELECT DISTINCT code FROM daily WHERE date BETWEEN ? AND ? AND tradable
+          AND (isSt IS NULL OR turnoverRate IS NULL)`,
+          [start, end],
+        )
+      ).map((row) => row.code),
+    )
+  }
+  async missingStatusDays(start: string, end: string) {
+    return (await this.read<{ date: string }>(
+      `SELECT DISTINCT d.date FROM daily d WHERE d.date BETWEEN ? AND ? AND d.tradable AND d.isSt IS NULL
+       AND NOT EXISTS (SELECT 1 FROM sync_coverage c WHERE c.kind='industry-history' AND c.code='all'
+         AND c.start<=d.date AND c.finish>=d.date) ORDER BY d.date`,
+      [start, end],
+    )).map((row) => row.date)
+  }
   async saveStatusIntervals(
     rows: {
       code: string
@@ -1040,6 +1107,19 @@ export class QuantRepository {
       'SELECT 1 FROM sync_coverage WHERE kind=? AND code=? AND start<=? AND finish>=? LIMIT 1',
       [kind, code, start, end],
     )
+  }
+  async contiguousCoverage(kind: string, code: string, start: string, end: string) {
+    const intervals = await this.read<{ start: string; finish: string }>(
+      'SELECT start,finish FROM sync_coverage WHERE kind=? AND code=? AND finish>=? AND start<=? ORDER BY start,finish',
+      [kind, code, start, end],
+    )
+    let next = start
+    for (const interval of intervals) {
+      if (interval.start > next) break
+      if (interval.finish >= end) return true
+      if (interval.finish >= next) next = new Date(Date.parse(interval.finish) + 86400000).toISOString().slice(0, 10)
+    }
+    return false
   }
   saveCoverage(kind: string, code: string, start: string, end: string) {
     return this.write('sync_coverage', ['kind', 'code', 'start', 'finish'], [[kind, code, start, end]])

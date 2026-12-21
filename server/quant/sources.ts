@@ -291,41 +291,12 @@ export class QuantSources {
     }
     const historical = async () => {
       const aliases = await this.repository.instrumentAliases()
+      const codes = new Set(membership.keys())
       for (const asOf of snapshots) {
         signal.throwIfAborted()
         if (!(await this.repository.coverage('industry-history', 'all', asOf, asOf)).length) {
           try {
-            const rows = await cnindexMarketIndustry(asOf, signal)
-            const known = [
-              ...new Map(
-                rows.map((row) => {
-                  const code = aliases.get(row.code) ?? row.code
-                  return [code, { ...row, code }]
-                }),
-              ).values(),
-            ].filter((row) => membership.has(row.code))
-            requireValue(known.length, '国证指数历史行业缺失', 502)
-            await this.repository.saveOfficialIndustryHistory(
-              known.map((row) => ({
-                code: row.code,
-                day: asOf,
-                industry: row.industry,
-                validUntil: asOf,
-                source: 'CNIndex historical industry',
-              })),
-              known.map((row) => ({
-                code: row.code,
-                start: asOf,
-                finish: asOf,
-                name: row.name,
-                isSt: isRiskName(row.name),
-                source: 'CNIndex daily name history',
-              })),
-              [asOf],
-            )
-            await this.repository.saveOfficialPe(
-              known.flatMap((row) => (row.pe != null ? [{ code: row.code, date: asOf, pe: row.pe }] : [])),
-            )
+            await this.officialIndustryOn(asOf, codes, aliases, signal)
           } catch (error) {
             signal.throwIfAborted()
             if (!this.baoAvailable) {
@@ -340,20 +311,9 @@ export class QuantSources {
             }
             try {
               const rows = await baoStockIndustryAt(asOf)
-              const values = rows.flatMap(([update, symbol, _name, industry]) =>
-                validDate(update) && update <= asOf && industry && /^(sh|sz|bj)\.\d{6}$/.test(symbol)
-                  ? [
-                      {
-                        code: symbol.slice(3) + '.' + symbol.slice(0, 2).toUpperCase(),
-                        day: asOf,
-                        industry,
-                        validUntil: asOf,
-                      },
-                    ]
-                  : [],
-              )
+              const values = this.baoIndustryRows(rows, asOf, codes, aliases)
               requireValue(values.length, '历史行业缺失', 502)
-              await this.repository.saveHistoricalIndustries(values)
+              await this.repository.fillHistoricalIndustryGaps(values)
               await this.repository.saveCoverage('industry-history', 'all', asOf, asOf)
             } catch (cause) {
               signal.throwIfAborted()
@@ -369,6 +329,8 @@ export class QuantSources {
       }
     }
     await Promise.all([current(), historical()])
+    await this.repository.fillDelistingIndustryGaps(start, end)
+    await this.completeHistoricalIndustries(start, end, new Set(membership.keys()), signal)
     const industryGaps = await this.repository.historicalIndustryGaps(start, end)
     if (industryGaps.sessions)
       errors.push({
@@ -376,7 +338,51 @@ export class QuantSources {
         kind: 'metadata',
         message: `${industryGaps.stocks} 只股票的 ${industryGaps.sessions} 个历史交易日行业归属待核实`,
       })
-    return errors
+    return industryGaps.sessions ? errors : errors.filter((error) => !validDate(error.code))
+  }
+  private baoIndustryRows(rows: string[][], asOf: string, codes: Set<string>, aliases: Map<string, string>) {
+    return rows.flatMap(([update, symbol, _name, industry]) => {
+      if (!validDate(update) || update > asOf || !industry || !/^(sh|sz|bj)\.\d{6}$/.test(symbol)) return []
+      const original = symbol.slice(3) + '.' + symbol.slice(0, 2).toUpperCase()
+      const code = aliases.get(original) ?? original
+      const name = industry.replace(/^[A-Z]\d{2}\s*/, '').trim()
+      if (!codes.has(code) || !name) return []
+      return [{ code, day: update, industry: name, validUntil: asOf, source: 'BaoStock historical CSRC industry' }]
+    })
+  }
+  private async completeHistoricalIndustries(start: string, end: string, codes: Set<string>, signal: AbortSignal) {
+    if (!this.baoAvailable) return
+    const aliases = await this.repository.instrumentAliases()
+    const days = await this.repository.missingHistoricalIndustryDays(start, end)
+    let coveredFrom = '9999-12-31'
+    for (const day of days) {
+      if (day >= coveredFrom) continue
+      signal.throwIfAborted()
+      try {
+        const rows = this.baoIndustryRows(await baoStockIndustryAt(day), day, codes, aliases)
+        requireValue(rows.length, '历史行业缺失', 502)
+        await this.repository.fillHistoricalIndustryGaps(rows)
+        coveredFrom = rows.reduce((latest, row) => row.day > latest ? row.day : latest, '')
+      } catch (error) {
+        signal.throwIfAborted()
+        this.db.logs.background('quant-sync', error, 'warn')
+        break
+      }
+    }
+  }
+  private async officialIndustryOn(day: string, codes: Set<string>, aliases: Map<string, string>, signal: AbortSignal) {
+    const rows = await cnindexMarketIndustry(day, signal)
+    const known = [...new Map(rows.map((row) => {
+      const code = aliases.get(row.code) ?? row.code
+      return [code, { ...row, code }]
+    })).values()].filter((row) => codes.has(row.code))
+    requireValue(known.length, '国证指数历史行业缺失', 502)
+    await this.repository.saveOfficialIndustryHistory(
+      known.map((row) => ({ code: row.code, day, industry: row.industry, validUntil: day, source: 'CNIndex historical industry' })),
+      known.map((row) => ({ code: row.code, start: day, finish: day, name: row.name, isSt: isRiskName(row.name), source: 'CNIndex daily name history' })),
+      [day],
+    )
+    await this.repository.saveOfficialPe(known.flatMap((row) => row.pe != null ? [{ code: row.code, date: day, pe: row.pe }] : []))
   }
   private async downloadMarket(
     kind: 'daily-k' | 'daily-k-10d' | 'adjustment-factors',
@@ -418,7 +424,8 @@ export class QuantSources {
       const recent =
         latest &&
         Date.parse(end) - Date.parse(latest) < 7 * 86400000 &&
-        Date.parse(end) - Date.parse(start) < 7 * 86400000
+        (Date.parse(end) - Date.parse(start) < 7 * 86400000 ||
+          await this.repository.contiguousCoverage('dump', 'all', start, latest < end ? latest : end))
       await this.downloadMarket(recent ? 'daily-k-10d' : 'daily-k', dailyFile, signal)
       await this.downloadMarket('adjustment-factors', actionFile, signal)
       signal.throwIfAborted()
@@ -606,7 +613,11 @@ export class QuantSources {
       this.repository.dailyCodes(start, end),
       this.repository.coverageCodes('no-trading', start, end),
     ])
-    const missing = stocks.filter((stock) => !existing.has(stock.code) && !noTrading.has(stock.code))
+    const absent = stocks.filter((stock) => !existing.has(stock.code) && !noTrading.has(stock.code))
+    const suspended = absent.length ? await this.confirmedSuspensions(absent, start, end, signal) : new Set<string>()
+    const active = absent.filter((stock) => !suspended.has(stock.code))
+    const prelisting = active.length ? await this.confirmedPrelisting(active, start, end, signal) : new Set<string>()
+    const missing = active.filter((stock) => !prelisting.has(stock.code))
     const errors: { code: string; kind: string; message: string }[] = []
     const historyStart = new Date(Date.parse(start) - 550 * 86400000).toISOString().slice(0, 10)
     let offset = 0
@@ -673,6 +684,59 @@ export class QuantSources {
     await this.repository.applyStatusIntervals()
     return errors
   }
+  private async confirmedSuspensions(stocks: StockMeta[], start: string, end: string, signal: AbortSignal) {
+    const codes = new Set(stocks.map((stock) => stock.code))
+    const confirmed = new Set<string>()
+    try {
+      const rows = await marketReport('RPT_CUSTOM_SUSPEND_DATA_INTERFACE', {
+        filter: `(MARKET="全部")(DATETIME='${end}')`,
+        sortColumns: 'SUSPEND_START_DATE,SECURITY_CODE', sortTypes: '-1,1', pageSize: 500,
+      }, signal)
+      const aliases = await this.repository.instrumentAliases()
+      for (const row of rows) {
+        const code = aliases.get(row.SECUCODE) ?? row.SECUCODE
+        const from = String(row.SUSPEND_START_TIME ?? '')
+        const until = row.SUSPEND_END_TIME ? String(row.SUSPEND_END_TIME) : null
+        if (codes.has(code) && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(from) &&
+          from <= `${start} 09:30:00` && (until ? until >= `${end} 15:00:00` : row.SUSPEND_EXPIRE === '连续停牌'))
+          confirmed.add(code)
+      }
+      await this.repository.saveCoverageBatch('no-trading', [...confirmed], start, end)
+    } catch (error) {
+      signal.throwIfAborted()
+      this.db.logs.background('quant-sync', error, 'warn')
+    }
+    return confirmed
+  }
+  private async confirmedPrelisting(stocks: StockMeta[], start: string, end: string, signal: AbortSignal) {
+    const confirmed = new Set<string>()
+    const candidates = stocks.filter((stock) => !stock.listed || stock.listed > end)
+    for (let offset = 0; offset < candidates.length; offset += 100) {
+      const batch = candidates.slice(offset, offset + 100)
+      const codes = new Set(batch.map((stock) => stock.code))
+      try {
+        const rows = await marketReport('RPTA_APP_IPOAPPLY', {
+          columns: 'SECUCODE,SECURITY_CODE,APPLY_DATE,LISTING_DATE,SELECT_LISTING_DATE,OPEN_DATE,UP_DATE',
+          filter: `(SECURITY_CODE in (${batch.map((stock) => `"${stock.code.slice(0, 6)}"`).join(',')}))`,
+          sortColumns: 'APPLY_DATE,SECURITY_CODE', sortTypes: '-1,1', pageSize: 500,
+        }, signal)
+        for (const row of rows) {
+          if (!codes.has(row.SECUCODE)) continue
+          const listed = datePart(row.LISTING_DATE), applied = datePart(row.APPLY_DATE), updated = datePart(row.UP_DATE)
+          const waitingForListing = !listed && !row.OPEN_DATE && !row.SELECT_LISTING_DATE &&
+            /^\d{4}-\d{2}-\d{2}$/.test(applied) &&
+            (applied > end || (updated >= end && Date.parse(date()) - Date.parse(applied) <= 90 * 86400000))
+          if (listed > end || waitingForListing) confirmed.add(row.SECUCODE)
+        }
+      } catch (error) {
+        signal.throwIfAborted()
+        this.db.logs.background('quant-sync', error, 'warn')
+        break
+      }
+    }
+    await this.repository.saveCoverageBatch('no-trading', [...confirmed], start, end)
+    return confirmed
+  }
   private async confirmNoTrading(
     stock: StockMeta,
     bars: DailyBar[],
@@ -727,7 +791,7 @@ export class QuantSources {
           pe: parseNumber(row.PE_TTM),
           pb: parseNumber(row.PB_MRQ),
           ps: parseNumber(row.PS_TTM),
-          pcf: null,
+          pcf: parseNumber(row.PCF_OCF_TTM),
           floatCap: floatCap != null && floatCap > 0 ? floatCap / 1e8 : null,
           marketCap: marketCap != null && marketCap > 0 ? marketCap / 1e8 : null,
           isSt: null,
@@ -746,7 +810,7 @@ export class QuantSources {
       'RPT_VALUEANALYSIS_DET',
       {
         columns:
-          'SECUCODE,TRADE_DATE,CLOSE_PRICE,PE_TTM,PB_MRQ,PS_TTM,TOTAL_MARKET_CAP,NOTLIMITED_MARKETCAP_A',
+          'SECUCODE,TRADE_DATE,CLOSE_PRICE,PE_TTM,PB_MRQ,PS_TTM,PCF_OCF_TTM,TOTAL_MARKET_CAP,NOTLIMITED_MARKETCAP_A',
         filter: `(SECURITY_CODE="${stock.code.slice(0, 6)}")(TRADE_DATE>='${start}')(TRADE_DATE<='${end}')`,
         sortColumns: 'TRADE_DATE',
         sortTypes: '1',
@@ -798,11 +862,9 @@ export class QuantSources {
     const [covered, noTrading, gapCodes] = await Promise.all([
       this.repository.coverageCodes('market-valuation', start, end),
       this.repository.coverageCodes('no-trading', start, end),
-      this.repository.capitalValuationGaps(start, end),
+      this.repository.marketValuationGaps(start, end),
     ])
-    const missing = stocks.filter(
-      (stock) => (!covered.has(stock.code) || gapCodes.has(stock.code)) && !noTrading.has(stock.code),
-    )
+    const missing = stocks.filter((stock) => gapCodes.has(stock.code) && !noTrading.has(stock.code))
     let offset = 0,
       completed = stocks.length - missing.length
     const errors: { code: string; kind: string; message: string }[] = []
@@ -860,6 +922,7 @@ export class QuantSources {
       }
     }
     await Promise.all(Array.from({ length: 3 }, worker))
+    await this.repository.fillCashflowValuations(start, end)
     return errors
   }
   private async eastmoneyKlines(
@@ -1350,20 +1413,22 @@ export class QuantSources {
     signal: AbortSignal,
     progress: (done: number) => void,
   ) {
+    const dailyGaps = kind === 'daily' ? await this.repository.dailySupplementGaps(start, end) : null
+    const covered = dailyGaps ? null : await this.repository.coverageCodes(kind, start, end)
+    const missing = stocks.filter((stock) => dailyGaps ? dailyGaps.has(stock.code) : !covered!.has(stock.code))
+    let completed = stocks.length - missing.length,
+      offset = 0
+    progress(completed)
+    if (!missing.length) return []
     if (!this.baoAvailable) {
       const errors =
         kind === 'daily'
-          ? await this.completeHistoricalStatus(stocks, start, end, signal)
+          ? await this.finishDailySupplement(missing, start, end, signal, [])
           : [{ code: 'ALL', kind, message: 'BaoStock 匿名访问受限，部分历史分钟待补齐' }]
       progress(stocks.length)
       return errors
     }
-    const covered = await this.repository.coverageCodes(kind, start, end)
     const errors: { code: string; kind: string; message: string }[] = []
-    const missing = stocks.filter((stock) => !covered.has(stock.code))
-    let completed = stocks.length - missing.length,
-      offset = 0
-    progress(completed)
     const worker = async () => {
       while (offset < missing.length) {
         signal.throwIfAborted()
@@ -1410,6 +1475,7 @@ export class QuantSources {
           // Retry the unprocessed symbols using a fresh connection.
           for (const stock of batch.slice(index)) {
             signal.throwIfAborted()
+            if (!this.baoAvailable) break
             try {
               const raw = await withBaoStock((query) =>
                 baoHistory(
@@ -1449,11 +1515,31 @@ export class QuantSources {
       }
     }
     await Promise.all(Array.from({ length: 3 }, worker))
+    if (kind === 'daily') {
+      const remaining = await this.finishDailySupplement(missing, start, end, signal, errors)
+      progress(stocks.length)
+      return remaining
+    }
     if (!this.baoAvailable) {
       progress(stocks.length)
       errors.push({ code: 'ALL', kind, message: 'BaoStock 匿名访问受限，历史状态数据待数据源恢复后补齐' })
     }
     return errors
+  }
+  private async finishDailySupplement(
+    stocks: StockMeta[], start: string, end: string, signal: AbortSignal,
+    errors: { code: string; kind: string; message: string }[],
+  ) {
+    const statusGaps = await this.repository.statusHistoryGaps(start, end)
+    if (stocks.some((stock) => statusGaps.has(stock.code)))
+      await this.completeHistoricalStatus(stocks, start, end, signal)
+    const remaining = await this.repository.dailySupplementGaps(start, end)
+    const failures = new Map(errors.map((error) => [error.code, error]))
+    return stocks.filter((stock) => remaining.has(stock.code)).map((stock) => ({
+      code: stock.code,
+      kind: 'daily',
+      message: failures.get(stock.code)?.message ?? '历史风险警示状态或换手率待补齐',
+    }))
   }
   private async completeHistoricalStatus(
     stocks: StockMeta[],
@@ -1463,7 +1549,25 @@ export class QuantSources {
   ) {
     const errors: { code: string; kind: string; message: string }[] = []
     try {
-      await this.historicalSzStatus(stocks, start, end, signal)
+      await this.repository.applyStatusIntervals()
+      const gaps = await this.repository.statusHistoryGaps(start, end)
+      if (!stocks.some((stock) => gaps.has(stock.code))) return []
+      const all = await this.repository.meta()
+      const codes = new Set(all.map((stock) => stock.code))
+      const aliases = await this.repository.instrumentAliases()
+      for (const day of await this.repository.missingStatusDays(start, end)) {
+        signal.throwIfAborted()
+        try {
+          await this.officialIndustryOn(day, codes, aliases, signal)
+        } catch (error) {
+          signal.throwIfAborted()
+          this.db.logs.background('quant-sync', error, 'warn')
+          break
+        }
+      }
+      const unresolved = await this.repository.statusHistoryGaps(start, end)
+      if (stocks.some((stock) => unresolved.has(stock.code) && stock.code.endsWith('.SZ')))
+        await this.historicalSzStatus(all, start, end, signal)
       await this.historicalSinaStatus(stocks, start, end, signal)
     } catch (error) {
       signal.throwIfAborted()

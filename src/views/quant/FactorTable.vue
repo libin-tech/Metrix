@@ -6,7 +6,7 @@
       :loading="loading"
       row-key="code"
       size="small"
-      :pagination="paginated ? { pageSize: 20, showSizeChanger: true } : false"
+      :pagination="paginated ? { defaultPageSize: 20, showSizeChanger: true } : false"
       :scroll="{ x: 'max-content' }"
     >
       <template #bodyCell="{ column, record }">

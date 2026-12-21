@@ -1,4 +1,4 @@
-import { date, reason, requireValue } from '../core.js'
+import { date, reason, requireValue, stamp } from '../core.js'
 import type { Entity, Store } from '../store.js'
 import { isAShare, type QuantSources } from './sources.js'
 import type { QuantRepository } from './repository.js'
@@ -68,6 +68,11 @@ export class QuantTasks {
     })
     this.dispatch()
     return updated
+  }
+  resumeDailyClose(day: string) {
+    const waiting = this.db.list(syncKind).find((row) => row.status === 'partial' &&
+      row.params.end === day && row.result?.waitingForDailyClose === true)
+    return waiting ? this.retry('sync', waiting.id) : null
   }
   async remove(kind: 'sync' | 'backtest', key: unknown) {
     const row = this.db.get(kind === 'sync' ? syncKind : backtestKind, key)
@@ -139,10 +144,26 @@ export class QuantTasks {
     }
   }
   private async sync(
-    params: SyncParams,
+    requested: SyncParams,
     signal: AbortSignal,
     progress: (done: number, total: number, stage?: string) => void,
   ) {
+    const errors: { code: string; kind: string; message: string }[] = []
+    let params = requested
+    let waitingForDailyClose = false
+    const today = date()
+    if (requested.kinds.includes('daily') && requested.end === today && stamp().slice(11, 16) < '18:00') {
+      const calendar = await this.sources.calendar().catch(() => null)
+      const weekday = new Date(today).getUTCDay()
+      const tradingToday = calendar ? calendar.trading?.includes(today) : weekday > 0 && weekday < 6
+      if (tradingToday) {
+        waitingForDailyClose = true
+        const closed = calendar?.trading?.filter((day: string) => day < today).sort().at(-1) ?? date(Date.now() - 86400000)
+        errors.push({ code: 'ALL', kind: 'daily', message: `当日历史日线等待收盘后同步，当前历史范围截至 ${closed}` })
+        params = { ...requested, end: closed }
+        if (params.start > params.end) return { stocks: 0, errors, total: 0, waitingForDailyClose }
+      }
+    }
     const all = await this.sources.instruments()
     const selected = params.codes.length
       ? params.codes.map(
@@ -156,7 +177,6 @@ export class QuantTasks {
         (!stock.listed || stock.listed <= params.end) && (!stock.delisted || stock.delisted >= params.start),
     )
     requireValue(stocks.length, '请先同步标的列表或选择股票', 409)
-    const errors: { code: string; kind: string; message: string }[] = []
     const handlers = {
       daily: async (stock: StockMeta) => {
         const lookback = await this.repo.daily(
@@ -186,10 +206,12 @@ export class QuantTasks {
     const metadata = params.kinds.includes('metadata')
     const kinds = params.kinds.filter((kind): kind is keyof typeof handlers => kind !== 'metadata')
     progress(0, stocks.length * kinds.length + Number(metadata), bulk ? 'dump' : 'metadata')
-    if (bulk && !(await this.repo.coverage('dump', 'all', params.start, params.end)).length) {
+    let dumpCovered = bulk && await this.repo.contiguousCoverage('dump', 'all', params.start, params.end)
+    if (bulk && !dumpCovered) {
       try {
         await this.sources.marketDump(params.start, params.end, signal)
         await this.repo.saveCoverage('dump', 'all', params.start, params.end)
+        dumpCovered = true
         const known = await this.repo.meta()
         stocks = known.filter(
           (stock) =>
@@ -262,9 +284,7 @@ export class QuantTasks {
       if (
         !params.codes.length &&
         (kind === 'minutes' ||
-          (kind === 'daily' &&
-            bulk &&
-            (await this.repo.coverage('dump', 'all', params.start, params.end)).length))
+          (kind === 'daily' && dumpCovered))
       ) {
         const latest = await this.repo.latestDay()
         if (kind === 'daily' && latest) {
@@ -297,23 +317,23 @@ export class QuantTasks {
               total,
               kind,
             )
-          const results = await Promise.all([
-            this.sources.marketHistory(kind, stocks, params.start, params.end, signal, (done) => {
-              historical = done
-              update()
-            }),
-            this.sources.marketValuationHistory(stocks, params.start, params.end, signal, (done) => {
-              valuations = done
-              update()
-            }),
-            this.sources.restoreMissingDaily(stocks, params.start, params.end, signal, (done, steps) => {
-              restored = done
-              restoreTotal = steps
-              update()
-            }),
-          ])
+          const priceErrors = await this.sources.restoreMissingDaily(stocks, params.start, params.end, signal, (done, steps) => {
+            restored = done
+            restoreTotal = steps
+            update()
+          })
+          const valuationErrors = await this.sources.marketValuationHistory(stocks, params.start, params.end, signal, (done) => {
+            valuations = done
+            update()
+          })
+          const historyErrors = await this.sources.marketHistory(kind, stocks, params.start, params.end, signal, (done) => {
+            historical = done
+            update()
+          })
           const noTrading = await this.repo.coverageCodes('no-trading', params.start, params.end)
-          errors.push(...results.flat().filter((error) => !noTrading.has(error.code)))
+          const valuationGaps = await this.repo.marketValuationGaps(params.start, params.end)
+          errors.push(...[...priceErrors, ...valuationErrors.filter((error) => valuationGaps.has(error.code)), ...historyErrors]
+            .filter((error) => !noTrading.has(error.code)))
         } else {
           const recent = Date.parse(params.end) - Date.parse(params.start) <= 30 * 86400000
           const result = recent
@@ -352,7 +372,7 @@ export class QuantTasks {
         progress(++count, total, kind)
       }
     }
-    return { stocks: stocks.length, errors, total }
+    return { stocks: stocks.length, errors, total, waitingForDailyClose }
   }
   async close() {
     this.closed = true
