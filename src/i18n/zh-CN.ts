@@ -662,6 +662,7 @@ export default {
   homeDesk: {
     cachedSnapshot: '显示缓存数据',
     connectionClosed: '已收盘',
+    connectionCalendarPending: '交易日历待确认',
     connectionConnecting: '正在连接',
     connectionConnected: '推送已连接',
     connectionReconnecting: '连接中断，正在重连',

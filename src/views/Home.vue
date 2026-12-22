@@ -186,7 +186,6 @@ const marketDashboardWebSocketPath = '/api/ws/market-dashboard'
 const marketDashboardWebSocketReconnectInterval = 5 * 1000
 const knownClose = readKnownClosingSession()
 const closeDay = ref(knownClose?.day ?? null)
-let closeResumeAt = knownClose?.resumeAt ?? 0
 const marketDashboardConnectionState = ref('Connecting')
 let marketDashboardSocket = null
 let marketDashboardTimer = null
@@ -280,9 +279,8 @@ const scheduleConnection = delay => {
   }, delay)
 }
 const pauseUntilOpen = snapshot => {
-  marketDashboardConnectionState.value = 'Closed'
+  marketDashboardConnectionState.value = snapshot.calendarPending ? 'CalendarPending' : 'Closed'
   closeDay.value = snapshot.day
-  closeResumeAt = snapshot.resumeAt
   const socket = marketDashboardSocket
   marketDashboardSocket = null
   socket?.close()
@@ -301,10 +299,6 @@ const connectMarketDashboardSocket = () => {
     showingCachedOverview.value = !!savedOverview && savedOverview.close?.day !== saved.day
     showingCachedInsights.value = !!savedInsights && savedInsights.close?.day !== saved.day
     return pauseUntilOpen(saved)
-  }
-  if (closeResumeAt && Date.now() >= closeResumeAt) {
-    closeDay.value = ''
-    closeResumeAt = 0
   }
   const socket = new WebSocket(getMarketDashboardWebSocketUrl())
   marketDashboardSocket = socket
@@ -327,7 +321,6 @@ const connectMarketDashboardSocket = () => {
       applyDashboardSection(type, data, close, cacheable, preview, fallback)
       if (preview) return
       closeDay.value = close?.day ?? ''
-      closeResumeAt = close?.resumeAt ?? 0
       closing[type] = cacheable || retryAt === null ? close?.day : undefined
       if (close && closing.overview === close.day && closing.insights === close.day) {
         savePausedSession(close)

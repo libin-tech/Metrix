@@ -6,8 +6,9 @@ import type { Store } from '../store.js'
 import { symbol, ticker, unique, type Fuyao } from './fuyao.js'
 import { cached, intraday, valuation, pools, pool, popularity, leaders } from './sources.js'
 import { closingSession, closeTime, HomeCache, type HomeLoadResult } from './home.js'
+import { calendarThrough, tradingDays } from './calendar.js'
 import { Rotation } from './rotation.js'
-import { turnoverHistory } from './baostock.js'
+import { tradeCalendar, turnoverHistory } from './baostock.js'
 import type { Portfolio } from '../portfolio.js'
 
 const codes = ['000001.SH', '399001.SZ', '399006.SZ', '000688.SH', '000300.SH']
@@ -68,7 +69,7 @@ export class Market {
     private portfolio: Portfolio,
   ) {
     this.rotation = new Rotation(db, fu)
-    this.home = new HomeCache(db, () => this.calendar())
+    this.home = new HomeCache(db, () => this.homeCalendar())
   }
   reset() {
     this.fu.reset()
@@ -215,12 +216,32 @@ export class Market {
     this.db.save('indices', { period, data: results })
     return results
   }
+  private saveCalendar(result: Row) {
+    const old = this.db.read('calendar')
+    const oldThrough = calendarThrough(old)
+    const through = calendarThrough(result) ?? result.day
+    const merged = {
+      ...old,
+      ...result,
+      rowsDay: result.rows ? result.day : old?.rowsDay ?? (old?.rows ? old.day : undefined),
+    }
+    const extended = oldThrough && oldThrough > through ? {
+      ...merged,
+      through: oldThrough,
+      futureTrading: [...result.futureTrading, ...[...tradingDays(old)].filter(day => day > through)].sort(),
+    } : merged
+    this.db.save('calendar', extended)
+    return extended
+  }
+  private async homeCalendar() {
+    const result = await cached('trade-calendar:' + date(), tradeCalendar, 3600000)
+    return this.saveCalendar(result)
+  }
   async calendar(): Promise<Row> {
     const old = this.db.read('calendar')
-    if (old?.day === date()) return old
+    if (old && (old.rowsDay ?? old.day) === date() && old.rows?.length && Array.isArray(old.futureTrading) && old.through) return old
     const result = await cached('calendar:' + date(), turnoverHistory, 3600000)
-    this.db.save('calendar', result)
-    return result
+    return this.saveCalendar(result)
   }
   async turnover() {
     const [cal, indices] = await Promise.all([

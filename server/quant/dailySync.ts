@@ -1,5 +1,6 @@
 import type { DailySyncStatus, SyncParams } from '../../shared/quant.js'
 import { date, stamp, type Row } from '../core.js'
+import { calendarThrough, tradingDays } from '../market/calendar.js'
 import type { Store } from '../store.js'
 import type { QuantRepository } from './repository.js'
 import { dailySyncKey, type DailySyncAttempt, type QuantTasks } from './tasks.js'
@@ -15,9 +16,6 @@ function historyCutoff(now: number) {
 }
 const active = (task?: { status: string }) => task?.status === 'queued' || task?.status === 'running'
 const failed = (task?: { status: string }) => task?.status === 'failed' || task?.status === 'partial'
-const calendarThrough = (calendar?: Row): string | undefined =>
-  Array.isArray(calendar?.trading) ? calendar.through ?? calendar.day : undefined
-const tradingDays = (calendar?: Row) => new Set<string>([...(calendar?.trading ?? []), ...(calendar?.futureTrading ?? [])])
 const readySession = (calendar: Row | undefined, cutoff: string) =>
   [...tradingDays(calendar)].filter((day) => day <= cutoff).sort().at(-1)
 const syncedThrough = (previous: string, day?: string) => day && day < previous ? day : previous

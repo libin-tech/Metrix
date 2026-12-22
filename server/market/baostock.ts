@@ -91,13 +91,26 @@ export function baoMarketDay(day: string) {
   return withBaoStock(query => query('98', ['query_daily_history_k_AStock', 'anonymous', day]))
 }
 
+async function readTradingCalendar(query: (type: string, args: string[]) => Promise<string[][]>, start: string, today: string) {
+  const calendarQuery = (end: string) => query('33', ['query_trade_dates', 'anonymous', '1', '2000', start, end])
+  const calendar = await calendarQuery(date(Date.parse(today) + 31 * 86400000)).catch(() => calendarQuery(today))
+  const trading = calendar.filter(([day, v]) => day <= today && v === '1').map(r => r[0])
+  const futureTrading = calendar.filter(([day, v]) => day > today && v === '1').map(r => r[0])
+  const through = calendar.map(([day]) => day).sort().at(-1)
+  requireValue(through && through >= today && trading.length, '交易日历不完整', 502)
+  return { trading, day: today, futureTrading, through }
+}
+
+export function tradeCalendar() {
+  return withBaoStock(query => readTradingCalendar(query, date(Date.now() - 180 * 86400000), date()))
+}
+
 export async function turnoverHistory() {
   return withBaoStock(async (query) => {
     const id = 'anonymous',
       start = date(Date.now() - 180 * 86400000),
       today = date()
-    const calendarQuery = (end: string) => query('33', ['query_trade_dates', id, '1', '2000', start, end])
-    const calendar = await calendarQuery(date(Date.now() + 31 * 86400000)).catch(() => calendarQuery(today))
+    const calendar = await readTradingCalendar(query, start, today)
     const history = async (code: string) =>
       new Map(
         (
@@ -117,10 +130,7 @@ export async function turnoverHistory() {
       )
     const sh = await history('sh.000001'),
       sz = await history('sz.399001')
-    const trading = calendar.filter(([day, v]) => day <= today && v === '1').map((r) => r[0])
-    const futureTrading = calendar.filter(([day, v]) => day > today && v === '1').map((r) => r[0])
-    const through = calendar.map(([day]) => day).sort().at(-1)
-    const rows = trading
+    const rows = calendar.trading
       .filter((day) => day < today)
       .slice(-60)
       .map((day) => {
@@ -130,7 +140,7 @@ export async function turnoverHistory() {
         return { date: day, volume: Math.round(a[0] + b[0]), amount: Math.round(a[1] + b[1]) }
       })
     requireValue(rows.length === 60, '成交历史不完整', 502)
-    return { trading, rows, day: today, futureTrading, through }
+    return { ...calendar, rows }
   })
 }
 

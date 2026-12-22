@@ -813,7 +813,7 @@ test('home shares post-close snapshots across sockets, HTTP requests and the wee
   const day = '2026-12-18'
   let now = Date.parse(day + 'T14:59:00+08:00')
   t.mock.method(Date, 'now', () => now)
-  db.save('calendar', { day, trading: [day] })
+  db.save('calendar', { day, trading: [day], through: '2026-12-21', futureTrading: ['2026-12-21'] })
   t.mock.method(market.fu, 'configured', () => true)
   const quote = { tradeDate: day, asOf: day + ' 15:00:00' }
   t.mock.method(globalThis, 'fetch', async () => Response.json({}))
@@ -886,6 +886,66 @@ test('home uses the last trading day through a weekday holiday and the next pre-
   assert.deepEqual(closingSession(resumeAt - 1, calendar), { day, resumeAt })
   assert.equal(closingSession(resumeAt, calendar), null)
   assert.equal(closingSession(resumeAt + 2.5 * 3600000, calendar), null)
+})
+
+test('home skips a future-calendar holiday and weekend before the next trading session', async (t) => {
+  const { db } = await fixture(t)
+  const day = '2026-12-31'
+  const nextTradingDay = '2027-01-06'
+  const calendar = { day, trading: ['2026-12-30', day], through: '2027-01-08', futureTrading: [nextTradingDay, '2027-01-07'] }
+  const resumeAt = Date.parse(nextTradingDay + 'T09:30:00+08:00')
+  const closed = { day, resumeAt }
+  let now = Date.parse(day + 'T15:00:00+08:00')
+  t.mock.method(Date, 'now', () => now)
+  assert.deepEqual(closingSession(now, calendar), closed)
+  db.save('calendar', calendar)
+  const loadCalendar = t.mock.fn(async () => calendar)
+  const fetch = t.mock.fn(async () => ({ fundFlow: [{ code: '600000' }] }))
+  const home = new HomeCache(db, loadCalendar)
+  for (const when of ['2027-01-01T10:00:00+08:00', '2027-01-02T12:00:00+08:00', '2027-01-03T20:00:00+08:00', '2027-01-04T10:00:00+08:00', '2027-01-05T14:00:00+08:00', '2027-01-06T09:29:59+08:00']) {
+    now = Date.parse(when)
+    assert.deepEqual(closingSession(now, calendar), closed)
+    assert.deepEqual(await home.session(), closed)
+    assert.equal((await home.load('insights', closed, fetch)).retryAt, null)
+  }
+  assert.equal(fetch.mock.callCount(), 0, 'no market-data attempt is started during a non-trading day')
+  assert.equal(loadCalendar.mock.callCount(), 0, 'covered days do not refresh the calendar either')
+  now = resumeAt
+  assert.equal(await home.session(), null)
+  await home.load('insights', null, fetch)
+  assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('home waits for calendar confirmation when an unknown weekday could be a holiday', async (t) => {
+  const { db } = await fixture(t)
+  const day = '2026-12-31'
+  let now = Date.parse('2027-01-01T09:30:00+08:00')
+  t.mock.method(Date, 'now', () => now)
+  db.save('calendar', { day, trading: [day] })
+  let available = false
+  const calendar = { day: '2027-01-01', trading: [day], through: '2027-01-04', futureTrading: ['2027-01-04'] }
+  const loadCalendar = t.mock.fn(async () => {
+    if (!available) throw Error('calendar offline')
+    db.save('calendar', calendar)
+    return calendar
+  })
+  const fetch = t.mock.fn(async () => ({ fundFlow: [{ code: '600000' }] }))
+  const home = new HomeCache(db, loadCalendar)
+  const [pending, concurrent] = await Promise.all([home.session(), home.session()])
+  assert.deepEqual(pending, { day, resumeAt: now + 15 * 60000, calendarPending: true })
+  assert.deepEqual(concurrent, pending)
+  assert.equal((await home.load('insights', pending, fetch)).fallback, true)
+  assert.equal(loadCalendar.mock.callCount(), 1)
+  assert.equal(fetch.mock.callCount(), 0)
+  now = pending!.resumeAt
+  available = true
+  const resumeAt = Date.parse('2027-01-04T09:30:00+08:00')
+  assert.deepEqual(await home.session(), { day, resumeAt })
+  now = resumeAt
+  assert.equal(await home.session(), null)
+  assert.equal(loadCalendar.mock.callCount(), 2)
+  await home.load('insights', null, fetch)
+  assert.equal(fetch.mock.callCount(), 1)
 })
 
 test('home skips failed, empty and stale closing data and shares one in-flight fetch', async (t) => {

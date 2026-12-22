@@ -1,4 +1,4 @@
-export type ClosingSession = { day: string; resumeAt: number }
+export type ClosingSession = { day: string; resumeAt: number; calendarPending?: boolean }
 export const homeIndexHistoryRefreshMs = 10 * 60 * 1000
 export type DashboardSection = 'overview' | 'insights'
 type HomeData = Record<string, any>

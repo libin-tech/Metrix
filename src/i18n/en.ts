@@ -662,6 +662,7 @@ export default {
   homeDesk: {
     cachedSnapshot: 'Showing cached data',
     connectionClosed: 'Market closed',
+    connectionCalendarPending: 'Waiting for trading calendar',
     connectionConnecting: 'Connecting',
     connectionConnected: 'Live connection established',
     connectionReconnecting: 'Disconnected, reconnecting',

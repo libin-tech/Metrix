@@ -284,6 +284,22 @@ test('Home waits for both closing messages, restores on reload and reconnects at
   pausedReload.reconnect()
   assert.equal(pausedReload.sockets.length, 1)
   assert.equal(readClosingSession(), null)
+  assert.equal(pausedReload.closeDay(), day, 'chart stays on the closing day until the server confirms trading')
+  const holiday = { day, resumeAt: resumeAt + 86400000 }
+  const holidaySocket = pausedReload.sockets[0]
+  for (const type of ['overview', 'insights']) holidaySocket.onmessage({ data: JSON.stringify({
+    type, data: {}, close: holiday, fallback: true, retryAt: null, cacheable: false
+  }) })
+  assert.equal(pausedReload.state(), 'Closed')
+  assert.equal(pausedReload.closeDay(), day)
+  assert.equal(holidaySocket.closed, true)
+  now = holiday.resumeAt
+  pausedReload.reconnect()
+  pausedReload.sockets[1].onmessage({ data: JSON.stringify({
+    type: 'overview', data: { marketActivity: { up: 25 } }, close: null, cacheable: false
+  }) })
+  assert.equal(pausedReload.closeDay(), '')
+  assert.equal(pausedReload.up(), 25)
   pausedReload.unmount()
   clearHomeCache()
 })

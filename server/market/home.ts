@@ -1,6 +1,7 @@
 import { hasClosingHistory, hasMarketInsightsData, mergeHomeSection, type ClosingSession, type DashboardSection } from '../../shared/home.js'
 import { date, marketPeriod, type Row } from '../core.js'
 import type { Store } from '../store.js'
+import { calendarThrough, tradingDays } from './calendar.js'
 
 const dayMs = 86400000
 const open = (day: string) => Date.parse(day + 'T09:30:00+08:00')
@@ -9,11 +10,13 @@ const weekend = (ms: number) => [0, 6].includes(new Date(ms).getUTCDay())
 
 export function closingSession(now: number, calendar?: Row): ClosingSession | null {
   const today = date(now)
+  const through = calendarThrough(calendar)
+  const trading = tradingDays(calendar)
   let candidate = open(today)
   while (candidate > now || weekend(candidate)) candidate -= dayMs
   const day =
-    calendar?.day >= date(candidate)
-      ? (calendar?.trading?.findLast((d: string) => d <= date(candidate)) ?? date(candidate))
+    through && through >= date(candidate)
+      ? ([...trading].filter(d => d <= date(candidate)).sort().at(-1) ?? date(candidate))
       : date(candidate)
   if (day === today && now < closeTime(today)) return null
 
@@ -21,10 +24,20 @@ export function closingSession(now: number, calendar?: Row): ClosingSession | nu
   while (
     resumeAt <= now ||
     weekend(resumeAt) ||
-    (calendar?.day === date(resumeAt) && !calendar.trading.includes(date(resumeAt)))
+    (through && date(resumeAt) <= through && !trading.has(date(resumeAt)))
   )
     resumeAt += dayMs
   return { day, resumeAt }
+}
+
+function unconfirmedSession(now: number, calendar?: Row): ClosingSession {
+  const today = date(now)
+  const day = [...tradingDays(calendar)].filter(d => d < today).sort().at(-1) ??
+    closingSession(open(today) - 1, calendar)!.day
+  const resumeAt = now < open(today) ? open(today) :
+    now < closeTime(today) ? Math.min(now + 15 * 60000, closeTime(today)) :
+    closingSession(now, calendar)!.resumeAt
+  return { day, resumeAt, calendarPending: true }
 }
 
 type Section = DashboardSection | 'history'
@@ -50,6 +63,7 @@ const valid: Record<Section, (data: Row, day: string) => boolean> = {
 
 export class HomeCache {
   private pending = new Map<string, Promise<HomeLoadResult>>()
+  private pendingSession?: Promise<ClosingSession | null>
 
   private closed?: ClosingSession
 
@@ -63,9 +77,26 @@ export class HomeCache {
     if (this.closed && now < this.closed.resumeAt) return this.closed
     const saved = this.db.read('calendar')
     const session = closingSession(now, saved)
-    if (saved?.day >= (session?.day ?? date(now))) return session
+    const today = date(now)
+    const through = calendarThrough(saved) ?? ''
+    const covered = through >= today && (!session || through >= date(session.resumeAt) || session.day !== today)
+    if (weekend(open(today)) || covered) {
+      this.closed = session ?? undefined
+      return session
+    }
+    if (!this.pendingSession) this.pendingSession = this.refreshSession(saved)
+      .finally(() => { this.pendingSession = undefined })
+    return this.pendingSession
+  }
+
+  private async refreshSession(saved?: Row) {
     const fresh = await this.calendar().catch(() => undefined)
-    const result = closingSession(Date.now(), fresh)
+    const calendar = calendarThrough(fresh) ? fresh : saved
+    const current = Date.now()
+    const confirmed = (calendarThrough(calendar) ?? '') >= date(current)
+    const result = confirmed || weekend(open(date(current)))
+      ? closingSession(current, calendar)
+      : unconfirmedSession(current, calendar)
     this.closed = result ?? undefined
     return result
   }
@@ -95,6 +126,11 @@ export class HomeCache {
     const previous = this.db.read('home:latest:' + section)
     if (expired && previous && previous.requestedAt >= closeTime(session.day) && previous.requestedAt < session.resumeAt) {
       const state = { day: session.day, attempts: 1, retryAt: null }
+      this.db.save(key, state)
+      return state
+    }
+    if (date(now) !== session.day) {
+      const state = { day: session.day, attempts: 0, retryAt: null }
       this.db.save(key, state)
       return state
     }
@@ -136,6 +172,7 @@ export class HomeCache {
     const key = 'home:' + section
     const old = session && this.db.read(key)
     if (old && old.day === session?.day) return { data: old.data, cacheable: true, retryAt: null }
+    if (session?.calendarPending) return this.fallback(section, session, null)
     const flight = key + ':' + (session ? 'closed:' + session.day : marketPeriod(requestedAt))
     const pending = this.pending.get(flight)
     if (pending) return pending

@@ -46,7 +46,7 @@ export function readClosingSession(): ClosingSession | null {
   const insights = readHomeSection('insights')?.close
   return overview?.day && overview.day === insights?.day &&
     overview.resumeAt === insights.resumeAt && Date.now() < overview.resumeAt
-    ? { day: overview.day, resumeAt: overview.resumeAt }
+    ? overview
     : null
 }
 
