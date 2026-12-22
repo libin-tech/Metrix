@@ -1,10 +1,11 @@
 import { macdHistory } from '../../shared/technical.js'
+import { homeIndexHistoryRefreshMs } from '../../shared/home.js'
 import type { FastifyInstance } from 'fastify'
 import { date, marketPeriod, stamp, requireValue, type Row, type Route } from '../core.js'
 import type { Store } from '../store.js'
 import { symbol, ticker, unique, type Fuyao } from './fuyao.js'
 import { cached, intraday, valuation, pools, pool, popularity, leaders } from './sources.js'
-import { closingSession, closeTime, HomeCache } from './home.js'
+import { closingSession, closeTime, HomeCache, type HomeLoadResult } from './home.js'
 import { Rotation } from './rotation.js'
 import { turnoverHistory } from './baostock.js'
 import type { Portfolio } from '../portfolio.js'
@@ -194,7 +195,7 @@ export class Market {
   async history() {
     if (!this.fu.configured()) return {}
     const period = marketPeriod()
-    const cached = this.db.read('indices', 600000)
+    const cached = this.db.read('indices', homeIndexHistoryRefreshMs)
     if (cached?.period === period) return cached.data as Row
     const data = await this.fu.get(
       'a-share-index/prices/historical-batch?interval=1d&start=' +
@@ -203,7 +204,7 @@ export class Market {
         Math.floor(Date.now() / 300000) * 300000 +
         '&thscodes=' +
         codes.join(','),
-      600000,
+      homeIndexHistoryRefreshMs,
     )
     const results = Object.fromEntries(data.item.map((r) => [symbol(r.thscode), bars(r.item, 311)]))
     requireValue(
@@ -366,10 +367,10 @@ export class Market {
         initial = false
         const results = await Promise.all(
           jobs.map(async ([type, fetch]) => {
-            const result = configured
+            const result: HomeLoadResult = configured
               ? await this.home.load(type, close, fetch).catch((error) => {
                   this.db.logs.background('dashboard', error)
-                  return { data: {}, cacheable: false }
+                  return { data: {}, cacheable: false, fallback: true, retryAt: close ? null : undefined }
                 })
               : { data: { configurationRequired: true }, cacheable: false }
             if (socket.readyState === 1) socket.send(JSON.stringify({ type, close, ...result }))
@@ -377,8 +378,9 @@ export class Market {
           }),
         )
         if (socket.readyState !== 1) return
-        const retryAt = Math.min(Date.now() + 60000, close?.resumeAt ?? deadline)
-        const next = close && results.every((result) => result.cacheable) ? close.resumeAt : retryAt
+        const next = close
+          ? Math.min(close.resumeAt, ...results.map(result => result.retryAt ?? close.resumeAt))
+          : Math.min(Date.now() + 60000, deadline)
         timer = setTimeout(refresh, Math.max(0, next - Date.now()))
       }
       void this.db.logs.track('dashboard', refresh)

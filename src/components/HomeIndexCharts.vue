@@ -32,6 +32,7 @@ import {useI18n} from 'vue-i18n'
 import {getMarketIndexHistory} from '../api'
 import {loadIndexHistory, readIndexHistory} from '../composables/homeCache'
 import {withDailyChanges} from '../composables/dailyCandles'
+import {homeIndexHistoryRefreshMs} from '../../shared/home'
 import DailyCandlestickChart from './DailyCandlestickChart.vue'
 
 const indexNames = {
@@ -55,6 +56,7 @@ const history = ref(toChartHistory(readIndexHistory()))
 const rangeStarts = ref({})
 const loading = ref(true)
 let request: AbortController | undefined
+let refreshTimer: ReturnType<typeof setTimeout> | undefined
 const charts = computed(() => Object.entries(indexNames).map(([symbol, name]) => {
   const bars = history.value[symbol] ?? []
   return {symbol, name: t(`homeDesk.${name}`), bars, latest: bars.at(-1)}
@@ -75,6 +77,7 @@ watch([history, () => props.visibleSessions], ([histories, sessions], [previous,
 }, {flush: 'sync', immediate: true})
 
 async function loadHistory() {
+  clearTimeout(refreshTimer)
   request?.abort()
   if (!props.enabled) {
     history.value = {}
@@ -94,7 +97,10 @@ async function loadHistory() {
   } catch {
     // Keep any charts already displayed while the data source is unavailable.
   } finally {
-    if (request === controller) loading.value = false
+    if (request === controller && !controller.signal.aborted) {
+      loading.value = false
+      if (props.enabled && !props.closeDay) refreshTimer = setTimeout(loadHistory, homeIndexHistoryRefreshMs)
+    }
   }
 }
 
@@ -102,7 +108,10 @@ onMounted(loadHistory)
 watch([() => props.closeDay, () => props.enabled], ([day, enabled], [previousDay, previousEnabled]) => {
   if ((day || '') !== (previousDay || '') || enabled !== previousEnabled) loadHistory()
 })
-onBeforeUnmount(() => request?.abort())
+onBeforeUnmount(() => {
+  clearTimeout(refreshTimer)
+  request?.abort()
+})
 </script>
 
 <style scoped>

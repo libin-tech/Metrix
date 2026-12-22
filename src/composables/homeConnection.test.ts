@@ -2,10 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { computed, effectScope, ref, watch } from 'vue'
+import { computed, effectScope, nextTick, reactive, ref, watch } from 'vue'
 import ts from 'typescript'
-import { readHomeSection, saveHomeSection, readClosingSession, readKnownClosingSession, clearHomeCache, loadIndexHistory, readIndexHistory } from './homeCache.ts'
-import { mergeHomeSection } from '../../shared/home.ts'
+import { readHomeSection, saveHomeSection, readClosingSession, readKnownClosingSession, savePausedSession, clearHomeCache, loadIndexHistory, readIndexHistory } from './homeCache.ts'
+import { homeIndexHistoryRefreshMs, mergeHomeSection } from '../../shared/home.ts'
 import { useTheme } from './useTheme.ts'
 import { withDailyChanges } from './dailyCandles.ts'
 
@@ -40,6 +40,7 @@ const mountHome = () => {
     saveHomeSection,
     readClosingSession,
     readKnownClosingSession,
+    savePausedSession,
     clearHomeCache,
     mergeHomeSection,
     useTheme,
@@ -189,6 +190,8 @@ test('Home waits for both closing messages, restores on reload and reconnects at
     .match(/<script setup lang="ts">([\s\S]*?)<\/script>/)![1]
     .replace(/^import .*$/gm, '')
   const chartsMounted: (() => Promise<void>)[] = []
+  const chartsUnmounted: Callback[] = []
+  const chartProps = reactive({ closeDay: null as string | null, visibleSessions: 63, enabled: true })
   const chartTimers = new Map<number, { callback: () => Promise<void>; delay: number }>()
   let chartTimerId = 0
   let chartAttempts = 0
@@ -198,10 +201,11 @@ test('Home waits for both closing messages, restores on reload and reconnects at
   })
   const chartContext = vm.createContext({
     AbortController, computed, ref, watch, loadIndexHistory, readIndexHistory, withDailyChanges, getMarketIndexHistory,
-    defineProps: () => ({ closeDay: null, visibleSessions: 63, enabled: true }),
+    homeIndexHistoryRefreshMs,
+    defineProps: () => chartProps,
     useI18n: () => ({ t: (key: string) => key }),
     onMounted: (callback: () => Promise<void>) => chartsMounted.push(callback),
-    onBeforeUnmount: () => {},
+    onBeforeUnmount: (callback: Callback) => chartsUnmounted.push(callback),
     setTimeout: (callback: () => Promise<void>, delay: number) => {
       chartTimers.set(++chartTimerId, { callback, delay })
       return chartTimerId
@@ -225,6 +229,16 @@ test('Home waits for both closing messages, restores on reload and reconnects at
   await scheduled.callback()
   assert.equal(vm.runInContext('charts.value[0].latest.close', chartContext), 3210)
   assert.equal((readIndexHistory().sh000001[0] as { close?: number }).close, 3210)
+  assert.equal(chartTimers.size, 1)
+  chartProps.closeDay = day
+  await nextTick()
+  assert.equal(chartTimers.size, 0, 'closing stops live chart polling')
+  chartProps.closeDay = ''
+  await nextTick()
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.equal(chartTimers.size, 1, 'opening resumes live chart polling')
+  chartsUnmounted.forEach(callback => callback())
+  assert.equal(chartTimers.size, 0)
   now = resumeAt
   reload.reconnect()
   assert.equal(reload.sockets.length, 1)
@@ -244,5 +258,32 @@ test('Home waits for both closing messages, restores on reload and reconnects at
   assert.equal(legacy.loadingFund(), false)
   assert.equal(legacy.sockets.length, 1)
   legacy.unmount()
+  clearHomeCache()
+  now = Date.parse(day + 'T15:00:00+08:00')
+  const partial = mountHome()
+  const partialClosingSocket = partial.sockets[0]
+  partialClosingSocket.onmessage({ data: JSON.stringify({
+    type: 'overview', data: { marketActivity: { up: 12 } }, close: { day, resumeAt }, cacheable: true, retryAt: null
+  }) })
+  partialClosingSocket.onmessage({ data: JSON.stringify({
+    type: 'insights', data: { fundFlow: [{ code: '600001' }] }, close: { day, resumeAt }, cacheable: false, retryAt: now + 60000
+  }) })
+  assert.equal(partialClosingSocket.closed, false)
+  partialClosingSocket.onmessage({ data: JSON.stringify({
+    type: 'insights', data: {}, fallback: true, close: { day, resumeAt }, cacheable: false, retryAt: null
+  }) })
+  assert.equal(partialClosingSocket.closed, true)
+  assert.equal(partial.state(), 'Closed')
+  assert.equal(partial.insights().fundFlow[0].code, '600001')
+  partial.unmount()
+  const pausedReload = mountHome()
+  assert.equal(pausedReload.sockets.length, 0)
+  assert.equal(pausedReload.state(), 'Closed')
+  assert.equal(pausedReload.insights().fundFlow[0].code, '600001')
+  now = resumeAt
+  pausedReload.reconnect()
+  assert.equal(pausedReload.sockets.length, 1)
+  assert.equal(readClosingSession(), null)
+  pausedReload.unmount()
   clearHomeCache()
 })

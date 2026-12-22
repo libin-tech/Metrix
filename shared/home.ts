@@ -1,4 +1,5 @@
 export type ClosingSession = { day: string; resumeAt: number }
+export const homeIndexHistoryRefreshMs = 10 * 60 * 1000
 export type DashboardSection = 'overview' | 'insights'
 type HomeData = Record<string, any>
 type DailyTurnover = {date: string; amount: number}

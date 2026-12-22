@@ -152,7 +152,7 @@
 
 <script setup lang="ts">
 import HomeIndexCharts from '../components/HomeIndexCharts.vue'
-import {readHomeSection, saveHomeSection, readClosingSession, readKnownClosingSession, clearHomeCache} from '../composables/homeCache'
+import {readHomeSection, saveHomeSection, readClosingSession, readKnownClosingSession, savePausedSession, clearHomeCache} from '../composables/homeCache'
 import {mergeHomeSection} from '../../shared/home'
 import {useTheme} from '../composables/useTheme'
 import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue'
@@ -256,10 +256,11 @@ const sectionState = {
   insights: {data: marketInsights, loading: isLoadingMarketInsights, cached: showingCachedInsights}
 }
 const isLoadingInsight = field => isLoadingMarketInsights.value && !Array.isArray(marketInsights.value[field] ?? limitPools.value[field])
-const applyDashboardSection = (type, data, close, cacheable, preview) => {
+const applyDashboardSection = (type, data, close, cacheable, preview, fallback) => {
   const state = sectionState[type]
-  state.data.value = mergeHomeSection(type, state.data.value, data, preview)
-  if (preview) {
+  state.data.value = mergeHomeSection(type, state.data.value, data, preview || fallback)
+  if (preview || fallback) {
+    if (fallback) state.loading.value = false
     state.cached.value = Object.keys(state.data.value).length > 0
     return saveHomeSection(type, data, undefined, true)
   }
@@ -291,12 +292,14 @@ const connectMarketDashboardSocket = () => {
   if (!isMarketDashboardSocketActive) return
   const saved = readClosingSession()
   if (saved) {
-    overview.value = readHomeSection('overview').data
-    marketInsights.value = readHomeSection('insights').data
+    const savedOverview = readHomeSection('overview')
+    const savedInsights = readHomeSection('insights')
+    overview.value = savedOverview?.data ?? {}
+    marketInsights.value = savedInsights?.data ?? {}
     isLoadingOverview.value = false
     isLoadingMarketInsights.value = false
-    showingCachedOverview.value = false
-    showingCachedInsights.value = false
+    showingCachedOverview.value = !!savedOverview && savedOverview.close?.day !== saved.day
+    showingCachedInsights.value = !!savedInsights && savedInsights.close?.day !== saved.day
     return pauseUntilOpen(saved)
   }
   if (closeResumeAt && Date.now() >= closeResumeAt) {
@@ -311,7 +314,7 @@ const connectMarketDashboardSocket = () => {
   socket.onmessage = event => {
     if (socket !== marketDashboardSocket) return
     try {
-      const {type, data, close, cacheable, preview} = JSON.parse(event.data)
+      const {type, data, close, cacheable, preview, fallback, retryAt} = JSON.parse(event.data)
       if (!Object.hasOwn(sectionState, type) || !data) return
       if (data.configurationRequired) {
         needsMarketConfig.value = true
@@ -321,12 +324,15 @@ const connectMarketDashboardSocket = () => {
       } else if (type === 'overview' && !preview) {
         needsMarketConfig.value = false
       }
-      applyDashboardSection(type, data, close, cacheable, preview)
+      applyDashboardSection(type, data, close, cacheable, preview, fallback)
       if (preview) return
       closeDay.value = close?.day ?? ''
       closeResumeAt = close?.resumeAt ?? 0
-      closing[type] = cacheable ? close?.day : undefined
-      if (close && closing.overview === close.day && closing.insights === close.day) pauseUntilOpen(close)
+      closing[type] = cacheable || retryAt === null ? close?.day : undefined
+      if (close && closing.overview === close.day && closing.insights === close.day) {
+        savePausedSession(close)
+        pauseUntilOpen(close)
+      }
     } catch (error) {
       console.warn('Unable to apply market dashboard update', error)
     }

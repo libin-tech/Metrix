@@ -893,11 +893,11 @@ test('home skips failed, empty and stale closing data and shares one in-flight f
   const home = new HomeCache(db, async () => ({}))
   const day = '2026-12-18'
   const session = { day, resumeAt: Date.parse('2026-12-21T09:30:00+08:00') }
-  await assert.rejects(
-    home.load('insights', session, async () => {
-      throw Error('offline')
-    }),
-  )
+  let now = Date.parse(day + 'T15:00:00+08:00')
+  t.mock.method(Date, 'now', () => now)
+  const failed = await home.load('insights', session, async () => { throw Error('offline') })
+  assert.equal(failed.cacheable, false)
+  assert.equal(failed.fallback, true)
   const quote = { tradeDate: day, asOf: day + ' 14:59:59' }
   const stale = await home.load('overview', session, async () => ({
     marketActivity: quote,
@@ -906,25 +906,72 @@ test('home skips failed, empty and stale closing data and shares one in-flight f
   }))
   assert.equal(stale.cacheable, false)
   const fundFlow = [{ code: '600000' }]
-  for (const data of [{}, { fundFlow, asOf: day + ' 14:59:59' }]) {
-    const result = await home.load('insights', session, async () => data)
-    assert.equal(result.cacheable, false)
-  }
+  now += 60000
+  const result = await home.load('insights', session, async () => ({ fundFlow, asOf: day + ' 14:59:59' }))
+  assert.equal(result.cacheable, false)
   assert.deepEqual(home.preview('insights', session)?.fundFlow, fundFlow)
+  now += 300000
   const partial = await home.load('insights', session, async () => ({
     fundFlow: [], popularityRank: [{ code: '000001' }], unavailable: ['fundFlow'], asOf: day + ' 15:00:00',
   }))
   assert.equal(partial.cacheable, false)
   assert.deepEqual(home.preview('insights', session)?.fundFlow, fundFlow)
   assert.deepEqual(home.preview('insights', session)?.popularityRank, [{ code: '000001' }])
-  const load = t.mock.fn(async () => ({ fundFlow, asOf: day + ' 15:00:00' }))
-  const get = () => home.load('insights', session, load)
+  const nextDay = '2026-12-21'
+  const nextSession = { day: nextDay, resumeAt: Date.parse('2026-12-22T09:30:00+08:00') }
+  now = Date.parse(nextDay + 'T15:00:00+08:00')
+  assert.equal((await home.load('insights', nextSession, async () => ({}))).cacheable, false)
+  now += 60000
+  const load = t.mock.fn(async () => ({ fundFlow, asOf: nextDay + ' 15:00:00' }))
+  const get = () => home.load('insights', nextSession, load)
   await Promise.all([get(), get()])
   assert.equal((await get()).cacheable, true)
   assert.equal(load.mock.callCount(), 1)
   const live = t.mock.fn(async () => ({ fundFlow }))
   await Promise.all([home.load('insights', null, live), home.load('insights', null, live)])
   assert.equal(live.mock.callCount(), 1)
+})
+
+test('home limits closing retries across connections and resumes on the next trading day', async (t) => {
+  const { db } = await fixture(t)
+  const day = '2026-12-18'
+  const session = { day, resumeAt: Date.parse('2026-12-21T09:30:00+08:00') }
+  let now = Date.parse(day + 'T15:00:00+08:00')
+  t.mock.method(Date, 'now', () => now)
+  const createCache = () => new HomeCache(db, async () => ({}))
+  const fundFlow = [{ code: '600000' }]
+  const fetch = t.mock.fn(async () => ({ fundFlow, asOf: day + ' 14:59:00' }))
+  let home = createCache()
+  const first = await home.load('insights', session, fetch)
+  assert.equal(first.retryAt, now + 60000)
+  home = createCache()
+  const waiting = await home.load('insights', session, fetch)
+  assert.equal(waiting.fallback, true)
+  assert.equal(waiting.retryAt, first.retryAt)
+  assert.deepEqual(waiting.data.fundFlow, fundFlow)
+  assert.equal(fetch.mock.callCount(), 1)
+  now += 60000
+  const [second] = await Promise.all([home.load('insights', session, fetch), home.load('insights', session, fetch)])
+  assert.equal(second.retryAt, now + 300000)
+  assert.equal(fetch.mock.callCount(), 2)
+  now += 300000
+  assert.equal((await home.load('insights', session, fetch)).retryAt, null)
+  now += 3600000
+  assert.equal((await createCache().load('insights', session, fetch)).retryAt, null)
+  assert.equal(fetch.mock.callCount(), 3)
+  db.save('indices', { period: day + '-live', data: { sh000001: [{ date: '2026-12-17' }, { date: day }] } })
+  const history = t.mock.fn(async () => { throw Error('offline') })
+  assert.equal((await home.load('history', session, history)).retryAt, null)
+  const cachedHistory = await createCache().load('history', session, history)
+  assert.deepEqual(cachedHistory.data.sh000001, [{ date: '2026-12-17' }])
+  assert.equal(history.mock.callCount(), 1, 'late first access allows one attempt and then pauses')
+  db.save('home:latest:overview', { data: { marketActivity: { up: 10 } }, requestedAt: now - 1000 })
+  const overview = t.mock.fn(async () => ({}))
+  assert.equal((await home.load('overview', session, overview)).retryAt, null)
+  assert.equal(overview.mock.callCount(), 0, 'late access reuses a closing attempt saved before the retry upgrade')
+  now = session.resumeAt
+  await home.load('insights', null, fetch)
+  assert.equal(fetch.mock.callCount(), 4)
 })
 
 test('closing quotes bypass the live Fuyao cache even within its request interval', async (t) => {
