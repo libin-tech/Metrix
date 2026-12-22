@@ -1,4 +1,4 @@
-import { DuckDBInstance, type DuckDBConnection, type DuckDBValue } from '@duckdb/node-api'
+import { DuckDBInstance, listValue, type DuckDBConnection, type DuckDBValue } from '@duckdb/node-api'
 import { join } from 'node:path'
 import type {
   DailyBar,
@@ -9,8 +9,12 @@ import type {
   MinuteBar,
   StockMeta,
   TailResult,
+  TailConfig,
+  TailMarketScope,
 } from '../../shared/quant.js'
-import { dailyPatternFactors, dailyFactors } from './factors.js'
+import { dailyFactorCacheVersion, dailyFactors } from './factors.js'
+import { percentileKey, percentileYears, percentileMetrics, percentileFactorKeys, tailMarketIncludes, tailMarketPattern } from '../../shared/quant.js'
+import { yearsBefore } from '../../shared/technical.js'
 import { date, type Row } from '../core.js'
 import { offsetFinancialPeriod } from '../../shared/financialPeriods.js'
 
@@ -18,6 +22,7 @@ const ddl = `
 CREATE TABLE IF NOT EXISTS instruments(code VARCHAR PRIMARY KEY,name VARCHAR,market VARCHAR,listed VARCHAR,delisted VARCHAR);
 CREATE TABLE IF NOT EXISTS instrument_aliases(alias VARCHAR PRIMARY KEY,code VARCHAR);
 CREATE TABLE IF NOT EXISTS classifications(code VARCHAR,day VARCHAR,industry VARCHAR,concept VARCHAR,PRIMARY KEY(code,day));
+ALTER TABLE classifications ADD COLUMN IF NOT EXISTS ownershipNature VARCHAR;
 CREATE TABLE IF NOT EXISTS historical_industries(code VARCHAR,day VARCHAR,industry VARCHAR,validUntil VARCHAR,source VARCHAR,PRIMARY KEY(code,day));
 ALTER TABLE historical_industries ADD COLUMN IF NOT EXISTS validUntil VARCHAR;
 ALTER TABLE historical_industries ADD COLUMN IF NOT EXISTS source VARCHAR;
@@ -35,6 +40,7 @@ ALTER TABLE stock_name_intervals ADD COLUMN IF NOT EXISTS source VARCHAR;
 CREATE TABLE IF NOT EXISTS dividends(code VARCHAR,day VARCHAR,dividend DOUBLE,PRIMARY KEY(code,day));
 CREATE TABLE IF NOT EXISTS corporate_actions(code VARCHAR,day VARCHAR,dividend DOUBLE,bonus DOUBLE,allotment DOUBLE,allotmentCash DOUBLE,PRIMARY KEY(code,day));
 CREATE TABLE IF NOT EXISTS owners(code VARCHAR,name VARCHAR,holder VARCHAR,type VARCHAR,period VARCHAR,disclosed VARCHAR,shares DOUBLE,ratio DOUBLE,marketValue DOUBLE,change DOUBLE,rank DOUBLE,status VARCHAR,PRIMARY KEY(code,holder,period));
+ALTER TABLE owners ADD COLUMN IF NOT EXISTS longTermCategory VARCHAR;
 CREATE TABLE IF NOT EXISTS owner_periods(code VARCHAR,period VARCHAR,disclosed VARCHAR,PRIMARY KEY(code,period));
 CREATE TABLE IF NOT EXISTS owner_counts(code VARCHAR,period VARCHAR,disclosed VARCHAR,holderCount DOUBLE,holderCountChange DOUBLE,PRIMARY KEY(code,period));
 CREATE TABLE IF NOT EXISTS tail_results(date VARCHAR,time VARCHAR,final BOOLEAN,payload VARCHAR,PRIMARY KEY(date,time,final));
@@ -78,6 +84,7 @@ const ownerColumns = [
   'change',
   'rank',
   'status',
+  'longTermCategory',
 ] as const
 const valuationColumns = [
   'code',
@@ -96,6 +103,23 @@ const valuationColumns = [
 ] as const
 export type DailyValuation = Omit<Pick<DailyBar, (typeof valuationColumns)[number]>, 'tradable'> & {
   tradable: boolean | null
+}
+export interface TailMinuteCandidate {
+  code: string
+  date: string
+  close: number
+  volume: number
+}
+export interface HistoricalTailCandidate extends TailMinuteCandidate {
+  floatCap: number
+  changePct: number
+  openPct: number
+  ma5: number
+  ma10: number
+  ma20: number
+  previousDates: string[]
+  previousCloses: number[]
+  previousVolumes: number[]
 }
 export interface CapitalHistory {
   code: string
@@ -140,7 +164,15 @@ export class QuantRepository {
       await this.connection.run(ddl)
       await this.connection
         .run(`UPDATE owners SET type='national' WHERE type<>'national' AND regexp_matches(holder,'社会保障基金|中华人民共和国财政部');
-        UPDATE owners SET type='foreign' WHERE type<>'foreign' AND regexp_matches(holder,'(?i)HKSCC|HONG KONG SECURITIES CLEARING|香港中央結算');`)
+        UPDATE owners SET type='foreign' WHERE type<>'foreign' AND regexp_matches(holder,'(?i)HKSCC|HONG KONG SECURITIES CLEARING|香港中央結算');
+        UPDATE owners SET longTermCategory=CASE
+          WHEN regexp_matches(holder,'养老保险|养老金') THEN 'pension'
+          WHEN regexp_matches(holder,'社保|社会保障基金') THEN 'socialSecurity'
+          WHEN type='insurance' THEN 'insurance'
+          WHEN regexp_matches(holder,'(?i)QFII|UBS|MORGAN STANLEY|高盛|摩根士丹利|阿布达比') THEN 'qfii'
+          WHEN regexp_matches(holder,'证券股份有限公司|证券有限责任公司|证券资产管理') THEN 'broker'
+          ELSE NULL END WHERE longTermCategory IS NULL
+          AND (type='insurance' OR regexp_matches(holder,'(?i)养老保险|养老金|社保|社会保障基金|QFII|UBS|MORGAN STANLEY|高盛|摩根士丹利|阿布达比|证券股份有限公司|证券有限责任公司|证券资产管理'));`)
       return this.connection
     })())
   }
@@ -197,8 +229,9 @@ export class QuantRepository {
     )
     await this.write(
       'classifications',
-      ['code', 'day', 'industry', 'concept'],
-      items.map((r) => [r.code, day, r.industry ?? null, r.concept ?? null]),
+      ['code', 'day', 'industry', 'concept', 'ownershipNature'],
+      items.map((r) => [r.code, day, r.industry ?? null, r.concept ?? null, r.ownershipNature ?? null]),
+      'INSERT INTO classifications (code,day,industry,concept,ownershipNature) SELECT * FROM staging ON CONFLICT(code,day) DO UPDATE SET industry=excluded.industry,concept=excluded.concept,ownershipNature=coalesce(excluded.ownershipNature,classifications.ownershipNature)',
     )
   }
   saveHistoricalIndustries(
@@ -260,8 +293,9 @@ export class QuantRepository {
         AND (k.validUntil IS NULL OR k.validUntil>=d.date))`, [start, end])
   }
   async meta() {
-    return this.read<StockMeta>(`SELECT i.*, c.industry,c.concept FROM instruments i
-      LEFT JOIN LATERAL (SELECT industry,concept FROM classifications WHERE code=i.code ORDER BY day DESC LIMIT 1) c ON true`)
+    return this.read<StockMeta>(`SELECT i.*, c.industry,c.concept, own.ownershipNature FROM instruments i
+      LEFT JOIN LATERAL (SELECT industry,concept FROM classifications WHERE code=i.code ORDER BY day DESC LIMIT 1) c ON true
+      LEFT JOIN LATERAL (SELECT ownershipNature FROM classifications WHERE code=i.code AND ownershipNature IS NOT NULL ORDER BY day DESC LIMIT 1) own ON true`)
   }
   saveInstrumentAliases(rows: { alias: string; code: string }[]) {
     return this.write(
@@ -569,7 +603,10 @@ export class QuantRepository {
       'fundamentals',
       ['code', 'period', 'disclosed', 'values'],
       rows.map((r) => [r.code, r.period, r.disclosed, JSON.stringify(r.values)]),
-      missingOnly ? 'INSERT OR IGNORE INTO fundamentals SELECT * FROM staging' : undefined,
+      missingOnly ? `UPDATE fundamentals f SET values=cast(json_merge_patch(cast(s.values AS JSON),
+        coalesce((SELECT json_group_object(key,value) FROM json_each(f.values) WHERE json_type(value)<>'NULL'),'{}')) AS VARCHAR)
+        FROM staging s WHERE f.code=s.code AND f.period=s.period AND f.disclosed=s.disclosed;
+        INSERT OR IGNORE INTO fundamentals SELECT * FROM staging` : undefined,
     )
   }
   saveCashflows(
@@ -591,7 +628,9 @@ export class QuantRepository {
   async financialHistoryGaps(start: string, end: string) {
     const rows = await this.read<{ code: string }>(
       `WITH stocks AS (SELECT code,max(date) lastDate FROM daily WHERE tradable AND date BETWEEN ? AND ? GROUP BY code)
-      SELECT s.code FROM stocks s WHERE NOT EXISTS(SELECT 1 FROM fundamentals f WHERE f.code=s.code AND f.disclosed<s.lastDate)
+      SELECT s.code FROM stocks s WHERE NOT EXISTS(SELECT 1 FROM fundamentals f WHERE f.code=s.code AND f.disclosed<s.lastDate
+        AND (try_cast(json_extract(f.values,'$.cumulativeProfit') AS DOUBLE) IS NOT NULL OR try_cast(json_extract(f.values,'$.ttmProfit') AS DOUBLE) IS NOT NULL)
+        AND (try_cast(json_extract(f.values,'$.equity') AS DOUBLE) IS NOT NULL OR try_cast(json_extract(f.values,'$.roe') AS DOUBLE) IS NOT NULL))
       OR NOT EXISTS(SELECT 1 FROM cashflows cf WHERE cf.code=s.code AND cf.disclosed<s.lastDate)`,
       [start, end],
     )
@@ -677,6 +716,16 @@ export class QuantRepository {
       [start, end, start, end],
     )
   }
+  async verifiedCorporateActions(start: string, end: string, codes: string[]) {
+    const covered = (await this.read(
+      "SELECT 1 FROM sync_coverage WHERE kind='corporate-actions' AND code='all' AND finish>=? LIMIT 1", [end],
+    )).length > 0
+    if (!covered) return undefined
+    return this.read<CorporateAction>(
+      `SELECT * FROM corporate_actions WHERE day BETWEEN ? AND ? AND code IN (${codes.map(() => '?').join(',')})`,
+      [start, end, ...codes],
+    )
+  }
   async importCorporateActions(file: string) {
     return this.execute(async (connection) => {
       await connection.run('BEGIN TRANSACTION')
@@ -703,7 +752,7 @@ export class QuantRepository {
     await this.write(
       'owners',
       ownerColumns,
-      rows.map((r) => ownerColumns.map((key) => r[key])),
+      rows.map((r) => ownerColumns.map((key) => r[key] ?? null)),
     )
     await this.write('owner_periods', ['code', 'period', 'disclosed'], [[code, period, disclosed]])
   }
@@ -717,7 +766,7 @@ export class QuantRepository {
     await this.write(
       'owners',
       ownerColumns,
-      [...unique.values()].map((row) => ownerColumns.map((key) => row[key])),
+      [...unique.values()].map((row) => ownerColumns.map((key) => row[key] ?? null)),
     )
     await this.write(
       'owner_periods',
@@ -728,7 +777,7 @@ export class QuantRepository {
   async saveOwnerExits(previous: string, period: string) {
     await this.run(
       `INSERT OR IGNORE INTO owners
-       SELECT p.code,p.name,p.holder,p.type,c.period,c.disclosed,NULL,NULL,NULL,NULL,NULL,'exit'
+       SELECT p.code,p.name,p.holder,p.type,c.period,c.disclosed,NULL,NULL,NULL,NULL,NULL,'exit',p.longTermCategory
        FROM owners p JOIN owner_periods c ON p.code=c.code AND c.period=?
        WHERE p.period=? AND p.status<>'exit' AND NOT EXISTS
        (SELECT 1 FROM owners n WHERE n.code=p.code AND n.period=c.period AND n.holder=p.holder)`,
@@ -753,40 +802,50 @@ export class QuantRepository {
       rows.map((r) => [r.code, r.period, r.disclosed, r.holderCount, r.holderCountChange]),
     )
   }
-  async factorRows(day: string, requestedCodes?: string[]): Promise<FactorRow[]> {
+  async factorRows(day: string, requestedCodes?: string[], requestedFactors?: string[]): Promise<FactorRow[]> {
     if (requestedCodes && !requestedCodes.length) return []
     const rows = await this.read(
       `WITH sessions AS MATERIALIZED (SELECT * FROM daily WHERE date=? AND tradable=true ${requestedCodes ? 'AND code IN (' + requestedCodes.map(() => '?').join(',') + ')' : ''}),
       holder_count_history AS (
-        SELECT code,holderCount,holderCountChange,
+        SELECT code,period,holderCount,holderCountChange,
           row_number() OVER(PARTITION BY code ORDER BY period DESC) seq,
           lead(holderCount) OVER(PARTITION BY code ORDER BY period DESC) previousCount
         FROM owner_counts WHERE disclosed<? AND code IN (SELECT code FROM sessions)
       ), holder_counts AS (
         SELECT code,max(holderCount) FILTER(WHERE seq=1) holderCount,
-          max(holderCountChange) FILTER(WHERE seq=1) holderCountChange,
+          max(coalesce(holderCountChange,(holderCount/nullif(previousCount,0)-1)*100)) FILTER(WHERE seq=1) holderCountChange,
+          list(coalesce(holderCountChange,(holderCount/nullif(previousCount,0)-1)*100) ORDER BY seq) FILTER(WHERE seq<=10) holderChanges,
+          list(struct_pack(period:=period,holderCount:=holderCount) ORDER BY period) holderHistory,
           CASE WHEN count(*)>=2 AND max(holderCount) FILTER(WHERE seq=1)>0 THEN
             (min(seq) FILTER(WHERE holderCount IS NULL OR holderCount<=0 OR
               previousCount IS NULL OR previousCount<=0 OR holderCount>=previousCount)-1)::DOUBLE
           END holderDeclinePeriods
         FROM holder_count_history GROUP BY code
       )
-      SELECT d.code,d.date,d.close,d.factors,coalesce(n.name,i.name) name,i.listed,c.industry,c.concept,hi.industry csrcIndustry,f.values AS financial,
+      SELECT d.code,d.date,d.close,d.factors,coalesce(n.name,i.name) name,i.listed,c.industry,c.concept,own.ownershipNature,hi.industry csrcIndustry,f.values AS financial,annual.reports annualReports,
       (SELECT sum(dividend) FROM dividends WHERE code=d.code AND day<=d.date AND day>CAST(CAST(d.date AS DATE)-INTERVAL 365 DAY AS VARCHAR)) dividend,
       (EXISTS(SELECT 1 FROM sync_coverage WHERE kind='corporate-actions' AND code='all' AND finish>=d.date)
         AND (contains(d.source,'Fuyao') OR EXISTS(SELECT 1 FROM corporate_actions WHERE code=d.code))) dividendCovered,
-      h.holderCount,h.holderCountChange,h.holderDeclinePeriods,o.holderIncreases,o.institutionRatio,cf.ttm ttmNetCash
+      h.holderCount,h.holderCountChange,h.holderDeclinePeriods,h.holderChanges,h.holderHistory,o.holderIncreases,o.institutionRatio,o.topTenHolderRatio,o.longTermIncreaseTypes,cf.ttm ttmNetCash
       FROM sessions d LEFT JOIN instruments i ON i.code=d.code
       LEFT JOIN LATERAL (SELECT name FROM stock_name_intervals WHERE code=d.code AND start<=d.date AND finish>=d.date
         AND coalesce(source,'SZSE name history') NOT IN ('Sina security name history','CNINFO risk status')
         ORDER BY CASE WHEN source='CNIndex daily name history' THEN 2 ELSE 1 END DESC,start DESC LIMIT 1) n ON true
       LEFT JOIN LATERAL (SELECT industry,concept FROM classifications WHERE code=d.code AND day<=d.date ORDER BY day DESC LIMIT 1) c ON true
+      LEFT JOIN LATERAL (SELECT ownershipNature FROM classifications WHERE code=d.code AND day<=d.date AND ownershipNature IS NOT NULL ORDER BY day DESC LIMIT 1) own ON true
       LEFT JOIN LATERAL (SELECT industry FROM historical_industries WHERE code=d.code AND day<=d.date AND (validUntil IS NULL OR validUntil>=d.date) ORDER BY day DESC LIMIT 1) hi ON true
       LEFT JOIN LATERAL (SELECT values FROM fundamentals WHERE code=d.code AND disclosed<d.date ORDER BY period DESC,disclosed DESC LIMIT 1) f ON true
+      LEFT JOIN LATERAL (SELECT list(struct_pack(period:=period,values:=values) ORDER BY period DESC) reports FROM (
+        SELECT period,values FROM fundamentals WHERE code=d.code AND disclosed<d.date AND right(period,5)='12-31'
+        QUALIFY row_number() OVER(PARTITION BY period ORDER BY disclosed DESC)=1
+        ORDER BY period DESC LIMIT 5
+      )) annual ON true
       LEFT JOIN LATERAL (SELECT ttm FROM cashflows WHERE code=d.code AND disclosed<d.date ORDER BY period DESC,disclosed DESC LIMIT 1) cf ON true
       LEFT JOIN holder_counts h ON h.code=d.code
       LEFT JOIN LATERAL (SELECT sum(CASE WHEN status IN ('increase','new') THEN 1 ELSE 0 END)::DOUBLE holderIncreases,
-        sum(CASE WHEN type IN ('private','fund','national','foreign','insurance','institution') THEN ratio ELSE 0 END) institutionRatio
+        sum(CASE WHEN type IN ('private','fund','national','foreign','insurance','institution') THEN ratio ELSE 0 END) institutionRatio,
+        CASE WHEN count(*) FILTER(WHERE status<>'exit')=count(ratio) FILTER(WHERE status<>'exit') THEN sum(ratio) FILTER(WHERE status<>'exit') END topTenHolderRatio,
+        CASE WHEN count(*)>0 THEN count(DISTINCT longTermCategory) FILTER(WHERE status IN ('new','increase'))::DOUBLE END longTermIncreaseTypes
         FROM owners WHERE code=d.code AND disclosed<d.date AND period=(SELECT max(period) FROM owner_periods WHERE code=d.code AND disclosed<d.date)) o ON true
       WHERE (i.listed IS NULL OR i.listed<=d.date) AND (i.delisted IS NULL OR i.delisted>=d.date)`,
       [day, ...(requestedCodes ?? []), day],
@@ -794,7 +853,10 @@ export class QuantRepository {
     const computedByCode = new Map(
       rows.map((row) => [String(row.code), JSON.parse(row.factors || '{}') as FactorValues]),
     )
-    const missing = rows.filter((r) => !r.factors || r.factors === '{}').map((r) => String(r.code))
+    const missing = [...computedByCode].filter(([, values]) =>
+      values.factorCacheVersion !== dailyFactorCacheVersion || !('bullishCandleDays' in values) ||
+      !('bias6' in values) || !('macdBottomDivergence' in values),
+    ).map(([code]) => code)
     const start = new Date(Date.parse(day) - 550 * 86400000).toISOString().slice(0, 10)
     for (let offset = 0; offset < missing.length; offset += 400) {
       const codes = missing.slice(offset, offset + 400)
@@ -814,33 +876,6 @@ export class QuantRepository {
         'daily',
         ['code', 'date', 'factors'],
         [...grouped.keys()].map((code) => [code, day, JSON.stringify(computedByCode.get(code))]),
-        'UPDATE daily SET factors=staging.factors FROM staging WHERE daily.code=staging.code AND daily.date=staging.date',
-      )
-    }
-    const missingPatternFactors = [...computedByCode]
-      .filter(
-        ([, values]) =>
-          !('bullishCandleDays' in values) || !('bias6' in values) || !('macdBottomDivergence' in values),
-      )
-      .map(([code]) => code)
-    if (missingPatternFactors.length) {
-      const histories = await this.read<{ code: string; closes: number[]; bullishCandles: boolean[] }>(
-        `WITH recent AS MATERIALIZED (
-          SELECT code,date,open,close,adjusted,row_number() OVER(PARTITION BY code ORDER BY date DESC) seq
-          FROM daily WHERE date BETWEEN ? AND ? AND tradable AND close>0
-          AND code IN (${missingPatternFactors.map(() => '?').join(',')}) QUALIFY seq<=300
-        )
-        SELECT code,list(adjusted ORDER BY date) closes,
-          list(coalesce(open>0 AND close>open,false) ORDER BY date) bullishCandles
-        FROM recent GROUP BY code`,
-        [start, day, ...missingPatternFactors],
-      )
-      for (const { code, closes, bullishCandles } of histories)
-        Object.assign(computedByCode.get(code)!, dailyPatternFactors(closes, bullishCandles))
-      await this.write(
-        'daily',
-        ['code', 'date', 'factors'],
-        histories.map(({ code }) => [code, day, JSON.stringify(computedByCode.get(code))]),
         'UPDATE daily SET factors=staging.factors FROM staging WHERE daily.code=staging.code AND daily.date=staging.date',
       )
     }
@@ -867,6 +902,26 @@ export class QuantRepository {
         (positive ? denominator > 0 : denominator !== 0)
           ? (cap * 1e8) / denominator
           : null
+      const annualReports: { period: string; values: string }[] = r.annualReports ?? []
+      const annual = annualReports.map((report) => ({ period: report.period, ...JSON.parse(report.values) }))
+      const annualRoe = (n: number) => {
+        const observations = annual.slice(0, n)
+        return observations.length === n && observations.every((report, i) =>
+          typeof report.roe === 'number' && Number.isFinite(report.roe) &&
+          Number(report.period.slice(0, 4)) === Number(observations[0].period.slice(0, 4)) - i)
+          ? Math.min(...observations.map((report) => report.roe)) : null
+      }
+      const holderHistory: { period: string; holderCount: number | null }[] = r.holderHistory ?? []
+      const counts = holderHistory.filter((report) => report.holderCount != null && report.holderCount > 0)
+      const latestCount = r.holderCount
+      const holderPercentiles = Object.fromEntries(percentileYears.map((years) => {
+        const lastPeriod = holderHistory.at(-1)?.period
+        const start = lastPeriod ? yearsBefore(lastPeriod, years) : ''
+        const sample = counts.filter((report) => report.period > start)
+        const enough = lastPeriod && counts[0]?.period <= start && sample.length >= years * 3 && latestCount > 0
+        return [percentileKey('holderCount', years), enough
+          ? sample.filter((report) => report.holderCount! <= latestCount).length / sample.length : null]
+      }))
       result.push({
         code: r.code,
         name: r.name ?? r.code,
@@ -877,11 +932,16 @@ export class QuantRepository {
           ...financial,
           marketCap: cap,
           pe: computed.pe ?? valuation(financial.ttmProfit),
+          peAnnual: valuation(annual[0]?.cumulativeProfit ?? annual[0]?.ttmProfit),
+          roeAnnual: annualRoe(1),
+          roeMin3: annualRoe(3),
+          roeMin5: annualRoe(5),
           pb: computed.pb ?? valuation(financial.equity, true),
           ps: computed.ps ?? valuation(financial.ttmRevenue, true),
           pcf: computed.pcf ?? valuation(r.ttmNetCash),
           industry: r.industry,
           concept: r.concept,
+          ownershipNature: r.ownershipNature,
           csrcIndustry: r.csrcIndustry,
           listingYears:
             r.listed && r.listed <= day ? (Date.parse(day) - Date.parse(r.listed)) / 31557600000 : null,
@@ -894,10 +954,57 @@ export class QuantRepository {
           holderDeclinePeriods: r.holderDeclinePeriods,
           holderIncreases: r.holderIncreases,
           institutionRatio: r.institutionRatio,
+          topTenHolderRatio: r.topTenHolderRatio,
+          longTermIncreaseTypes: r.longTermIncreaseTypes,
+          ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['holderCountChange' + (i + 1), r.holderChanges?.[i] ?? null])),
+          ...holderPercentiles,
         },
       })
     }
+    const requested = new Set(requestedFactors ?? percentileFactorKeys)
+    const dailyPercentiles = percentileMetrics.filter((metric) => metric !== 'holderCount')
+      .flatMap((metric) => percentileYears.filter((years) => requested.has(percentileKey(metric, years)))
+        .map((years) => ({ metric, years, key: percentileKey(metric, years) })))
+    if (dailyPercentiles.length && result.length) {
+      const histories = await this.pricePercentiles(day, result.map((row) => row.code), dailyPercentiles)
+      for (const row of result) Object.assign(row.values, histories.get(row.code) ?? {})
+    }
     return result
+  }
+  private async pricePercentiles(
+    day: string,
+    codes: string[],
+    requests: { metric: 'price' | 'pe' | 'pb'; years: number; key: string }[],
+  ) {
+    const oldest = yearsBefore(day, Math.max(...requests.map((request) => request.years)))
+    const metrics = new Set(requests.map((request) => request.metric))
+    const columns = ['d.code', 'd.date']
+    if (metrics.has('price')) columns.push('CASE WHEN d.adjusted>0 THEN d.adjusted END price')
+    const valuations = metrics.has('pe') || metrics.has('pb')
+    const cap = "coalesce(d.marketCap,CASE WHEN d.pe>0 AND try_cast(json_extract(f.values,'$.ttmProfit') AS DOUBLE)>0 THEN d.pe*try_cast(json_extract(f.values,'$.ttmProfit') AS DOUBLE)/1e8 WHEN d.ps>0 AND try_cast(json_extract(f.values,'$.ttmRevenue') AS DOUBLE)>0 THEN d.ps*try_cast(json_extract(f.values,'$.ttmRevenue') AS DOUBLE)/1e8 END)"
+    if (metrics.has('pe')) columns.push(`coalesce(d.pe,${cap}*1e8/nullif(try_cast(json_extract(f.values,'$.ttmProfit') AS DOUBLE),0)) pe`)
+    if (metrics.has('pb')) columns.push(`coalesce(d.pb,${cap}*1e8/nullif(try_cast(json_extract(f.values,'$.equity') AS DOUBLE),0)) pb`)
+    const expressions = requests.map(({ metric, years, key }) => {
+      const start = yearsBefore(day, years)
+      const value = 'h.' + metric, current = 'c.' + metric
+      const valid = `h.date>='${start}' AND ${value}>0`
+      const total = `count(*) FILTER(WHERE ${valid})`
+      // Require substantial observations and coverage near the start of the selected calendar window.
+      return `CASE WHEN max(${current})>0 AND ${total}>=${180 * years}
+        AND min(h.date) FILTER(WHERE ${valid})<=cast(cast('${start}' AS DATE)+INTERVAL 35 DAY AS VARCHAR)
+        THEN (count(*) FILTER(WHERE ${valid} AND ${value}<=${current}))::DOUBLE/nullif(${total},0) END AS "${key}"`
+    })
+    const data = await this.read(`WITH history AS MATERIALIZED (
+      SELECT ${columns.join(',')} FROM daily d
+      ${valuations ? `LEFT JOIN LATERAL (SELECT values FROM fundamentals
+        WHERE code=d.code AND disclosed<d.date AND (d.pe IS NULL OR d.pb IS NULL)
+        ORDER BY period DESC,disclosed DESC LIMIT 1) f ON true` : ''}
+      WHERE d.tradable AND d.date BETWEEN ? AND ? AND d.code IN (${codes.map(() => '?').join(',')})
+    ), current_values AS (SELECT * FROM history WHERE date=?)
+    SELECT c.code,${expressions.join(',')} FROM current_values c JOIN history h ON h.code=c.code GROUP BY c.code`,
+      [oldest, day, ...codes, day],
+    )
+    return new Map(data.map(({ code, ...values }) => [String(code), values as FactorValues]))
   }
   async previousDay(day: string) {
     return (await this.read('SELECT max(date) AS "day" FROM daily WHERE date<?', [day]))[0]?.day as
@@ -923,13 +1030,62 @@ export class QuantRepository {
   async ownerHistory(holder: string) {
     return this.read<HolderRecord>('SELECT * FROM owners WHERE holder=? ORDER BY period DESC,code', [holder])
   }
+  holderStockFacts(period: string) {
+    return this.read<{ code: string; marketCap: number | null; price: number | null; holderDeclinePeriods: number | null }>(
+      `WITH codes AS (SELECT DISTINCT code FROM owners WHERE period=?),
+      counts AS (
+        SELECT code,holderCount,lead(holderCount) OVER(PARTITION BY code ORDER BY period DESC) prior,
+          row_number() OVER(PARTITION BY code ORDER BY period DESC) seq
+        FROM owner_counts WHERE period<=? AND code IN (SELECT code FROM codes)
+      ), declines AS (SELECT code,CASE WHEN count(*)>=2 THEN
+        (min(seq) FILTER(WHERE holderCount IS NULL OR holderCount<=0 OR prior IS NULL OR prior<=0 OR holderCount>=prior)-1)::DOUBLE END holderDeclinePeriods
+        FROM counts GROUP BY code)
+      SELECT c.code,d.marketCap,d.close price,h.holderDeclinePeriods FROM codes c
+      LEFT JOIN LATERAL (SELECT marketCap,close FROM daily WHERE code=c.code AND date<=? AND tradable ORDER BY date DESC LIMIT 1) d ON true
+      LEFT JOIN declines h ON h.code=c.code`, [period, period, period],
+    )
+  }
+  ownerPositionHistory(holder: string) {
+    return this.read<HolderRecord & {
+      industry: string | null
+      latestPrice: number | null
+      latestDate: string | null
+      intervalVwap: number | null
+      periodPrice: number | null
+      shareAction: boolean
+    }>(`WITH selected AS MATERIALIZED (SELECT * FROM owners WHERE holder=?),
+      latest AS (
+        SELECT code,date,close,adjusted FROM daily WHERE tradable AND code IN (SELECT code FROM selected)
+        QUALIFY row_number() OVER(PARTITION BY code ORDER BY date DESC)=1
+      )
+      SELECT s.*,i.industry,l.close latestPrice,l.date latestDate,p.close periodPrice,
+        EXISTS(SELECT 1 FROM corporate_actions WHERE code=s.code
+          AND day>cast(last_day(cast(s.period AS DATE)-INTERVAL 3 MONTH) AS VARCHAR) AND day<=s.period
+          AND (coalesce(bonus,0)<>0 OR coalesce(allotment,0)<>0)) shareAction,
+        CASE WHEN v.samples>=30 AND v.firstDate<=cast(cast(s.period AS DATE)-INTERVAL 2 MONTH AS VARCHAR)
+          AND v.lastDate>=cast(cast(s.period AS DATE)-INTERVAL 15 DAY AS VARCHAR)
+          AND l.adjusted>0 AND l.close>0 THEN v.vwap*l.close/l.adjusted END intervalVwap
+      FROM selected s LEFT JOIN latest l ON l.code=s.code
+      LEFT JOIN LATERAL (SELECT industry FROM classifications WHERE code=s.code AND day<=s.period ORDER BY day DESC LIMIT 1) i ON true
+      LEFT JOIN LATERAL (SELECT close FROM daily WHERE code=s.code AND date<=s.period AND tradable ORDER BY date DESC LIMIT 1) p ON true
+      LEFT JOIN LATERAL (
+        SELECT sum(amount*adjusted/nullif(close,0))/nullif(sum(volume),0) vwap,count(*) samples,min(date) firstDate,max(date) lastDate
+        FROM daily WHERE code=s.code AND date>cast(last_day(cast(s.period AS DATE)-INTERVAL 3 MONTH) AS VARCHAR)
+          AND date<=s.period AND tradable AND amount>0 AND volume>0 AND adjusted>0
+      ) v ON true ORDER BY s.period DESC,s.code`, [holder])
+  }
   ownerReturns(holder: string) {
     return this.read<{
       code: string
       period: string
       disclosed: string
+      entryDate: string | null
       return20: number | null
       return60: number | null
+      return1M: number | null
+      return3M: number | null
+      return6M: number | null
+      return12M: number | null
     }>(
       `WITH events AS MATERIALIZED (
         SELECT code,period,disclosed FROM owners WHERE holder=? AND status IN ('new','increase')
@@ -937,14 +1093,37 @@ export class QuantRepository {
         SELECT code,date,adjusted,open,close,row_number() OVER(PARTITION BY code ORDER BY date) idx
         FROM daily WHERE tradable AND date>(SELECT min(disclosed) FROM events) AND code IN (SELECT code FROM events)
       ), entry AS (
-        SELECT e.code,e.period,e.disclosed,b.idx,b.open*b.adjusted/nullif(b.close,0) price
+        SELECT e.code,e.period,e.disclosed,b.date entryDate,b.idx,b.open*b.adjusted/nullif(b.close,0) price
         FROM events e ASOF LEFT JOIN bars b ON e.code=b.code AND e.disclosed<b.date
       )
-      SELECT e.code,e.period,e.disclosed,(b20.adjusted/nullif(e.price,0)-1)*100 return20,
-        (b60.adjusted/nullif(e.price,0)-1)*100 return60
+      SELECT e.code,e.period,e.disclosed,e.entryDate,(b20.adjusted/nullif(e.price,0)-1)*100 return20,
+        (b60.adjusted/nullif(e.price,0)-1)*100 return60,
+        ${[1,3,6,12].map((months) => `(m${months}.adjusted/nullif(e.price,0)-1)*100 return${months}M`).join(',')}
       FROM entry e LEFT JOIN bars b20 ON e.code=b20.code AND b20.idx=e.idx+20
-      LEFT JOIN bars b60 ON e.code=b60.code AND b60.idx=e.idx+60 ORDER BY e.period DESC,e.code`,
+      LEFT JOIN bars b60 ON e.code=b60.code AND b60.idx=e.idx+60
+      ${[1,3,6,12].map((months) => `LEFT JOIN LATERAL (
+        SELECT adjusted FROM bars WHERE code=e.code AND date>=cast(cast(e.entryDate AS DATE)+INTERVAL ${months} MONTH AS VARCHAR)
+        ORDER BY date LIMIT 1) m${months} ON true`).join(' ')}
+      ORDER BY e.period DESC,e.code`,
       [holder],
+    )
+  }
+  ownerWinRates(period: string) {
+    return this.read<{ holder: string; samples: number; winRate: number; averageReturn: number }>(
+      `WITH events AS MATERIALIZED (
+        SELECT holder,code,disclosed FROM owners WHERE period<=? AND status IN ('new','increase')
+          AND holder IN (SELECT DISTINCT holder FROM owners WHERE period=?)
+      ), bars AS MATERIALIZED (
+        SELECT code,date,open,close,adjusted,row_number() OVER(PARTITION BY code ORDER BY date) idx
+        FROM daily WHERE tradable AND date>(SELECT min(disclosed) FROM events) AND code IN (SELECT code FROM events)
+      ), entries AS (
+        SELECT e.holder,e.code,b.idx,b.open*b.adjusted/nullif(b.close,0) price
+        FROM events e ASOF LEFT JOIN bars b ON e.code=b.code AND e.disclosed<b.date
+      ), returns AS (
+        SELECT e.holder,(b.adjusted/nullif(e.price,0)-1)*100 result
+        FROM entries e JOIN bars b ON b.code=e.code AND b.idx=e.idx+20 WHERE e.price>0
+      ) SELECT holder,count(result)::DOUBLE samples,count(*) FILTER(WHERE result>0)::DOUBLE/count(result)*100 winRate,
+        avg(result) averageReturn FROM returns WHERE result IS NOT NULL GROUP BY holder`, [period,period],
     )
   }
   async latestDay() {
@@ -1171,6 +1350,94 @@ export class QuantRepository {
       day ? [day] : [],
     )
     return rows.map((r) => JSON.parse(r.payload) as TailResult)
+  }
+  async tailResultsBetween(start: string, end: string) {
+    const rows = await this.read<{ payload: string }>(
+      `SELECT payload FROM tail_results WHERE date BETWEEN ? AND ?
+       QUALIFY row_number() OVER(PARTITION BY date ORDER BY final DESC,time DESC)=1
+       ORDER BY date`,
+      [start, end],
+    )
+    return rows.map((row) => JSON.parse(row.payload) as TailResult)
+  }
+  dailyCloses(codes: string[], start: string, end: string) {
+    if (!codes.length) return Promise.resolve([])
+    return this.read<Pick<DailyBar, 'code' | 'date' | 'open' | 'close' | 'adjusted' | 'prevClose' | 'tradable' | 'isSt'>>(
+      `SELECT code,date,open,close,adjusted,prevClose,tradable,isSt FROM daily
+       WHERE date BETWEEN ? AND ? AND code IN (${codes.map(() => '?').join(',')})`,
+      [start, end, ...codes],
+    )
+  }
+  tailTradingDays(start: string, end: string) {
+    return this.read<{ date: string }>(
+      `SELECT date FROM daily WHERE date BETWEEN ? AND ?
+       UNION SELECT date FROM benchmarks WHERE date BETWEEN ? AND ?
+       UNION SELECT date FROM tail_results WHERE date BETWEEN ? AND ?
+       ORDER BY date`,
+      [start, end, start, end, start, end],
+    )
+  }
+  tailMarketBreadths(start: string, end: string, scope: TailMarketScope) {
+    return this.read<{ date: string; breadth: number }>(
+      `SELECT date,avg(CASE WHEN close>prevClose THEN 1.0 ELSE 0.0 END)*100 AS breadth
+       FROM daily WHERE date BETWEEN ? AND ? AND tradable AND close>0 AND prevClose>0
+         AND regexp_matches(code,?)
+       GROUP BY date ORDER BY date`,
+      [start, end, tailMarketPattern(scope)],
+    )
+  }
+  async historicalTailCandidates(start: string, end: string, settings: TailConfig) {
+    const warmup = date(Date.parse(start + 'T00:00:00+08:00') - 550 * 86400000)
+    const candidates = await this.read<HistoricalTailCandidate>(
+      `WITH market_days AS (
+        SELECT date,lag(date,5) OVER(ORDER BY date) AS fifthDay
+        FROM (SELECT DISTINCT date FROM daily WHERE date BETWEEN ? AND ?)
+      ), history AS (
+        SELECT code,date,close,open,prevClose,volume,isSt,
+          lag(close) OVER stock priorClose,
+          lag(adjusted) OVER stock priorAdjusted,
+          lag(floatCap) OVER stock priorFloatCap,
+          lag(date,5) OVER stock fifthDay,
+          list(date) OVER (stock ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING) previousDates,
+          list(close) OVER (stock ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING) previousCloses,
+          list(volume) OVER (stock ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING) previousVolumes,
+          sum(adjusted) OVER (stock ROWS BETWEEN 4 PRECEDING AND 1 PRECEDING) sum4,
+          sum(adjusted) OVER (stock ROWS BETWEEN 9 PRECEDING AND 1 PRECEDING) sum9,
+          sum(adjusted) OVER (stock ROWS BETWEEN 19 PRECEDING AND 1 PRECEDING) sum19,
+          count(*) OVER (stock ROWS BETWEEN 19 PRECEDING AND 1 PRECEDING) count19
+        FROM daily WHERE date BETWEEN ? AND ? AND tradable AND close>0 AND adjusted>0 AND volume>0
+        WINDOW stock AS (PARTITION BY code ORDER BY date)
+      ), basic AS (
+        SELECT h.*, h.close*h.priorAdjusted/h.prevClose AS currentAdjusted,
+          h.priorFloatCap*h.close/h.priorClose AS currentFloatCap,
+          (h.close/h.prevClose-1)*100 AS changePct,
+          (h.open/h.prevClose-1)*100 AS openPct
+        FROM history h JOIN market_days m USING(date)
+        WHERE h.date BETWEEN ? AND ? AND h.isSt=false AND h.prevClose>0 AND h.open>0
+          AND h.fifthDay=m.fifthDay AND h.count19=19
+      ), candidates AS (
+        SELECT code,date,close,volume,currentFloatCap AS floatCap,changePct,openPct,previousDates,previousCloses,previousVolumes,
+          (sum4+currentAdjusted)/5*close/currentAdjusted AS ma5,
+          (sum9+currentAdjusted)/10*close/currentAdjusted AS ma10,
+          (sum19+currentAdjusted)/20*close/currentAdjusted AS ma20
+        FROM basic WHERE currentFloatCap BETWEEN ? AND ? AND changePct BETWEEN ? AND ? AND openPct<=?
+      )
+      SELECT code,date,close,volume,floatCap,changePct,openPct,ma5,ma10,ma20,previousDates,previousCloses,previousVolumes
+      FROM candidates WHERE ma5>ma10 AND ma10>ma20
+      ORDER BY date,code`,
+      [warmup, end, warmup, end, start, end, settings.floatMin, settings.floatMax,
+        settings.changeMin, settings.changeMax, settings.openMax],
+    )
+    return candidates.filter((row) => tailMarketIncludes(row.code, settings.marketScope))
+  }
+  historicalTailMinutes(candidates: readonly { code: string; date: string }[]) {
+    if (!candidates.length) return Promise.resolve([])
+    return this.read<MinuteBar>(
+      `SELECT m.* FROM minutes m JOIN (
+        SELECT unnest(?::VARCHAR[]) AS code,unnest(?::VARCHAR[]) AS date
+      ) c ON m.code=c.code AND m.date=c.date WHERE m.time<='15:00' ORDER BY m.date,m.code,m.time`,
+      [listValue(candidates.map((row) => row.code)), listValue(candidates.map((row) => row.date))],
+    )
   }
   async tailAdjacentDays(day: string) {
     return (

@@ -21,12 +21,12 @@
       <g v-for="line in chartModel.lines" :key="line.period" :class="`ma-line ma${line.period}`">
         <polyline :points="line.points" />
       </g>
-      <g v-for="candle in candles" :key="candle.date" class="candle" :class="candle.up ? 'up' : 'down'">
+      <g v-for="candle in candles" :key="candle.date" class="candle" :class="candle.direction">
         <line :x1="candle.x" :x2="candle.x" :y1="candle.highY" :y2="candle.lowY" />
         <rect :x="candle.x - candle.width / 2" :y="candle.bodyY" :width="candle.width" :height="candle.bodyHeight" />
       </g>
       <g class="volume-bars">
-        <rect v-for="candle in candles" :key="candle.date" :class="[candle.up ? 'up' : 'down', {'volume-active': candle === activeCandle}]"
+        <rect v-for="candle in candles" :key="candle.date" :class="[candle.direction, {'volume-active': candle === activeCandle}]"
               :x="candle.x - candle.width / 2" :y="470 - candle.volumeHeight" :width="candle.width" :height="candle.volumeHeight" />
       </g>
       <g v-if="activeCandle" class="crosshair">
@@ -38,7 +38,7 @@
          :style="{'--candle-position': `${activeCandle.x / 10}%`}">
       <strong>{{ activeCandle.date }}</strong>
       <span v-for="field in priceFields" :key="field">{{ t(`marketWorkbench.${field}`) }} {{ formatPrice(activeCandle[field]) }}</span>
-      <span>{{ t('marketWorkbench.change') }} <strong :class="changeClass(activeCandle.changePct)">{{ signedPercent(activeCandle.changePct) }}</strong></span>
+      <span>{{ t('marketWorkbench.change') }} <strong :class="activeCandle.direction">{{ activeCandle.changePct === 0 ? formatPercent(0) : signedPercent(activeCandle.changePct) }}</strong></span>
       <span v-if="compact">{{ t('marketWorkbench.volume') }} {{ formatVolume(activeCandle.volume, volumeFormatter) }}</span>
       <span v-if="!compact">{{ t('marketWorkbench.amount') }} {{ formatQuoteAmount(activeCandle.amount, t('marketWorkbench.hundredMillion')) }}</span>
     </div>
@@ -56,7 +56,7 @@
 <script setup lang="ts">
 import {computed, ref, watch} from 'vue'
 import {useI18n} from 'vue-i18n'
-import {changeClass, formatPrice, formatQuoteAmount, movingAverageSeries, signedPercent} from '../composables/dailyCandles'
+import {changeClass, formatPercent, formatPrice, formatQuoteAmount, movingAverageSeries, signedPercent} from '../composables/dailyCandles'
 
 const props = defineProps({
   bars: {type: Array, default: () => []},
@@ -105,7 +105,7 @@ const chartModel = computed(() => {
       ...bar, x: x(index), width, closeY,
       highY: y(bar.high), lowY: y(bar.low),
       bodyY: Math.min(openY, closeY), bodyHeight: Math.max(1.4, Math.abs(closeY - openY)),
-      up: Number(bar.close) >= Number(bar.open), volumeHeight: (Number(bar.volume) || 0) / volumeMax * 82
+      direction: changeClass(bar.changePct ?? 0), volumeHeight: (Number(bar.volume) || 0) / volumeMax * 82
     }
   })
   const lines = averages.value.map(({period, values}) => ({
@@ -190,8 +190,9 @@ function handleKey(event) {
 .compact-chart { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: var(--index-chart-height, 190px); }
 .kline-chart svg { display: block; width: 100%; height: 100%; }
 .chart-grid line { stroke: var(--workspace-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.candle.up, .volume-bars .up { fill: var(--theme-red); stroke: var(--theme-red); }
-.candle.down, .volume-bars .down { fill: var(--theme-green); stroke: var(--theme-green); }
+.candle, .volume-bars rect { fill: #8591a3; stroke: #8591a3; }
+.candle.positive, .volume-bars .positive { fill: var(--theme-red); stroke: var(--theme-red); }
+.candle.negative, .volume-bars .negative { fill: var(--theme-green); stroke: var(--theme-green); }
 .volume-bars rect { opacity: .38; }
 .compact-chart .volume-bars rect { opacity: .52; }
 .volume-bars .volume-active, .compact-chart .volume-bars .volume-active { opacity: .9; }

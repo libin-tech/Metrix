@@ -1,5 +1,5 @@
 <template>
-  <figure class="product-preview" :class="{ 'detailed-caption': detailedCaption }" :style="detailedCaption ? {maxWidth: size[0] + 'px'} : undefined">
+  <figure class="product-preview" :class="{ 'detailed-caption': detailedCaption }" :style="detailedCaption ? {maxWidth: focusWidth + 'px'} : undefined">
     <button
       ref="trigger"
       type="button"
@@ -8,15 +8,17 @@
       :title="t('landing.preview.enlarge', { title: description })"
       @click="openPreview"
     >
-      <img
-        :src="source"
-        :alt="description"
-        :width="size[0]"
-        :height="size[1]"
-        :loading="eager ? 'eager' : 'lazy'"
-        decoding="async"
-      />
-      <span class="preview-expand" aria-hidden="true"><ExpandOutlined /></span>
+      <span class="preview-frame" :style="thumbnailStyle">
+        <img
+          :src="source"
+          :alt="description"
+          :width="size[0]"
+          :height="size[1]"
+          :loading="eager ? 'eager' : 'lazy'"
+          decoding="async"
+        />
+      </span>
+      <span class="preview-expand" aria-hidden="true"><ExpandOutlined /> {{ t('landing.preview.viewLarger') }}</span>
     </button>
     <figcaption v-if="showCaption">
       <span v-if="detailedCaption" class="preview-description">{{ description }}</span>
@@ -25,19 +27,34 @@
     <a-modal
       v-model:open="expanded"
       :title="description"
-      :width="'min(96vw, ' + (size[0] + 52) + 'px)'"
+      :width="dialogWidth"
       :footer="null"
       :centered="true"
       destroy-on-close
       @after-close="trigger?.focus()"
     >
-      <div class="preview-dialog-image" :class="{ 'actual-size': actualSize }" tabindex="0" :aria-label="description">
-        <img :src="source" :alt="description" :width="size[0]" :height="size[1]" />
+      <div class="preview-toolbar">
+        <a-button-group>
+          <a-button size="small" :type="fullImage ? 'default' : 'primary'" :aria-pressed="!fullImage" @click="setView(false)">{{ t('landing.preview.focused') }}</a-button>
+          <a-button size="small" :type="fullImage ? 'primary' : 'default'" :aria-pressed="fullImage" @click="setView(true)">{{ t('landing.preview.fullScreenshot') }}</a-button>
+        </a-button-group>
+        <div class="preview-dialog-actions">
+          <a-button-group>
+            <a-button size="small" :title="t('landing.preview.zoomOut')" :aria-label="t('landing.preview.zoomOut')" :disabled="actualSize || zoom <= 1" @click="changeZoom(-0.25)"><MinusOutlined /></a-button>
+            <a-button size="small" :title="t('landing.preview.fitWidth')" :aria-label="t('landing.preview.fitWidth')" @click="fitPreview">{{ actualSize ? t('landing.preview.actualSize') : Math.round(zoom * 100) + '%' }}</a-button>
+            <a-button size="small" :title="t('landing.preview.zoomIn')" :aria-label="t('landing.preview.zoomIn')" :disabled="actualSize || zoom >= 3" @click="changeZoom(0.25)"><PlusOutlined /></a-button>
+          </a-button-group>
+          <a-button size="small" @click="toggleActualSize">{{ t(actualSize ? 'landing.preview.fitWidth' : 'landing.preview.actualSize') }}</a-button>
+        </div>
+      </div>
+      <div ref="dialogImage" class="preview-dialog-image" tabindex="0" :aria-label="description">
+        <div class="preview-frame dialog-frame" :style="dialogStyle">
+          <img :src="source" :alt="description" :width="size[0]" :height="size[1]" />
+        </div>
       </div>
       <div class="preview-dialog-footer">
         <span>{{ t('landing.preview.sample') }}</span>
         <div class="preview-dialog-actions">
-          <a-button size="small" @click="actualSize = !actualSize">{{ t(actualSize ? 'landing.preview.fitWidth' : 'landing.preview.actualSize') }}</a-button>
           <a :href="source" target="_blank" rel="noopener noreferrer">{{ t('landing.preview.openOriginal') }} <ExportOutlined aria-hidden="true" /></a>
         </div>
       </div>
@@ -46,39 +63,92 @@
 </template>
 
 <script setup lang="ts">
-import {computed, ref} from 'vue'
+import {computed, nextTick, ref} from 'vue'
 import {useI18n} from 'vue-i18n'
-import {ExpandOutlined, ExportOutlined} from '@ant-design/icons-vue'
+import {ExpandOutlined, ExportOutlined, MinusOutlined, PlusOutlined} from '@ant-design/icons-vue'
 import {useTheme} from '../composables/useTheme'
-import {productPreviewSizes, type ProductPreviewId, type PreviewVariant} from '../data/productPreviews'
+import {getPreviewBounds, productPreviewSizes, type PreviewBounds, type ProductPreviewId, type PreviewVariant} from '../data/productPreviews'
 
 const props = withDefaults(defineProps<{
   view?: ProductPreviewId
   eager?: boolean
   showCaption?: boolean
   detailedCaption?: boolean
+  compact?: boolean
 }>(), {
   view: 'market',
   eager: false,
   showCaption: true,
-  detailedCaption: false
+  detailedCaption: false,
+  compact: false
 })
 
 const {t, locale} = useI18n()
 const {currentTheme} = useTheme()
 const expanded = ref(false)
 const actualSize = ref(false)
+const fullImage = ref(false)
+const zoom = ref(1)
 const trigger = ref<HTMLButtonElement>()
+const dialogImage = ref<HTMLDivElement>()
 const variant = computed<PreviewVariant>(() => {
   const language = locale.value === 'en' ? 'en' : 'zh-CN'
   const theme = currentTheme.value === 'dark' ? 'dark' : 'light'
   return language + '-' + theme as PreviewVariant
 })
 const size = computed(() => productPreviewSizes[props.view][variant.value])
+const focus = computed(() => getPreviewBounds(props.view, variant.value))
+const thumbnail = computed(() => getPreviewBounds(props.view, variant.value, props.compact))
+const focusWidth = computed(() => focus.value[2] - focus.value[0])
+const dialogBounds = computed<PreviewBounds>(() => fullImage.value ? [0, 0, ...size.value] : focus.value)
 const source = computed(() => import.meta.env.BASE_URL + 'previews/' + variant.value + '-' + props.view + '.webp')
 const description = computed(() => t('landing.preview.screens.' + props.view))
-function openPreview() {
+
+function frameStyle([left, top, right, bottom]: PreviewBounds) {
+  const width = right - left
+  const height = bottom - top
+  return {
+    aspectRatio: `${width} / ${height}`,
+    '--image-width': `${size.value[0] / width * 100}%`,
+    '--image-left': `${-left / width * 100}%`,
+    '--image-top': `${-top / height * 100}%`,
+  }
+}
+
+const thumbnailStyle = computed(() => frameStyle(thumbnail.value))
+const dialogWidth = computed(() => `min(96vw, ${Math.max(880, dialogBounds.value[2] - dialogBounds.value[0] + 52)}px)`)
+const dialogStyle = computed(() => {
+  const [left, top, right, bottom] = dialogBounds.value
+  const ratio = (right - left) / (bottom - top)
+  return {
+    ...frameStyle(dialogBounds.value),
+    width: actualSize.value ? `${right - left}px` : `calc(min(100%, (100dvh - 230px) * ${ratio}) * ${zoom.value})`,
+  }
+})
+
+function fitPreview() {
+  zoom.value = 1
   actualSize.value = false
+  void nextTick(() => dialogImage.value?.scrollTo(0, 0))
+}
+
+function setView(full: boolean) {
+  fullImage.value = full
+  fitPreview()
+}
+
+function changeZoom(delta: number) {
+  zoom.value = Math.min(3, Math.max(1, zoom.value + delta))
+}
+
+function toggleActualSize() {
+  if (actualSize.value) fitPreview()
+  else actualSize.value = true
+}
+
+function openPreview() {
+  setView(false)
+  if (matchMedia('(max-width: 660px)').matches) zoom.value = 1.5
   expanded.value = true
 }
 </script>
@@ -96,37 +166,45 @@ function openPreview() {
   overflow: hidden;
   cursor: zoom-in;
 }
-.preview-trigger > img { display: block; width: 100%; height: auto; }
+.preview-frame { position: relative; display: block; width: 100%; overflow: hidden; border-radius: inherit; }
+.preview-frame > img {
+  position: absolute;
+  display: block;
+  width: var(--image-width);
+  max-width: none;
+  height: auto;
+  inset: var(--image-top) auto auto var(--image-left);
+}
 .preview-expand {
   position: absolute;
   inset: auto 10px 10px auto;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 6px 10px;
   border: 1px solid var(--workspace-line);
   border-radius: 8px;
   background: var(--workspace-surface);
   color: var(--workspace-accent);
   box-shadow: var(--workspace-shadow);
-  font-size: 16px;
-  opacity: 0;
-  transition: opacity var(--workspace-response);
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+  transition: background-color var(--workspace-response), color var(--workspace-response);
 }
-.preview-trigger:is(:hover, :focus-visible) .preview-expand, .detailed-caption .preview-expand { opacity: 1; }
+.preview-expand .anticon { font-size: 15px; }
+.preview-trigger:is(:hover, :focus-visible) .preview-expand { color: var(--workspace-on-primary); background: var(--workspace-primary); border-color: var(--workspace-primary); }
 figcaption { margin: 10px 0 0; color: var(--workspace-muted); font-size: 12px; line-height: 1.55; text-align: center; }
 .detailed-caption { width: 100%; margin-inline: auto; }
 .detailed-caption figcaption { display: grid; gap: 3px; }
 .preview-description { color: var(--workspace-ink); font-size: 13px; font-weight: 570; }
-.preview-dialog-image { max-height: calc(100dvh - 170px); overflow: auto; border: 1px solid var(--workspace-line); border-radius: 8px; }
-.preview-dialog-image > img { display: block; max-width: 100%; height: auto; }
-.preview-dialog-image.actual-size > img { max-width: none; }
+.preview-toolbar { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.preview-dialog-image { max-height: calc(100dvh - 230px); overflow: auto; border: 1px solid var(--workspace-line); border-radius: 8px; background: var(--workspace-canvas); }
+.dialog-frame { margin-inline: auto; border-radius: 0; }
 .preview-dialog-footer { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--workspace-muted); }
 .preview-dialog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .preview-dialog-footer a { display: inline-flex; gap: 7px; align-items: center; color: var(--workspace-accent); }
-@media (hover: none) {
-  .preview-expand { opacity: 1; }
-}
 @media (prefers-reduced-motion: reduce) {
   .preview-expand { transition: none; }
 }

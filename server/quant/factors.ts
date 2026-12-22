@@ -22,69 +22,128 @@ function ema(values: number[], n: number) {
   if (values.length < n) return null
   return values.reduce((previous, value) => previous + ((value - previous) * 2) / (n + 1))
 }
-function rsi(values: number[], n: number) {
-  if (values.length <= n) return null
+function rsiHistory(values: number[], n: number): (number | null)[] {
+  const result: (number | null)[] = Array(Math.min(values.length, n)).fill(null)
+  if (values.length <= n) return result
   const moves = values.slice(1).map((value, i) => value - values[i])
   let gain = mean(moves.slice(0, n).map((value) => Math.max(value, 0)))
   let loss = mean(moves.slice(0, n).map((value) => Math.max(-value, 0)))
+  const value = () => (gain + loss === 0 ? 50 : (100 * gain) / (gain + loss))
+  result.push(value())
   for (const move of moves.slice(n)) {
     gain = (gain * (n - 1) + Math.max(move, 0)) / n
     loss = (loss * (n - 1) + Math.max(-move, 0)) / n
+    result.push(value())
   }
-  return gain + loss === 0 ? 50 : (100 * gain) / (gain + loss)
+  return result
 }
-function kdj(bars: DailyBar[]) {
-  if (bars.length < 10) return null
+function kdjHistory(bars: DailyBar[]) {
+  const result: ({ k: number; d: number; j: number } | null)[] = Array(Math.min(bars.length, 8)).fill(null)
   let k = 50,
-    d = 50,
-    previous = false
+    d = 50
   for (let i = 8; i < bars.length; i++) {
     const last = bars.slice(i - 8, i + 1)
     const high = Math.max(...last.map((b) => (b.high * b.adjusted) / b.close))
     const low = Math.min(...last.map((b) => (b.low * b.adjusted) / b.close))
     const rsv = high === low ? 50 : ((bars[i].adjusted - low) / (high - low)) * 100
-    previous = k > d
     k = (k * 2) / 3 + rsv / 3
     d = (d * 2) / 3 + k / 3
+    result.push({ k, d, j: 3 * k - 2 * d })
   }
-  return { k, d, j: 3 * k - 2 * d, cross: !previous && k > d }
+  return result
 }
 
-function macdBottomDivergence(closes: number[], macd: ReturnType<typeof macdHistory>) {
-  if (macd.length < 35) return null
-  const lows: number[] = []
-  for (let i = Math.max(2, closes.length - 60); i < closes.length - 2; i++) {
+function divergence(
+  closes: number[],
+  indicator: (number | null)[],
+  lookback: number,
+  direction: 1 | -1,
+): boolean | null {
+  if (closes.length < 35 || indicator.length !== closes.length) return null
+  const pivots: number[] = []
+  const price = (i: number) => closes[i] * direction
+  for (let i = Math.max(2, closes.length - lookback); i < closes.length - 2; i++) {
     if (
-      closes[i] <= closes[i - 2] &&
-      closes[i] <= closes[i - 1] &&
-      closes[i] < closes[i + 1] &&
-      closes[i] < closes[i + 2]
+      price(i) <= price(i - 2) &&
+      price(i) <= price(i - 1) &&
+      price(i) < price(i + 1) &&
+      price(i) < price(i + 2)
     )
-      lows.push(i)
+      pivots.push(i)
   }
-  const [previous, latest] = lows.slice(-2)
+  const [previous, latest] = pivots.slice(-2)
+  if (previous == null || latest == null) return false
+  const earlier = indicator[previous],
+    later = indicator[latest]
+  if (earlier == null || later == null) return null
   return (
-    previous != null &&
-    latest != null &&
-    closes[latest] < closes[previous] &&
-    macd[latest].dif > macd[previous].dif &&
-    closes.at(-1)! >= closes[latest]
+    price(latest) < price(previous) &&
+    later * direction > earlier * direction &&
+    price(closes.length - 1) >= price(latest)
   )
 }
+function divergenceFactors(key: string, closes: number[], indicator: (number | null)[], lookback: number) {
+  const bottom = divergence(closes, indicator, lookback, 1)
+  const top = divergence(closes, indicator, lookback, -1)
+  return {
+    [key + 'BottomDivergence']: bottom,
+    [key + 'TopDivergence']: top,
+    [key + 'BottomDivergence60']: lookback === 60 ? bottom : divergence(closes, indicator, 60, 1),
+    [key + 'TopDivergence60']: lookback === 60 ? top : divergence(closes, indicator, 60, -1),
+  }
+}
+function crossFactors(key: string, fast: (number | null)[], slow: (number | null)[]) {
+  const [a, b] = fast.slice(-2),
+    [c, d] = slow.slice(-2)
+  const available = a != null && b != null && c != null && d != null
+  return {
+    [key + 'Cross']: available ? a! <= c! && b! > d! : null,
+    [key + 'DeadCross']: available ? a! >= c! && b! < d! : null,
+  }
+}
+function streak(lastIndex: number, predicate: (index: number) => boolean, first = 0) {
+  let count = 0
+  for (let i = lastIndex; i >= first && predicate(i); i--) count++
+  return count
+}
+function pricePositionDays(closes: number[], high: boolean) {
+  if (closes.length < 60) return null
+  return streak(
+    closes.length - 1,
+    (i) => {
+      const window = closes.slice(i - 59, i + 1),
+        min = Math.min(...window),
+        max = Math.max(...window)
+      if (max === min) return false
+      const position = (closes[i] - min) / (max - min)
+      return high ? position >= 0.7 : position <= 0.3
+    },
+    59,
+  )
+}
+function bollinger(values: number[]) {
+  const middle = average(values, 20)
+  if (middle == null) return null
+  const width = Math.sqrt(mean(values.slice(-20).map((value) => (value - middle) ** 2))) * 2
+  return { upper: middle + width, middle, lower: middle - width }
+}
+export const dailyFactorCacheVersion = 2
 
 export function dailyPatternFactors(
   closes: number[],
   bullishCandles: boolean[],
   macd = closes.length >= 35 ? macdHistory(closes) : [],
-) {
+): FactorValues {
   const close = closes.at(-1)
-  const ma6 = average(closes, 6)
-  let bullishCandleDays = 0
-  for (let i = bullishCandles.length - 1; i >= 0 && bullishCandles[i]; i--) bullishCandleDays++
   return {
-    bullishCandleDays,
-    bias6: close == null ? null : percent(close, ma6),
-    macdBottomDivergence: macdBottomDivergence(closes, macd),
+    bullishCandleDays: streak(bullishCandles.length - 1, (i) => bullishCandles[i]),
+    bias6: close == null ? null : percent(close, average(closes, 6)),
+    ...divergenceFactors(
+      'macd',
+      closes,
+      macd.map((point) => point.dif),
+      60,
+    ),
   }
 }
 
@@ -94,6 +153,7 @@ export function dailyFactors(history: DailyBar[], meta?: StockMeta): FactorRow {
   const volumes = history.map((row) => row.volume)
   const scale = bar.close / bar.adjusted
   const values: FactorValues = {
+    factorCacheVersion: dailyFactorCacheVersion,
     market: bar.code.slice(-2),
     close: bar.close,
     open: bar.open,
@@ -114,23 +174,45 @@ export function dailyFactors(history: DailyBar[], meta?: StockMeta): FactorRow {
     isSt: bar.isSt,
     industry: meta?.industry || null,
     concept: meta?.concept || null,
+    ownershipNature: meta?.ownershipNature || null,
     listingYears:
       meta?.listed && meta.listed <= bar.date
         ? (Date.parse(bar.date) - Date.parse(meta.listed)) / 31557600000
         : null,
   }
-  for (const n of [5, 10, 20, 60])
+  for (const n of [1, 5, 10, 20, 60])
     values['return' + n] = history.length > n ? percent(bar.adjusted, closes.at(-1 - n)!) : null
-  for (const n of [5, 10, 20, 30, 60, 120, 250]) {
+  for (const n of [5, 10, 20, 30, 60, 90, 120, 250]) {
     const ma = average(closes, n)
     values['ma' + n] = ma == null ? null : ma * scale
   }
-  for (const n of [5, 10, 20, 60]) {
+  for (const n of [5, 10, 12, 20, 30, 60, 90, 250]) {
     const value = ema(closes, n)
     values['ema' + n] = value == null ? null : value * scale
   }
-  for (const n of [6, 12, 24]) values['rsi' + n] = rsi(closes, n)
-  for (const n of [5, 10, 20]) values['volumeMa' + n] = average(volumes, n)
+  const rsi6 = rsiHistory(closes, 6),
+    rsi12 = rsiHistory(closes, 12),
+    rsi24 = rsiHistory(closes, 24)
+  Object.assign(values, {
+    rsi6: rsi6.at(-1) ?? null,
+    rsi12: rsi12.at(-1) ?? null,
+    rsi24: rsi24.at(-1) ?? null,
+    ...crossFactors('rsi', rsi6, rsi12),
+    ...divergenceFactors('rsi', closes, rsi6, 30),
+  })
+  for (const n of [5, 10, 20]) {
+    values['volumeMa' + n] = average(volumes, n)
+    const rates = history.slice(-n).map((row) => row.turnoverRate)
+    values['turnoverMa' + n] =
+      rates.length === n && rates.every((rate): rate is number => rate != null) ? mean(rates) : null
+  }
+  for (const n of [6, 12, 24]) values['bias' + n] = percent(bar.adjusted, average(closes, n))
+  const expma50 = ema(closes, 50)
+  values.expma12 = values.ema12
+  values.expma50 = expma50 == null ? null : expma50 * scale
+  const momentum = closes.slice(12).map((close, index) => (close - closes[index]) * scale)
+  values.mtm = momentum.at(-1) ?? null
+  values.mtmMa = average(momentum, 6)
   const previousVolume = average(volumes.slice(0, -1), 5)
   values.volumeRatio = previousVolume && previousVolume > 0 ? bar.volume / previousVolume : null
   const ma5 = numeric(values.ma5),
@@ -141,33 +223,71 @@ export function dailyFactors(history: DailyBar[], meta?: StockMeta): FactorRow {
     history.length < 21
       ? null
       : bar.adjusted > Math.max(...history.slice(-21, -1).map((row) => (row.high * row.adjusted) / row.close))
-  let positive = 0
-  for (let i = history.length - 1; i > 0 && closes[i] > closes[i - 1]; i--) positive++
-  values.positiveDays = positive
-  if (ma20 != null) {
-    const band = Math.sqrt(mean(closes.slice(-20).map((value) => (value * scale - ma20) ** 2))) * 2
-    Object.assign(values, { bollUpper: ma20 + band, bollMiddle: ma20, bollLower: ma20 - band })
-  }
+  values.bearishMa = ma5 == null || ma10 == null || ma20 == null ? null : ma5 < ma10 && ma10 < ma20
+  const last = history.length - 1
+  const rising = (i: number) => closes[i] > closes[i - 1]
+  const falling = (i: number) => closes[i] < closes[i - 1]
+  const volumeRising = (i: number) => volumes[i] > volumes[i - 1]
+  const volumeFalling = (i: number) => volumes[i] < volumes[i - 1]
+  Object.assign(values, {
+    positiveDays: streak(last, rising, 1),
+    negativeDays: streak(last, falling, 1),
+    bullishCandleDays: streak(last, (i) => history[i].close > history[i].open),
+    bearishCandleDays: streak(last, (i) => history[i].close < history[i].open),
+    smallBearishCandleDays: streak(last, (i) => {
+      const row = history[i]
+      return row.close < row.open && row.open > 0 && row.close >= row.open * 0.98
+    }),
+    volumeIncreaseDays: streak(last, volumeRising, 1),
+    volumeDecreaseDays: streak(last, volumeFalling, 1),
+    priorVolumeDecreaseDays: streak(last - 1, volumeFalling, 1),
+    upDays20: history.length > 20 ? closes.slice(-20).filter((_, i) => rising(last - 19 + i)).length : null,
+    downDays20:
+      history.length > 20 ? closes.slice(-20).filter((_, i) => falling(last - 19 + i)).length : null,
+    lowDays: pricePositionDays(closes, false),
+    highDays: pricePositionDays(closes, true),
+  })
+  const band = bollinger(closes),
+    previousBand = bollinger(closes.slice(0, -1))
+  Object.assign(values, {
+    bollUpper: band == null ? null : band.upper * scale,
+    bollMiddle: band == null ? null : band.middle * scale,
+    bollLower: band == null ? null : band.lower * scale,
+    bollUpperBreakout:
+      band && previousBand ? bar.adjusted > band.upper && closes.at(-2)! <= previousBand.upper : null,
+    bollLowerTouch: band ? bar.low <= band.lower * scale : null,
+    bollLowerBreakdown:
+      band && previousBand ? bar.adjusted < band.lower && closes.at(-2)! >= previousBand.lower : null,
+  })
   const macd = history.length >= 35 ? macdHistory(closes) : []
-  Object.assign(
-    values,
-    dailyPatternFactors(
-      closes,
-      history.map((bar) => bar.open > 0 && bar.close > bar.open),
-      macd,
+  const latest = macd.at(-1)
+  Object.assign(values, {
+    dif: latest ? latest.dif * scale : null,
+    dea: latest ? latest.dea * scale : null,
+    macd: latest ? latest.histogram * scale : null,
+    ...crossFactors(
+      'macd',
+      macd.map((point) => point.dif),
+      macd.map((point) => point.dea),
     ),
-  )
-  if (macd.length) {
-    const [previous, latest] = macd.slice(-2)
-    Object.assign(values, {
-      dif: latest.dif * scale,
-      dea: latest.dea * scale,
-      macd: latest.histogram * scale,
-      macdCross: previous.dif <= previous.dea && latest.dif > latest.dea,
-    })
-  }
-  const state = kdj(history)
-  if (state) Object.assign(values, { kdjK: state.k, kdjD: state.d, kdjJ: state.j, kdjCross: state.cross })
+    ...divergenceFactors(
+      'macd',
+      closes,
+      macd.map((point) => point.dif),
+      60,
+    ),
+  })
+  const kdj = kdjHistory(history),
+    state = history.length >= 10 ? kdj.at(-1) : null
+  const k = kdj.map((point) => point?.k ?? null),
+    d = kdj.map((point) => point?.d ?? null)
+  Object.assign(values, {
+    kdjK: state?.k ?? null,
+    kdjD: state?.d ?? null,
+    kdjJ: state?.j ?? null,
+    ...crossFactors('kdj', k, d),
+    ...divergenceFactors('kdj', closes, k, 30),
+  })
   return { code: bar.code, name: meta?.name || bar.code, date: bar.date, values, score: null }
 }
 
@@ -235,6 +355,21 @@ export function restoreTailScoreDetails(
   }
 }
 
+export function completeClosingMinutes(bars: MinuteBar[], close: number, dailyVolume: number) {
+  const last = bars.at(-1)
+  if (!last || bars.length < 7 || bars[0].time > '09:35' || last.time < '15:00' || !(dailyVolume > 0))
+    return false
+  const volume = bars.reduce((sum, bar) => sum + bar.volume, 0)
+  const difference = Math.abs(volume - dailyVolume)
+  const slots = new Set(
+    bars.map((bar) => Math.ceil((Number(bar.time.slice(0, 2)) * 60 + Number(bar.time.slice(3))) / 5)),
+  )
+  const fullSession = [115, 157].every((start) =>
+    Array.from({ length: 24 }, (_, index) => start + index).every((slot) => slots.has(slot)),
+  )
+  return volume > 0 && (fullSession || (difference <= 100 && Math.abs(last.price - close) <= 0.011))
+}
+
 export function intradayFactors(
   row: FactorRow,
   bars: MinuteBar[],
@@ -271,6 +406,7 @@ export function intradayFactors(
     downMean = down.length ? mean(down) : 0
   const weightedAmount = bars.reduce((sum, point) => sum + (point.amount ?? point.price * point.volume), 0)
   const vwap = volume > 0 ? weightedAmount / volume : latest.price
+  const vwapPremium = vwap > 0 ? (latest.price / vwap - 1) * 100 : null
   const priceStrength = clamp(50 + (latest.price / vwap - 1) * 2500 + change * 12)
   const ma5 = numeric(row.values.ma5),
     ma20 = numeric(row.values.ma20)
@@ -280,6 +416,7 @@ export function intradayFactors(
   Object.assign(row.values, {
     intradayRatio: ratio,
     intradayTrend: change,
+    vwapPremium,
     volumeTrend: upMean > downMean && latest.price > vwap && change > 0,
     volumePriceScore: cooperation,
     trendScore: movingAverage,

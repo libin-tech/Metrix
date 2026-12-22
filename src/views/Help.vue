@@ -52,7 +52,8 @@
         <nav :aria-label="t('help.title')">
           <section v-for="category in helpCategories" :key="category" class="sidebar-group">
             <h2>{{ t('help.categories.' + category) }}</h2>
-            <RouterLink v-for="item in articlesByCategory[category]" :key="item.id" :to="'/help/' + item.id">
+            <RouterLink v-for="item in articlesByCategory[category]" :key="item.id" :to="'/help/' + item.id"
+              :class="{'current-guide': item.id === article.id}" :aria-current="item.id === article.id ? 'page' : undefined">
               {{ title(item.id) }}
             </RouterLink>
           </section>
@@ -69,16 +70,40 @@
         <h1>{{ title(article.id) }}</h1>
         <p class="article-lead">{{ summary(article.id) }}</p>
         <RouterLink class="tool-link" :to="article.tool">{{ t('help.openTool') }} <ArrowRightOutlined aria-hidden="true" /></RouterLink>
+        <details :key="article.id" class="mobile-contents">
+          <summary>{{ t('help.contents') }}</summary>
+          <RouterLink v-for="(section, index) in sections" :key="index" :to="{hash: '#section-' + index}">
+            {{ rt(section.heading) }}
+          </RouterLink>
+        </details>
         <div class="article-sections">
           <section v-for="(section, index) in sections" :id="'section-' + index" :key="index">
             <h2>{{ rt(section.heading) }}</h2>
+            <div v-if="section.formulas?.length" class="article-formulas">
+              <p v-for="(formula, formulaIndex) in section.formulas" :key="formulaIndex">{{ rt(formula) }}</p>
+            </div>
             <p v-for="(paragraph, paragraphIndex) in section.paragraphs" :key="paragraphIndex">{{ rt(paragraph) }}</p>
+            <ul v-if="section.bullets">
+              <li v-for="(bullet, bulletIndex) in section.bullets" :key="bulletIndex">{{ rt(bullet) }}</li>
+            </ul>
+            <div v-if="section.table" class="article-table-wrap" tabindex="0" role="region" :aria-label="rt(section.heading)">
+              <table class="article-table">
+                <thead>
+                  <tr><th v-for="(heading, columnIndex) in section.table.headers" :key="columnIndex" scope="col">{{ rt(heading) }}</th></tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(row, rowIndex) in section.table.rows" :key="rowIndex">
+                    <td v-for="(cell, columnIndex) in row" :key="columnIndex">{{ rt(cell) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
             <ol v-if="section.steps">
               <li v-for="(step, stepIndex) in section.steps" :key="stepIndex">{{ rt(step) }}</li>
             </ol>
-            <div v-if="helpSectionPreviews[article.id][index]?.length" class="section-previews">
+            <div v-if="helpSectionPreviews[article.id]?.[index]?.length" class="section-previews">
               <ProductPreview
-                v-for="view in helpSectionPreviews[article.id][index]"
+                v-for="view in helpSectionPreviews[article.id]?.[index]"
                 :key="view"
                 :view="view"
                 detailed-caption
@@ -89,8 +114,8 @@
         <p class="article-disclaimer">{{ t('landing.disclaimer') }}</p>
         <section class="related-guides">
           <h2>{{ t('help.next') }}</h2>
-          <RouterLink v-for="item in relatedArticles" :key="item.id" :to="'/help/' + item.id">
-            <span>{{ title(item.id) }}</span><ArrowRightOutlined aria-hidden="true" />
+          <RouterLink v-for="id in relatedArticles" :key="id" :to="'/help/' + id">
+            <span>{{ title(id) }}</span><ArrowRightOutlined aria-hidden="true" />
           </RouterLink>
         </section>
         <RouterLink class="back-link reader-back" to="/help"><ArrowLeftOutlined aria-hidden="true" /> {{ t('help.back') }}</RouterLink>
@@ -111,7 +136,7 @@
     </div>
   </main>
   <footer class="help-footer help-wrap">
-    <MetrixBrand to="/about" />
+    <MetrixBrand to="/about" layout="vertical" />
     <RouterLink to="/about">{{ t('layout.about') }}</RouterLink>
     <RouterLink to="/workspace">{{ t('landing.openWorkspace') }}</RouterLink>
     <span>{{ t('common.copyright', {year: new Date().getFullYear()}) }}</span>
@@ -126,7 +151,7 @@ import {ArrowLeftOutlined, ArrowRightOutlined, RightOutlined, SearchOutlined} fr
 import PublicSiteHeader from '../components/PublicSiteHeader.vue'
 import MetrixBrand from '../components/MetrixBrand.vue'
 import ProductPreview from '../components/ProductPreview.vue'
-import {helpArticles, helpCategories, helpSectionPreviews, type HelpCategory, type HelpArticleId} from '../data/helpArticles'
+import {helpArticleAliases, helpArticles, helpCategories, helpRelatedArticles, helpSectionPreviews, type HelpCategory, type HelpArticleId} from '../data/helpArticles'
 import type {HelpArticleContent} from '../i18n/help'
 
 const {t, tm, rt} = useI18n()
@@ -135,7 +160,7 @@ const search = ref('')
 const categories = ['all', ...helpCategories] as const
 const activeCategory = ref<typeof categories[number]>('all')
 const articleId = computed(() => String(route.params.articleId || ''))
-const article = computed(() => helpArticles.find(item => item.id === articleId.value))
+const article = computed(() => helpArticles.find(item => item.id === articleId.value || helpArticleAliases[item.id] === articleId.value))
 const title = (id: HelpArticleId) => t('help.articles.' + id + '.title')
 const summary = (id: HelpArticleId) => t('help.articles.' + id + '.summary')
 const content = (id: HelpArticleId) => tm('help.articles.' + id) as HelpArticleContent
@@ -149,8 +174,9 @@ const filteredArticles = computed(() => {
     if (activeCategory.value !== 'all' && item.category !== activeCategory.value) return false
     if (!terms.length) return true
     const body = content(item.id).sections.flatMap(section => [
-      rt(section.heading), ...(section.paragraphs ?? []).map(text => rt(text)), ...(section.steps ?? []).map(text => rt(text)),
-    ])
+      section.heading, ...(section.paragraphs ?? []), ...(section.steps ?? []), ...(section.bullets ?? []),
+      ...(section.formulas ?? []), ...(section.table?.headers ?? []), ...(section.table?.rows.flat() ?? []),
+    ]).map(text => rt(text))
     const searchable = [title(item.id), summary(item.id), t('help.categories.' + item.category), ...body].join(' ').toLocaleLowerCase()
     return terms.every(term => searchable.includes(term))
   })
@@ -162,11 +188,13 @@ const groups = computed(() => helpCategories.map(category => ({
 const relatedArticles = computed(() => {
   const current = article.value
   if (!current) return []
+  const related = helpRelatedArticles[current.id]
+  if (related) return related
   const otherArticles = helpArticles.filter(item => item.id !== current.id)
   return [
     ...otherArticles.filter(item => item.category === current.category),
     ...otherArticles.filter(item => item.category !== current.category),
-  ].slice(0, 3)
+  ].slice(0, 3).map(item => item.id)
 })
 function clearFilters() {
   search.value = ''
@@ -208,7 +236,7 @@ function clearFilters() {
 .sidebar-group h2, .article-contents h2 { font-size: 13px; font-weight: 670; color: var(--workspace-muted); margin: 0 0 7px; }
 .sidebar-group a, .article-contents a { display: block; font-size: 13px; line-height: 1.55; padding: 7px 9px; border-radius: 7px; color: var(--workspace-muted); text-decoration: none; }
 .sidebar-group a:hover, .article-contents a:hover { color: var(--workspace-ink); background: var(--workspace-raised); }
-.sidebar-group a.router-link-exact-active { color: var(--workspace-accent); background: var(--workspace-soft-accent); font-weight: 650; }
+.sidebar-group a.current-guide { color: var(--workspace-accent); background: var(--workspace-soft-accent); font-weight: 650; }
 .guide-article { min-width: 0; }
 .breadcrumbs { display: flex; align-items: center; gap: 9px; color: var(--workspace-muted); font-size: 13px; margin-bottom: 26px; flex-wrap: wrap; }
 .breadcrumbs .anticon { font-size: 10px; }
@@ -217,13 +245,25 @@ function clearFilters() {
 .article-lead { font-size: 1.1rem; color: var(--workspace-muted); line-height: 1.7; margin: 15px 0 18px; }
 .tool-link { display: inline-flex; gap: 10px; align-items: center; padding: 10px 15px; border-radius: 8px; background: var(--workspace-primary); color: var(--workspace-on-primary); font-weight: 620; text-decoration: none; }
 .tool-link:hover { color: var(--workspace-on-primary); background: var(--workspace-primary-hover); }
+.mobile-contents { display: none; }
 .article-sections { margin-top: 28px; border-top: 1px solid var(--workspace-line); }
 .article-sections section { margin-top: 28px; scroll-margin-top: 118px; }
 .article-sections h2 { font-size: 1.35rem; font-weight: 680; margin: 0 0 10px; }
 .article-sections p, .article-sections li { font-size: 15px; line-height: 1.85; margin: 0 0 12px; }
+.article-formulas { background: var(--workspace-raised); border: 1px solid var(--workspace-line); border-radius: 10px; padding: 14px 16px; margin: 14px 0 18px; }
+.article-formulas p { font-weight: 620; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; margin: 0; }
+.article-formulas p + p { margin-top: 8px; }
+.article-table-wrap { overflow-x: auto; margin: 16px 0 22px; border: 1px solid var(--workspace-line); border-radius: 10px; background: var(--workspace-surface); }
+.article-table { width: 100%; border-collapse: collapse; text-align: start; font-size: 14px; line-height: 1.65; font-variant-numeric: tabular-nums; }
+.article-table th, .article-table td { padding: 11px 14px; text-align: start; vertical-align: top; overflow-wrap: break-word; }
+.article-table th { background: var(--workspace-raised); font-weight: 650; }
+.article-table th:first-child, .article-table td:first-child { min-width: 6em; }
+.article-table td { border-top: 1px solid var(--workspace-line); }
+.article-table td:first-child { font-weight: 570; }
+.article-table-wrap:focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: 2px; }
 .section-previews { display: grid; gap: 18px; margin-block: 20px 26px; }
 .section-previews :deep(.product-preview) { min-width: 0; }
-.article-sections ol { padding-inline-start: 22px; margin: 10px 0; }
+.article-sections ol, .article-sections ul { padding-inline-start: 22px; margin: 10px 0; }
 .article-disclaimer { margin-block: 30px; padding: 12px 16px; border-left: 3px solid var(--workspace-line); background: var(--workspace-raised); color: var(--workspace-muted); font-size: 13px; line-height: 1.7; }
 .article-contents { border-inline-start: 1px solid var(--workspace-line); padding-inline-start: 18px; }
 .article-contents a { padding-inline: 0; }
@@ -237,6 +277,9 @@ function clearFilters() {
 @media (max-width: 960px) {
   .reader { grid-template-columns: 205px minmax(0, 1fr); }
   .article-contents { display: none; }
+  .mobile-contents { display: block; margin-top: 24px; padding: 12px 14px; border: 1px solid var(--workspace-line); border-radius: 10px; background: var(--workspace-surface); }
+  .mobile-contents summary { cursor: pointer; font-weight: 650; }
+  .mobile-contents a { display: block; color: var(--workspace-muted); padding: 8px 0 0 16px; text-decoration: none; }
   .reader-sidebar { top: 116px; max-height: calc(100dvh - 136px); }
   .article-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

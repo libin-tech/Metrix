@@ -1,4 +1,7 @@
+import type { WyckoffQuery, WyckoffResult } from '../../shared/wyckoff'
+import type { CapitalFlowQuery, CapitalFlowResult } from '../../shared/capitalFlows'
 import type { ResearchCacheMode, ResearchData, ResearchFeed, ResearchSnapshot, ResearchSnapshotFeed, ResearchStock } from '../../shared/research.ts'
+import type { PriceSpreadQuery, PriceSpreadResult } from '../../shared/priceSpread.ts'
 import axios from 'axios'
 import { ref } from 'vue'
 import type {LogPage, LogQuery} from '../../shared/logs.ts'
@@ -152,16 +155,23 @@ export const startFinancialAnalysis = (keyword: string, regenerate: boolean, sig
   service.post<FinancialRecord>(financialPath, { keyword, regenerate, runAnalysis: true }, { signal })
 
 export const quantApi = {
-  status: () => service.get('/quant/status'),
+  status: (silent = false) => service.get('/quant/status', { silent }),
   sync: (data: object) => service.post('/quant/sync', data),
   strategies: () => service.get('/quant/strategies'),
+  parseStrategy: (text: string) => service.post('/quant/strategies/parse', { text }, { timeout: 600000, silent: true }),
   saveStrategy: (data: object, id?: number) => id ? service.put('/quant/strategies/' + id, data) : service.post('/quant/strategies', data),
   deleteStrategy: (id: number) => service.delete('/quant/strategies/' + id),
   screen: (data: object) => service.post('/quant/screen', data, { timeout: 120000 }),
+  priceSpreadStocks: (keyword: string, signal?: AbortSignal) =>
+    service.get<ResearchStock[]>('/quant/price-diff/stocks', { params: { keyword }, signal, timeout: 18000, silent: true }),
+  priceSpread: (params: PriceSpreadQuery, signal?: AbortSignal) =>
+    service.get<PriceSpreadResult>('/quant/price-diff', { params, signal, timeout: 120000, silent: true }),
   backtest: (data: object) => service.post('/quant/backtest', data),
   tasks: (kind: 'sync' | 'backtest') => service.get('/quant/' + kind),
   task: (kind: 'sync' | 'backtest', id: number) => service.get('/quant/' + kind + '/' + id),
   taskAction: (kind: 'sync' | 'backtest', id: number, action: 'cancel' | 'retry' | 'delete') => action === 'delete' ? service.delete('/quant/' + kind + '/' + id) : service.post('/quant/' + kind + '/' + id + '/' + action),
+  wyckoff: (params: WyckoffQuery, signal?: AbortSignal) => service.get<WyckoffResult>('/quant/wyckoff', { params, signal, timeout: 120000, silent: true }),
+  capitalFlows: (params: CapitalFlowQuery, signal?: AbortSignal) => service.get<CapitalFlowResult>('/quant/capital-flows', { params, signal, timeout: 120000, silent: true }),
   holders: (params: object) => service.get('/quant/holders', { params, timeout: 60000 }),
   holderWatches: () => service.get('/quant/holders/watch'),
   watchHolder: (data: object) => service.post('/quant/holders/watch', data),
@@ -175,6 +185,8 @@ export const quantApi = {
   shortRecords: (kind: 'plans' | 'trades' | 'reviews') => service.get('/quant/short/' + kind),
   saveShortRecord: (kind: 'plans' | 'trades' | 'reviews', data: object, id?: number) => id ? service.put('/quant/short/' + kind + '/' + id, data) : service.post('/quant/short/' + kind, data, { timeout: 180000 }),
   deleteShortRecord: (kind: 'plans' | 'trades', id: number) => service.delete('/quant/short/' + kind + '/' + id),
+  tailPerformance: () => service.get('/quant/tail/performance', { timeout: 60000, silent: true }),
+  rebuildTailPerformance: () => service.post('/quant/tail/performance/rebuild', {}, { timeout: 60000, silent: true }),
   tailSettings: () => service.get('/quant/tail/settings'),
   saveTailSettings: (data: object) => service.put('/quant/tail/settings', data),
   tail: (date?: string, time?: string) => service.get('/quant/tail', { params: { date, time }, timeout: 60000 }),

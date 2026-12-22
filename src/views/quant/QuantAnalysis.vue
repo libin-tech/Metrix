@@ -24,10 +24,14 @@ import {
   DatabaseOutlined,
   QuestionCircleOutlined,
   FilterOutlined,
+  BookOutlined,
   LineChartOutlined,
   TeamOutlined,
   ThunderboltOutlined,
   ClockCircleOutlined,
+  SwapOutlined,
+  DollarOutlined,
+  StockOutlined,
 } from '@ant-design/icons-vue'
 import { helpPathForTool } from '../../data/helpArticles'
 const { t } = useI18n(),
@@ -35,7 +39,11 @@ const { t } = useI18n(),
   route = useRoute()
 const tabs = [
   { path: 'factor-filter', label: 'filter', icon: FilterOutlined },
+  { path: 'strategy-library', label: 'strategyLibrary', icon: BookOutlined },
   { path: 'backtest', label: 'backtest', icon: LineChartOutlined },
+  { path: 'price-diff', label: 'priceSpread', icon: SwapOutlined },
+  { path: 'wyckoff', label: 'wyckoffTitle', icon: StockOutlined },
+  { path: 'capital-flows', label: 'capitalFlows', icon: DollarOutlined },
   { path: 'holders', label: 'holders', icon: TeamOutlined },
   { path: 'short-term', label: 'short', icon: ThunderboltOutlined },
   { path: 'tail-selection', label: 'tail', icon: ClockCircleOutlined },

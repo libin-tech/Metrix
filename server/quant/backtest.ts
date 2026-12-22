@@ -1,5 +1,5 @@
 import { requireValue } from '../core.js'
-import { select, completeRows } from './strategy.js'
+import { select, completeRows, requiredFactors } from './strategy.js'
 import type {
   BacktestParams,
   BacktestResult,
@@ -11,6 +11,7 @@ import type {
 } from '../../shared/quant.js'
 import type { QuantRepository } from './repository.js'
 import type { TailSelection } from './tail.js'
+import { canTrade, isHistoricalStLimit, isStar, roundTradeValue as round } from './tradeExecution.js'
 
 interface Position {
   code: string
@@ -23,33 +24,6 @@ interface Position {
   mark: number
   scale: number
   pendingAction: boolean
-}
-const round = (n: number) => Math.round(n * 100) / 100
-const isStar = (code: string) => /^68[89]\d{3}\.SH$/.test(code)
-const isChiNext = (code: string) => /^30[01]\d{3}\.SZ$/.test(code)
-const isHistoricalStLimit = (bar: DailyBar) =>
-  bar.date < '2026-07-06' && !isStar(bar.code) && !isChiNext(bar.code) && !bar.code.endsWith('.BJ')
-function limitRate(bar: DailyBar) {
-  if (isStar(bar.code) || (isChiNext(bar.code) && bar.date >= '2020-08-24')) return 0.2
-  if (bar.code.endsWith('.BJ')) return 0.3
-  // The revised Shanghai and Shenzhen trading rules took effect on 2026-07-06.
-  return bar.isSt && isHistoricalStLimit(bar) ? 0.05 : 0.1
-}
-function canTrade(bar: DailyBar | undefined, price: number, side: 'buy' | 'sell', noLimit: boolean) {
-  if (!bar?.tradable || !(price > 0)) return false
-  if (noLimit) return true
-  if (!bar.prevClose) return false
-  const rate = limitRate(bar),
-    upper = round(bar.prevClose * (1 + rate)),
-    lower = round(bar.prevClose * (1 - rate))
-  // With an unknown historical ST flag, an apparent 5% limit price is not a reliable fill.
-  if (
-    isHistoricalStLimit(bar) &&
-    bar.isSt == null &&
-    price === round(bar.prevClose * (side === 'buy' ? 1.05 : 0.95))
-  )
-    return false
-  return side === 'buy' ? price < upper : price > lower
 }
 function executionPrice(bar: DailyBar, price: number, slippage: number, side: 'buy' | 'sell') {
   return side === 'buy'
@@ -310,7 +284,7 @@ export class Backtest {
       })
       signalRows = null
       if (params.strategy.mode === 'daily' && index % params.rebalanceDays === 0) {
-        const rows = await this.repo.factorRows(day)
+        const rows = await this.repo.factorRows(day, params.strategy.codes.length ? params.strategy.codes : undefined, requiredFactors(params.strategy))
         const coverage = completeRows(rows, params.strategy)
         if (!coverage.universe || coverage.evaluated < coverage.universe) missingDates.push(day)
         signalRows = coverage.evaluated

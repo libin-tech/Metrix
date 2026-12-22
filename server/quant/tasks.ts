@@ -7,6 +7,11 @@ import type { SyncParams, BacktestParams, StockMeta } from '../../shared/quant.j
 
 const syncKind = 'quant-sync',
   backtestKind = 'quant-backtest'
+export const dailySyncKey = 'quant-daily-day'
+export interface DailySyncAttempt {
+  day: string
+  retries: number
+}
 export class QuantTasks {
   private active = new Map<number, { controller: AbortController; promise: Promise<void> }>()
   private closed = false
@@ -19,6 +24,7 @@ export class QuantTasks {
   list(kind: 'sync' | 'backtest') {
     return this.db.list(kind === 'sync' ? syncKind : backtestKind).map(({ result, ...row }) => ({
       ...row,
+      params: row.params,
       status: row.status,
       metrics: row.metrics ?? result?.metrics,
       coverage: row.coverage ?? result?.coverage,
@@ -30,19 +36,26 @@ export class QuantTasks {
       return { ...row, result: await this.repo.backtestResult(row.id) }
     return row
   }
-  create(kind: 'sync', params: SyncParams): Entity
+  create(kind: 'sync', params: SyncParams, daily?: DailySyncAttempt): Entity
   create(kind: 'backtest', params: BacktestParams): Entity
-  create(kind: 'sync' | 'backtest', params: SyncParams | BacktestParams) {
+  create(kind: 'sync' | 'backtest', params: SyncParams | BacktestParams, daily?: DailySyncAttempt) {
     requireValue(!this.closed, '服务正在停止', 503)
     const table = kind === 'sync' ? syncKind : backtestKind
     const queue = this.db.list(table).filter((r) => r.status === 'queued' || r.status === 'running')
     requireValue(queue.length < 5, '后台任务队列已满', 429)
-    const record = this.db.create(table, {
-      params,
-      status: 'queued',
-      progress: 0,
-      total: 0,
-    })
+    return this.enqueue(
+      () => this.db.create(table, { params, status: 'queued', progress: 0, total: 0 }),
+      daily,
+    )
+  }
+  private enqueue(write: () => Entity, daily?: DailySyncAttempt) {
+    const record = daily
+      ? this.db.transaction(() => {
+          const task = write()
+          this.db.save(dailySyncKey, { ...daily, taskId: task.id })
+          return task
+        })
+      : write()
     this.dispatch()
     return record
   }
@@ -53,26 +66,33 @@ export class QuantTasks {
     this.active.get(row.id)?.controller.abort()
     return this.db.update(table, row.id, { status: 'cancelled' })
   }
-  retry(kind: 'sync' | 'backtest', key: unknown) {
+  retry(kind: 'sync' | 'backtest', key: unknown, daily?: DailySyncAttempt) {
     const table = kind === 'sync' ? syncKind : backtestKind,
       row = this.db.get(table, key)
     requireValue(!['queued', 'running'].includes(row.status), '任务仍在运行', 409)
-    const updated = this.db.update(table, row.id, {
-      status: 'queued',
-      progress: 0,
-      total: 0,
-      error: null,
-      result: null,
-      metrics: null,
-      coverage: null,
-    })
-    this.dispatch()
-    return updated
+    return this.enqueue(
+      () => this.db.update(table, row.id, {
+        status: 'queued',
+        progress: 0,
+        total: 0,
+        error: null,
+        result: null,
+        metrics: null,
+        coverage: null,
+      }),
+      daily,
+    )
   }
-  resumeDailyClose(day: string) {
+  resumeDailyClose(day: string, configured?: SyncParams) {
     const waiting = this.db.list(syncKind).find((row) => row.status === 'partial' &&
       row.params.end === day && row.result?.waitingForDailyClose === true)
-    return waiting ? this.retry('sync', waiting.id) : null
+    if (!waiting) return null
+    const requested = waiting.params as SyncParams
+    const coversCodes = !requested.codes.length || Boolean(configured?.codes.length &&
+      configured.codes.every((code) => requested.codes.includes(code)))
+    const covers = !configured || (coversCodes && requested.start <= configured.start &&
+      configured.kinds.every((kind) => requested.kinds.includes(kind)))
+    return this.retry('sync', waiting.id, covers ? { day, retries: 0 } : undefined)
   }
   async remove(kind: 'sync' | 'backtest', key: unknown) {
     const row = this.db.get(kind === 'sync' ? syncKind : backtestKind, key)
@@ -189,6 +209,8 @@ export class QuantTasks {
         const bars = await this.sources.daily(stock, historyStart, params.end, signal)
         requireValue(bars.length, '日线数据缺失', 502)
         await this.repo.saveDaily(bars)
+        if (params.codes.length && bars.some((bar)=>bar.tradable && (bar.pe==null || bar.pb==null || bar.marketCap==null)))
+          await this.sources.stockValuations(stock, historyStart, params.end, signal)
         return bars.at(-1)!.date
       },
       minutes: async (stock: StockMeta) => {
@@ -197,7 +219,7 @@ export class QuantTasks {
         await this.repo.saveHistoricalMinutes(rows)
         return rows.at(-1)!.date
       },
-      financial: (stock: StockMeta) => this.sources.financial(stock, signal),
+      financial: (stock: StockMeta) => this.sources.financial(stock, signal, params.start),
       holders: (stock: StockMeta) => this.sources.holders(stock, params.start, params.end, signal),
     }
     let count = 0
@@ -243,6 +265,15 @@ export class QuantTasks {
     const total = stocks.length * kinds.length + Number(metadata)
     let metadataTotal = 1
     if (metadata) {
+      try {
+        if (!(await this.repo.coverage('metadata-nature', 'all', today, today)).length) {
+          await this.sources.companyNatures(all, signal)
+          await this.repo.saveCoverage('metadata-nature', 'all', today, today)
+        }
+      } catch (error) {
+        signal.throwIfAborted()
+        errors.push({ code: 'ALL', kind: 'metadata', message: reason(error) })
+      }
       try {
         if (!(await this.repo.coverage('metadata', 'all', params.end, params.end)).length) {
           const result = await this.sources.classifications(

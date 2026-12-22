@@ -48,7 +48,11 @@ const routes: RouteRecordRaw[] = [
     meta: { titleKey: 'menu.quant' },
     children: [
       { path: 'factor-filter', component: () => import('../views/quant/FactorFilter.vue') },
+      { path: 'strategy-library', component: () => import('../views/quant/StrategyLibrary.vue') },
       { path: 'backtest', component: () => import('../views/quant/Backtest.vue') },
+      { path: 'price-diff', component: () => import('../views/quant/PriceSpread.vue') },
+      { path: 'wyckoff', component: () => import('../views/quant/Wyckoff.vue') },
+      { path: 'capital-flows', component: () => import('../views/quant/CapitalFlows.vue') },
       { path: 'holders', component: () => import('../views/quant/Holders.vue') },
       { path: 'short-term', component: () => import('../views/quant/ShortTerm.vue') },
       { path: 'tail-selection', component: () => import('../views/quant/TailSelection.vue') },

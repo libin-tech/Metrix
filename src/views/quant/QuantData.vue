@@ -2,7 +2,7 @@
   <div class="quant-stack">
     <header class="workspace-page-header">
       <h1 class="workspace-title">{{ t('quant.dataManagement') }}</h1>
-      <a-button @click="refresh">{{ t('quant.refresh') }}</a-button>
+      <a-button @click="refresh()">{{ t('quant.refresh') }}</a-button>
     </header>
     <a-alert
       v-if="status"
@@ -10,6 +10,20 @@
       :type="status?.configured ? 'success' : 'warning'"
       show-icon
     />
+    <section v-if="dailySync" class="quant-panel">
+      <a-descriptions size="small" layout="vertical" :column="{ xs: 1, sm: 2 }">
+        <a-descriptions-item :label="t('quant.nextAutoSync')">
+          {{
+            dailySync.nextAt
+              ? t(dailySync.estimated ? 'quant.autoSyncEstimatedTime' : 'quant.autoSyncTime', { time: dailySync.nextAt })
+              : '—'
+          }}
+        </a-descriptions-item>
+        <a-descriptions-item :label="t('quant.autoSyncStatus')">
+          {{ t('quant.autoSyncState.' + dailySync.state) }}
+        </a-descriptions-item>
+      </a-descriptions>
+    </section>
     <section class="quant-panel">
       <header>
         <h2>{{ t('quant.coverage') }}</h2>
@@ -158,6 +172,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import type { DailySyncStatus } from '../../../shared/quant'
 import { quantApi } from '../../api'
 import { today, yearsAgo, stockCodes } from './format'
 const { t } = useI18n()
@@ -167,6 +182,7 @@ const status = ref<any>(),
   codes = ref(''),
   detailOpen = ref(false),
   taskDetail = ref<any>()
+const dailySync = computed<DailySyncStatus | undefined>(() => status.value?.dailySync)
 const form = reactive({
   start: yearsAgo(5),
   end: today(),
@@ -227,11 +243,13 @@ const taskKinds = (kinds: string[] = []) =>
     })
     .join('、')
 const active = (row: any) => ['running', 'queued'].includes(row.status)
-async function refresh() {
+let lastRefresh = 0
+async function refresh(silent = false) {
   if (loading.value) return
   loading.value = true
+  lastRefresh = Date.now()
   try {
-    status.value = (await quantApi.status()).data
+    status.value = (await quantApi.status(silent)).data
   } finally {
     loading.value = false
   }
@@ -255,9 +273,10 @@ async function details(id: number) {
 }
 let timer: ReturnType<typeof setInterval>
 onMounted(() => {
-  void refresh()
+  void refresh().catch(() => undefined)
   timer = setInterval(() => {
-    if (status.value?.tasks?.some(active)) void refresh()
+    if (status.value?.tasks?.some(active) || Date.now() - lastRefresh >= 15_000)
+      void refresh(true).catch(() => undefined)
   }, 2500)
 })
 onUnmounted(() => clearInterval(timer))

@@ -141,6 +141,26 @@ export class Market {
       holdings: forAnalysis ? holdings.filter((h) => h.stockCode === overview.instrument.thscode) : holdings.slice(0, 8),
     }
   }
+  async stockIntraday(input: string) {
+    const code = ticker.parse(input)
+    const snapshot = await cached('minute:' + date() + ':' + code, () => intraday(code), 30000)
+    if (!snapshot.points.length || !this.fu.configured()) return { ...snapshot, prevClose: null }
+    const prevClose = await cached(
+      'minute-prev-close:' + snapshot.date + ':' + code,
+      async () => {
+        const quotes = await this.fu.stocks()
+        const price = Number(quotes.item.find((row) => row.thscode === code)?.prev_price)
+        requireValue(
+          Number.isFinite(quotes.timestamp) && date(quotes.timestamp) === snapshot.date && Number.isFinite(price) && price > 0,
+          '分时昨收价缺失',
+          502,
+        )
+        return price
+      },
+      86400000,
+    ).catch(() => null)
+    return { ...snapshot, prevClose }
+  }
   async indices() {
     const result = await this.fu.get('a-share-index/prices/snapshot?thscodes=' + codes.join(','))
     const byCode = unique(result.item)
@@ -302,9 +322,7 @@ export class Market {
     route('GET', 'market-insights', () => this.insights())
     route('GET', 'market-insights/sector-rotation', () => this.rotation.snapshot())
     route('GET', 'market-workbench/overview', ({ query }) => this.overview(query.thscode))
-    route('GET', 'market-workbench/intraday', ({ query }) =>
-      cached('minute:' + ticker.parse(query.thscode), () => intraday(query.thscode), 30000),
-    )
+    route('GET', 'market-workbench/intraday', ({ query }) => this.stockIntraday(query.thscode))
     route('GET', 'market-workbench/valuation', ({ query }) => this.valuation(query.thscode))
     route('GET', 'market-workbench/anomalies', async () => {
       if (!this.fu.configured()) return { items: [], configurationRequired: true }

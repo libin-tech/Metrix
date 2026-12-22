@@ -239,34 +239,73 @@ export async function minuteTrend(code: string, signal: AbortSignal) {
     ? result.data.map((line: string) => +line.split(' ')[1])
     : []
 }
+
+type IntradayPoint = { timestamp: number; time: string; price: number; volume: number | null; averagePrice: number | null }
+export const tencentVolumeMultiplier = (code: string) => (/^68[89]\d{3}\.SH$/.test(code) ? 1 : 100)
+
 export async function intraday(thscode: string) {
   const code = symbol(thscode)
-  const minutes: Map<string, Row> = new Map()
-  const rows: string[][] = await json(
-    'https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=' + code + ',m1,,240',
-  )
-    .then((r) => r.data[code].m1)
-    .catch(() => [])
+  const volumeMultiplier = tencentVolumeMultiplier(thscode)
+  const minutes = new Map<string, IntradayPoint>()
   const day = date()
-  const add = (key: string, price: number, volume: number) => {
+  const add = (key: string, price: number, volume: number | null, averagePrice: number | null = null) => {
     const time = key.slice(8, 10) + ':' + key.slice(10, 12)
     const timestamp = Date.parse(day + 'T' + time + ':00+08:00')
     const valid = (time >= '09:30' && time <= '11:30') || (time >= '13:00' && time <= '15:00')
-    if (valid && price > 0 && timestamp <= Date.now() && key.startsWith(day.replaceAll('-', '')))
-      minutes.set(time, { timestamp, time, price, volume: volume * 100 })
+    if (valid && Number.isFinite(price) && price > 0 && timestamp <= Date.now() && key.startsWith(day.replaceAll('-', '')))
+      minutes.set(time, {
+        timestamp,
+        time,
+        price,
+        volume: volume != null && Number.isFinite(volume) && volume >= 0 ? volume * volumeMultiplier : null,
+        averagePrice,
+      })
   }
-  for (const row of rows ?? []) add(row[0], +row[2], +row[5])
-  if (!minutes.size) {
-    const line = await minuteData(code)
-    let previous = 0
+  const line = await minuteData(code).catch(() => null)
+  if (line?.date === day.replaceAll('-', '') && Array.isArray(line.data)) {
+    let previousVolume = 0
     for (const point of line.data) {
-      const [time, price, volume] = point.split(' ')
-      add(line.date + time, +price, volume - previous)
-      previous = +volume
+      const [time, price, volumeText, amountText] = point.trim().split(/\s+/)
+      const volume = Number(volumeText),
+        amount = Number(amountText)
+      const validVolume = Number.isFinite(volume) && volume >= 0
+      // Tencent minute data supplies cumulative volume and turnover in CNY.
+      const averagePrice = validVolume && volume > 0 && Number.isFinite(amount) && amount > 0
+        ? amount / (volume * volumeMultiplier)
+        : null
+      add(line.date + time, Number(price), validVolume ? volume - previousVolume : null, averagePrice)
+      if (validVolume) previousVolume = volume
     }
   }
+  if (!minutes.size) {
+    const rows: string[][] = await json('https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=' + code + ',m1,,240')
+      .then((r) => r.data[code].m1)
+      .catch((error) => {
+        if (!line) throw error
+        return []
+      })
+    for (const row of rows ?? []) add(row[0], +row[2], +row[5])
+  }
   const points = [...minutes.values()].sort((a, b) => a.timestamp - b.timestamp)
-  return { thscode, date: day, points, source: '腾讯财经', dataTime: points.at(-1)?.time ?? null }
+  const actualAverage = points.some((point) => point.averagePrice != null)
+  if (!actualAverage) {
+    let volume = 0,
+      amount = 0
+    for (const point of points) {
+      if (point.volume == null) continue
+      volume += point.volume
+      amount += point.price * point.volume
+      point.averagePrice = volume > 0 ? amount / volume : null
+    }
+  }
+  return {
+    thscode,
+    date: day,
+    points,
+    source: '腾讯财经',
+    averagePriceBasis: actualAverage ? 'actual' : 'estimated',
+    dataTime: points.at(-1)?.time ?? null,
+  }
 }
 export async function news(code: string, pageSize: number) {
   const param = {

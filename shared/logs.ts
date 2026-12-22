@@ -5,7 +5,7 @@ export const logLimit = 10000
 export type LogLevel = (typeof logLevels)[number]
 export type LogView = (typeof logViews)[number]
 export type LogTask =
-  'financial-analysis' | 'stockSync' | 'rotation' | 'portfolio' | 'dashboard' | 'quant-sync' | 'quant-backtest' | 'quant-scheduler'
+  'financial-analysis' | 'stockSync' | 'rotation' | 'portfolio' | 'dashboard' | 'quant-sync' | 'quant-backtest' | 'quant-scheduler' | 'quant-tail-history'
 export interface LogEntry {
   id: number
   timestamp: number

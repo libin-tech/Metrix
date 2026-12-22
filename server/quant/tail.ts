@@ -2,6 +2,7 @@ import { date, stamp, requireValue } from '../core.js'
 import type { Row } from '../core.js'
 import {
   defaultTailConfig,
+  tailMarketIncludes,
   tailStrategy,
   type DailyBar,
   type FactorRow,
@@ -14,8 +15,9 @@ import type { Store } from '../store.js'
 import type { QuantRepository } from './repository.js'
 import type { QuantSources } from './sources.js'
 import { dailyFactors, intradayFactors, numeric, tailScoreBreakdown } from './factors.js'
-import { select, mayMatch, inUniverse } from './strategy.js'
+import { select, mayMatch, requiredFactors, inUniverse, allowsRiskStatus } from './strategy.js'
 import { riskStatusWithName } from './statusHistory.js'
+import { historicalTailBreadth, liveTailBreadth, sentimentEnabled, tailMarketEvaluations, tailMarketFilterEnabled } from './tailMarket.js'
 
 const asMinute = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5))
 const complete = (earliest: string, latest: string, time: string) =>
@@ -123,7 +125,7 @@ export class TailSelection {
       }
     const previous = new Map((await this.repository.dailyOn(previousDay)).map((row) => [row.code, row]))
     const daily = new Map((await this.repository.dailyOn(day)).map((row) => [row.code, row]))
-    const today = liveQuotes
+    const quotes = liveQuotes
       ? new Map(
           liveQuotes.map((row) => [
             row.thscode,
@@ -135,16 +137,32 @@ export class TailSelection {
           ]),
         )
       : daily
-    const meta = new Map((await this.repository.meta()).map((row) => [row.code, row]))
-    const strategy = override ?? tailStrategy(settings)
+    const today = new Map([...quotes].filter(([code]) => tailMarketIncludes(code, settings.marketScope)))
     const ratioMinutes = Math.floor(asMinute(time) / 5) * 5
     const ratioTime =
       String(Math.floor(ratioMinutes / 60)).padStart(2, '0') +
       ':' +
       String(ratioMinutes % 60).padStart(2, '0')
-    const prices = new Map(
-      liveQuotes ? [] : (await this.repository.minuteLast(day, time)).map((row) => [row.code, row.price]),
-    )
+    const lastMinutes = liveQuotes ? [] : await this.repository.minuteLast(day, time)
+    const prices = new Map(lastMinutes.map((row) => [row.code, row.price]))
+    const currentBreadths = new Map<string, number | null>()
+    if (sentimentEnabled(settings) && (liveQuotes || time < '15:00')) {
+      currentBreadths.set(day, liveQuotes
+        ? liveTailBreadth(liveQuotes, settings.marketScope)
+        : historicalTailBreadth(daily.values(), lastMinutes, ratioTime, settings.marketScope))
+    }
+    const marketFilter = tailMarketFilterEnabled(settings)
+      ? (await tailMarketEvaluations(this.repository, this.sources, settings, [day], undefined, currentBreadths)).get(day)
+      : undefined
+    if (marketFilter && marketFilter.status !== 'passed') return {
+      date: day, time, final: time >= '15:00', universe: today.size,
+      candidates: 0, evaluated: 0, rows: [],
+      coverage: marketFilter.status === 'filtered' ? 1 : 0,
+      source: liveQuotes ? 'Fuyao' : 'minute-history',
+      scoreWeights: { ...settings.weights }, marketFilter,
+    }
+    const meta = new Map((await this.repository.meta()).map((row) => [row.code, row]))
+    const strategy = override ?? tailStrategy(settings)
     const result: FactorRow[] = []
     const details = new Map<string, MinuteBar[]>()
     let candidates = 0,
@@ -184,7 +202,7 @@ export class TailSelection {
           concept: liveQuotes ? (meta.get(code)?.concept ?? null) : null,
         },
       }
-      if (!inUniverse(basic, strategy) || !mayMatch(basic, strategy.conditions)) continue
+      if (!inUniverse(basic, strategy) || !allowsRiskStatus(basic, strategy) || !mayMatch(basic, strategy.conditions)) continue
       shortlist.push({
         code,
         prior,
@@ -202,6 +220,7 @@ export class TailSelection {
         await this.repository.factorRows(
           previousDay,
           shortlist.map((row) => row.code),
+          requiredFactors(strategy),
         )
       ).map((row) => [row.code, row]),
     )
@@ -260,9 +279,11 @@ export class TailSelection {
         pb: valuation('pb'),
         ps: valuation('ps'),
         pcf: valuation('pcf'),
+        peAnnual: valuation('peAnnual'),
         isSt: basic.values.isSt,
         industry: liveQuotes ? row.values.industry : previousValues.industry,
         concept: liveQuotes ? row.values.concept : previousValues.concept,
+        ownershipNature: liveQuotes ? (row.values.ownershipNature ?? previousValues.ownershipNature) : previousValues.ownershipNature,
       }
       intradayFactors(
         row,
@@ -309,6 +330,7 @@ export class TailSelection {
       coverage: today.size ? covered / today.size : 0,
       source: liveQuotes ? 'Fuyao' : 'minute-history',
       scoreWeights: { ...settings.weights },
+      marketFilter,
     }
   }
   async run(final = false, captured?: { day: string; time: string; rows: Row[] }) {

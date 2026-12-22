@@ -10,6 +10,7 @@ import { resolvePlan } from '../server/portfolio.js'
 import { aggregate, indexReturn } from '../server/market/rotation.js'
 import { closingSession, HomeCache } from '../server/market/home.js'
 import { metrics } from '../server/market/market.js'
+import { intraday } from '../server/market/sources.js'
 import { singleQuarterEarnings } from '../server/market/earnings.js'
 import { logLimit, type LogEntry } from '../shared/logs.js'
 import { date, remote } from '../server/core.js'
@@ -34,7 +35,7 @@ const fixture = async (t: TestContext) => {
 test('all existing HTTP routes plus WebSocket and same-origin restriction', async (t) => {
   const { app } = await fixture(t)
   const paths = readFileSync('tests/endpoints.txt', 'utf8').trim().split('\n')
-  assert.equal(new Set(paths).size, 100)
+  assert.equal(new Set(paths).size, 107)
   for (const entry of paths) {
     const [method, url] = entry.split(' ')
     assert(app.hasRoute({ method: method as HTTPMethods, url }), entry)
@@ -462,6 +463,81 @@ test('empty portfolios skip the upstream anomaly request', async (t) => {
   const upstream = t.mock.method(market.fu, 'get', async () => ({ item: [], timestamp: Date.now() }))
   assert.deepEqual((await call('GET', 'market-workbench/anomalies')).data.items, [])
   assert.equal(upstream.mock.callCount(), 0)
+})
+test('intraday quotes use the previous close of the same trading day and retry stale references', async (t) => {
+  const { call, market } = await fixture(t)
+  const code = '000001.SZ'
+  let day = '2026-12-21'
+  let quoteDay = day
+  let previousClose = 10
+  t.mock.method(Date, 'now', () => Date.parse(day + 'T10:00:00+08:00'))
+  t.mock.method(market.fu, 'configured', () => true)
+  const quotes = t.mock.method(market.fu, 'stocks', async () => ({
+    timestamp: Date.parse(quoteDay + 'T10:00:00+08:00'),
+    item: [{ thscode: code, prev_price: previousClose }],
+  }))
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    const url = new URL(String(input))
+    assert.equal(url.pathname, '/appstock/app/minute/query')
+    assert.equal(url.searchParams.get('code'), 'sz000001')
+    return Response.json({ data: { sz000001: { data: { date: day.replaceAll('-', ''), data: ['0931 11 123 129150'] } } } })
+  })
+  const load = async () => (await call('GET', 'market-workbench/intraday?thscode=' + code)).data
+  const initial = await load()
+  assert.equal(initial.prevClose, 10)
+  assert.equal(initial.points[0].price, 11)
+  assert.equal(initial.points[0].volume, 12300)
+  assert.equal(initial.points[0].averagePrice, 10.5)
+  assert.equal(initial.averagePriceBasis, 'actual')
+  assert.equal((await load()).prevClose, 10)
+  assert.equal(quotes.mock.callCount(), 1)
+
+  day = '2026-12-22'
+  const stale = await load()
+  assert.equal(stale.date, day)
+  assert.equal(stale.prevClose, null)
+  assert.equal(stale.points.length, 1)
+  quoteDay = day
+  previousClose = 11
+  assert.equal((await load()).prevClose, 11)
+  assert.equal(quotes.mock.callCount(), 3)
+})
+test('intraday average uses cumulative turnover and shares, with a labeled estimate for fallback prices', async (t) => {
+  const day = '2026-12-22'
+  const dayKey = day.replaceAll('-', '')
+  t.mock.method(Date, 'now', () => Date.parse(day + 'T10:00:00+08:00'))
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    const url = new URL(String(input))
+    const code = url.searchParams.get('code')
+    if (code === 'sz000001') {
+      return Response.json({ data: { [code]: { data: { date: dayKey, data: [
+        '0930 10 2 2000', '0931 12 5 5600', '0932 11 5 5600', '0933 11 6', '0934 12 7 7900',
+      ] } } } })
+    }
+    if (code === 'sh688981') {
+      return Response.json({ data: { [code]: { data: { date: dayKey, data: ['0930 100 100 10000', '0931 110 200 20500'] } } } })
+    }
+    if (code === 'sh600519') return Response.json({ data: { [code]: { data: { date: '20261221', data: [] } } } })
+    assert.equal(url.searchParams.get('param'), 'sh600519,m1,,240')
+    return Response.json({ data: { sh600519: { m1: [
+      [dayKey + '0930', '10', '10', '10', '10', '1'],
+      [dayKey + '0931', '12', '12', '12', '12', '3'],
+      [dayKey + '0932', '11', '11', '11', '11', '0'],
+    ] } } })
+  })
+  const exact = await intraday('000001.SZ')
+  assert.equal(exact.averagePriceBasis, 'actual')
+  assert.deepEqual(exact.points.map((point) => point.volume), [200, 300, 0, 100, 100])
+  assert.deepEqual(exact.points.map((point) => point.averagePrice), [10, 11.2, 11.2, null, 7900 / 700])
+
+  const star = await intraday('688981.SH')
+  assert.equal(star.averagePriceBasis, 'actual')
+  assert.deepEqual(star.points.map((point) => point.volume), [100, 100])
+  assert.deepEqual(star.points.map((point) => point.averagePrice), [100, 102.5])
+
+  const fallback = await intraday('600519.SH')
+  assert.equal(fallback.averagePriceBasis, 'estimated')
+  assert.deepEqual(fallback.points.map((point) => point.averagePrice), [10, 11.5, 11.5])
 })
 test('anomalies include only held tickers across all accounts, including beyond the workbench preview', async (t) => {
   const { call, market } = await fixture(t)

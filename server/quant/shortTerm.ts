@@ -99,7 +99,7 @@ export class ShortTerm {
   async dashboard(settings: ShortSettings) {
     const insights = await this.sources.insights().catch(() => null)
     const latest = await this.repo.latestDay()
-    const rows = latest ? await this.repo.factorRows(latest) : []
+    const rows = latest ? await this.repo.factorRows(latest, undefined, []) : []
     const current = this.db.read('quant-quote-snapshot')
     const live =
       current?.date === date()
@@ -109,7 +109,7 @@ export class ShortTerm {
     const metadata = live.size ? new Map((await this.repo.meta()).map((row) => [row.code, row])) : new Map()
     const priorDay = analysisDay && latest === analysisDay ? await this.repo.previousDay(analysisDay) : latest
     const priorRows =
-      priorDay && priorDay !== latest ? await this.repo.factorRows(priorDay) : priorDay ? rows : []
+      priorDay && priorDay !== latest ? await this.repo.factorRows(priorDay, undefined, []) : priorDay ? rows : []
     const yesterday = new Map(priorRows.map((r) => [r.code, r]))
     const ratioTime =
       live.size && current

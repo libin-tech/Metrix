@@ -5,12 +5,12 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { init, use, type EChartsCoreOption, type EChartsType } from 'echarts/core'
-import { LineChart, BarChart, SankeyChart, PieChart, GaugeChart, RadarChart } from 'echarts/charts'
+import { LineChart, BarChart, CandlestickChart, SankeyChart, PieChart, GaugeChart, RadarChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, DataZoomComponent, MarkLineComponent, LegendComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { useTheme } from '../composables/useTheme'
 
-use([CanvasRenderer, LineChart, BarChart, SankeyChart, PieChart, GaugeChart, RadarChart, GridComponent, TooltipComponent, DataZoomComponent, MarkLineComponent, LegendComponent])
+use([CanvasRenderer, LineChart, BarChart, CandlestickChart, SankeyChart, PieChart, GaugeChart, RadarChart, GridComponent, TooltipComponent, DataZoomComponent, MarkLineComponent, LegendComponent])
 const props = withDefaults(defineProps<{ options?: EChartsCoreOption; label?: string }>(), { options: () => ({}), label: '' })
 const root = ref<HTMLDivElement>()
 const { isDark } = useTheme()

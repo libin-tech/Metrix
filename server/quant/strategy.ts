@@ -26,7 +26,8 @@ const condition = z
     upper: z.number().finite().optional(),
   })
   .superRefine((value, ctx) => {
-    const details = factorByKey.get(value.factor)!
+    const details = factorByKey.get(value.factor)
+    if (!details) return
     const expected = details.kind === 'text' ? 'string' : details.kind
     const operand = value.operand
     const validType =
@@ -54,6 +55,7 @@ const group: z.ZodType<ConditionGroup> = z.lazy(() =>
 export const strategySchema = z
   .object({
     name: z.string().trim().max(120),
+    description: z.string().trim().max(2000).default(''),
     conditions: group,
     weights: z
       .array(
@@ -64,6 +66,8 @@ export const strategySchema = z
         }),
       )
       .max(20),
+    sizeNeutral: z.boolean().optional(),
+    excludeSt: z.boolean().default(true),
     sort: z.object({ factor: key, direction: z.enum(['asc', 'desc']) }),
     limit: z.number().int().min(1).max(1000),
     markets: z.array(z.enum(['SH', 'SZ', 'BJ'])).max(3),
@@ -121,6 +125,9 @@ export function inUniverse(row: FactorRow, strategy: StrategyDefinition) {
     (!strategy.codes.length || strategy.codes.includes(row.code))
   )
 }
+export function allowsRiskStatus(row: FactorRow, strategy: StrategyDefinition) {
+  return strategy.excludeSt === false || row.values.isSt === false
+}
 function order(left: FactorValue | undefined, right: FactorValue | undefined, direction: 'asc' | 'desc') {
   if (left == null || right == null) return Number(left == null) - Number(right == null)
   const cmp =
@@ -132,42 +139,53 @@ function order(left: FactorValue | undefined, right: FactorValue | undefined, di
 export function select(rows: FactorRow[], strategy: StrategyDefinition) {
   const includeDetails = strategy.mode === 'daily' && strategy.weights.length > 0
   let eligible: FactorRow[] = rows
-    .filter((row) => inUniverse(row, strategy) && matches(row, strategy.conditions))
+    .filter((row) => inUniverse(row, strategy) && allowsRiskStatus(row, strategy) && matches(row, strategy.conditions))
     .map((row) => ({ ...row, score: null, scoreDetails: includeDetails ? [] : undefined }))
   if (strategy.weights.length) {
     eligible = eligible.filter((row) =>
       strategy.weights.every((weight) => typeof row.values[weight.factor] === 'number'),
     )
-    const totalWeight = strategy.weights.reduce((sum, item) => sum + item.weight, 0)
-    for (const weight of strategy.weights) {
-      const weightPercent = (weight.weight * 100) / totalWeight
-      const values = eligible.map((row) => Number(row.values[weight.factor])).sort((a, b) => a - b)
-      const ranks = new Map<number, number>()
-      for (let index = 0; index < values.length;) {
-        let next = index + 1
-        while (next < values.length && values[next] === values[index]) next++
-        ranks.set(
-          values[index],
-          values.length === 1 ? 100 : ((index + next - 1) / (2 * (values.length - 1))) * 100,
-        )
-        index = next
-      }
-      for (const row of eligible) {
-        const value = Number(row.values[weight.factor])
-        const rank = ranks.get(value)!
-        const score = eligible.length === 1 || weight.direction === 'desc' ? rank : 100 - rank
-        const contribution = (score * weight.weight) / totalWeight
-        row.score = (row.score ?? 0) + contribution
-        row.scoreDetails?.push({
-          factor: weight.factor,
-          value,
-          direction: weight.direction,
-          score,
-          weightPercent,
-          contribution,
-        })
+    const scorePopulation = (population: FactorRow[]) => {
+      const totalWeight = strategy.weights.reduce((sum, item) => sum + item.weight, 0)
+      for (const weight of strategy.weights) {
+        const weightPercent = (weight.weight * 100) / totalWeight
+        const values = population.map((row) => Number(row.values[weight.factor])).sort((a, b) => a - b)
+        const ranks = new Map<number, number>()
+        for (let index = 0; index < values.length;) {
+          let next = index + 1
+          while (next < values.length && values[next] === values[index]) next++
+          ranks.set(
+            values[index],
+            values.length === 1 ? 100 : ((index + next - 1) / (2 * (values.length - 1))) * 100,
+          )
+          index = next
+        }
+        for (const row of population) {
+          const value = Number(row.values[weight.factor])
+          const rank = ranks.get(value)!
+          const score = population.length === 1 || weight.direction === 'desc' ? rank : 100 - rank
+          const contribution = (score * weight.weight) / totalWeight
+          row.score = (row.score ?? 0) + contribution
+          row.scoreDetails?.push({
+            factor: weight.factor,
+            value,
+            direction: weight.direction,
+            score,
+            weightPercent,
+            contribution,
+          })
+        }
       }
     }
+    if (strategy.sizeNeutral) {
+      eligible = eligible.filter((row) => typeof row.values.marketCap === 'number' && row.values.marketCap > 0)
+      const bands = [[], [], []] as FactorRow[][]
+      for (const row of eligible) {
+        const cap = Number(row.values.marketCap)
+        bands[cap<200 ? 0 : cap<=1000 ? 1 : 2].push(row)
+      }
+      bands.forEach(scorePopulation)
+    } else scorePopulation(eligible)
   }
   eligible.sort(
     (a, b) =>
@@ -182,6 +200,8 @@ export function select(rows: FactorRow[], strategy: StrategyDefinition) {
 }
 export function requiredFactors(strategy: StrategyDefinition) {
   const keys = new Set([strategy.sort.factor, ...strategy.weights.map((weight) => weight.factor)])
+  if (strategy.sizeNeutral && strategy.weights.length) keys.add('marketCap')
+  if (strategy.excludeSt !== false) keys.add('isSt')
   function visit(group: ConditionGroup) {
     for (const rule of group.conditions) {
       if ('logic' in rule) visit(rule)

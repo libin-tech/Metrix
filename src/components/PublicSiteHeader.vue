@@ -34,6 +34,8 @@ const {t} = useI18n()
 const route = useRoute()
 const navigation = [
   {hash: '#quant', label: 'quant.title'},
+  {hash: '#trading', label: 'landing.navigationTrading'},
+  {hash: '#research', label: 'menu.deepResearch'},
   {hash: '#features', label: 'landing.navigationFeatures'}
 ]
 </script>
@@ -65,7 +67,7 @@ const navigation = [
   .site-nav { order: 1; width: 100%; justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
 }
 @media (max-width: 550px) {
-  .site-nav { gap: 0 14px; flex-wrap: wrap; overflow: visible; justify-content: center; }
+  .site-nav { gap: 0 14px; }
   .site-nav a { font-size: 13px; padding-block: 6px; }
   .header-start { padding: 7px 10px; font-size: 12px; }
 }

@@ -12,10 +12,14 @@ import {
   defaultStrategy,
   tailStrategy,
   type DailyBar,
+  type StockMeta,
   type MinuteBar,
   type BacktestParams,
+  type SyncParams,
   type FactorRow,
+  type StrategyDefinition,
   type TailResult,
+  type TailPerformanceMetric,
 } from '../shared/quant.js'
 import { matches, select } from '../server/quant/strategy.js'
 import {
@@ -25,7 +29,12 @@ import {
   tailScoreBreakdown,
 } from '../server/quant/factors.js'
 import { Backtest } from '../server/quant/backtest.js'
-import { QuantRepository } from '../server/quant/repository.js'
+import { closingSnapshotQuotes, tailPerformance, tailRiskAdjustedReturns } from '../server/quant/tailPerformance.js'
+import { QuantRepository, type TailMinuteCandidate } from '../server/quant/repository.js'
+import { TailMinuteSourcePaused } from '../server/quant/sources.js'
+import { evaluateTailMarket } from '../server/quant/tailMarket.js'
+import { calculateSpread, summarizeSpread } from '../server/quant/priceSpread.js'
+import { spreadStatus } from '../shared/priceSpread.js'
 
 const makeDate = (day: number) => new Date(Date.UTC(2025, 0, day)).toISOString().slice(0, 10)
 function bar(code: string, day: number, close: number, volume = 10000): DailyBar {
@@ -61,6 +70,119 @@ const fixture = async (t: import('node:test').TestContext) => {
   })
   return context
 }
+test('price spread aligns tradable dates, normalizes adjusted prices and preserves raw closes', () => {
+  const a = [
+    { ...bar('600036.SH', 2, 10), adjusted: 100 },
+    { ...bar('600036.SH', 3, 11), adjusted: 110, tradable: false },
+    { ...bar('600036.SH', 6, 12), adjusted: 240 },
+    { ...bar('600036.SH', 7, 13), adjusted: 260 },
+  ]
+  const b = [
+    { ...bar('000001.SZ', 2, 5), adjusted: 25 },
+    { ...bar('000001.SZ', 3, 6), adjusted: 30 },
+    { ...bar('000001.SZ', 6, 8), adjusted: 40 },
+    { ...bar('000001.SZ', 8, 9), adjusted: 45 },
+  ]
+  const adjusted = calculateSpread(a, b, 'forward')
+  assert.deepEqual(adjusted, [
+    { date: makeDate(2), priceA: 5, priceB: 5, spread: 0, ratio: 1 },
+    { date: makeDate(6), priceA: 12, priceB: 8, spread: 4, ratio: 1.5 },
+  ])
+  assert.deepEqual(calculateSpread(a, b, 'none').map(({ spread, ratio }) => [spread, ratio]), [[5, 2], [4, 1.5]])
+  assert.deepEqual(calculateSpread(b, a, 'none').map(({ spread, ratio }) => [spread, ratio]), [[-5, 0.5], [-4, 2 / 3]])
+})
+
+test('price spread statistics use sample deviation and handle flat or insufficient samples', () => {
+  assert.deepEqual(summarizeSpread([1, 2, 3]), { current: 3, mean: 2, standardDeviation: 1, zScore: 1 })
+  assert.deepEqual(summarizeSpread([0.1, 0.1, 0.1]), { current: 0.1, mean: 0.1, standardDeviation: 0, zScore: null })
+  assert.deepEqual(summarizeSpread([5]), { current: 5, mean: 5, standardDeviation: null, zScore: null })
+  assert.deepEqual(summarizeSpread([]), { current: null, mean: null, standardDeviation: null, zScore: null })
+  assert.deepEqual([-2.1, -2, -1, 1, 2, 2.1, null].map(spreadStatus), ['extremeLow', 'low', 'normal', 'normal', 'high', 'extremeHigh', 'unavailable'])
+})
+
+test('price spread endpoints search local stocks, validate input and read covered daily prices', async (t) => {
+  const { app, quant } = await fixture(t)
+  const codeA = '600036.SH', codeB = '000001.SZ', start = makeDate(2), end = makeDate(6)
+  await quant.repository.saveMeta([
+    { code: codeA, name: 'Fixture Bank A', market: 'SH' },
+    { code: codeB, name: 'Fixture Bank B', market: 'SZ' },
+  ], start)
+  await quant.repository.saveDaily([bar(codeA, 2, 10), bar(codeA, 3, 13), bar(codeA, 6, 14)])
+  await quant.repository.saveDaily([bar(codeB, 2, 5), bar(codeB, 6, 7)])
+  await quant.repository.saveCoverage('daily', codeA, start, end)
+  await quant.repository.saveCoverage('daily', codeB, start, end)
+  const fetch = t.mock.method(quant.sources, 'daily', async () => { throw new Error('unexpected network request') })
+  const search = await app.inject('/api/quant/price-diff/stocks?keyword=Fixture%20Bank')
+  assert.equal(search.statusCode, 200)
+  assert.deepEqual(search.json().data.map((stock: {stockCode: string}) => stock.stockCode).sort(), [codeB, codeA])
+  const exact = await app.inject('/api/quant/price-diff/stocks?keyword=sh600036')
+  assert.equal(exact.json().data[0].stockCode, codeA)
+  const query = `/api/quant/price-diff?codeA=${codeA}&codeB=${codeB}&start=${start}&end=${end}&adjustment=none`
+  const response = await app.inject(query)
+  assert.equal(response.statusCode, 200)
+  const result = response.json().data
+  assert.deepEqual(result.points.map((point: {date: string}) => point.date), [start, end])
+  assert.deepEqual(result.history.map((item: {source: string}) => item.source), ['warehouse', 'warehouse'])
+  assert.equal(result.spread.current, 7)
+  assert.equal(result.spread.mean, 6)
+  assert.equal(result.ratio.zScore, null)
+  assert.equal(fetch.mock.callCount(), 0)
+  assert.equal((await app.inject(query.replace(codeB, codeA))).statusCode, 400)
+  assert.equal((await app.inject(query.replace(start, makeDate(7)))).statusCode, 400)
+})
+
+test('price spread fetches uncovered history on demand and retains available local data if a source fails', async (t) => {
+  const { app, quant } = await fixture(t)
+  const codeA = '600036.SH', codeB = '000001.SZ', start = makeDate(2), end = makeDate(6)
+  await quant.repository.saveDaily([bar(codeA, 3, 10)])
+  const fetch = t.mock.method(quant.sources, 'daily', async (stock: StockMeta) => {
+    if (stock.code === codeA) throw new Error('source unavailable')
+    return [bar(codeB, 2, 7), bar(codeB, 3, 8), bar(codeB, 6, 10)]
+  })
+  const publicFetch = t.mock.method(quant.sources, 'publicDaily', async () => [])
+  const response = await app.inject(`/api/quant/price-diff?codeA=${codeA}&codeB=${codeB}&start=${start}&end=${end}`)
+  assert.equal(response.statusCode, 200)
+  const result = response.json().data
+  assert.equal(result.adjustmentBasis, 'provider')
+  assert.deepEqual(result.history.map((item: {source: string}) => item.source), ['partial', 'onDemand'])
+  assert.deepEqual(result.points.map((point: {date: string}) => point.date), [makeDate(3)])
+  assert.equal(result.spread.current, 2)
+  assert.equal(result.spread.zScore, null)
+  assert.equal(fetch.mock.callCount(), 2)
+  assert.equal(publicFetch.mock.callCount(), 1)
+  assert.equal((await quant.repository.daily(codeB, start, end)).length, 0)
+})
+
+test('price spread uses verified corporate actions instead of provider-specific adjusted prices', async (t) => {
+  const { app, quant } = await fixture(t)
+  const codeA = '600036.SH', codeB = '000001.SZ', start = makeDate(2), end = makeDate(6)
+  await quant.repository.saveDaily([bar(codeA, 2, 10), bar(codeA, 3, 9.5), bar(codeA, 6, 10)])
+  await quant.repository.saveDaily([bar(codeB, 2, 20), bar(codeB, 6, 11)])
+  await quant.repository.saveCoverage('daily', codeA, start, end)
+  await quant.repository.saveCoverage('daily', codeB, start, end)
+  await quant.repository.run('INSERT INTO corporate_actions VALUES (?,?,?,?,?,?)', [codeA, makeDate(3), 1, 0, 0, 0])
+  await quant.repository.run('INSERT INTO corporate_actions VALUES (?,?,?,?,?,?)', [codeB, makeDate(3), 0, 1, 0, 0])
+  await quant.repository.saveCoverage('corporate-actions', 'all', end, end)
+  const query = `/api/quant/price-diff?codeA=${codeA}&codeB=${codeB}&start=${start}&end=${end}`
+  const first = (await app.inject(query)).json().data
+  assert.equal(first.adjustmentBasis, 'corporateActions')
+  assert.deepEqual(first.points.map(({ date }: {date: string}) => date), [start, end])
+  assert(Math.abs(first.points[0].priceA - 9) < 1e-10)
+  assert(Math.abs(first.points[0].priceB - 10) < 1e-10)
+  assert.equal(first.points.at(-1).priceA, 10)
+  assert.equal(first.points.at(-1).priceB, 11)
+  assert.deepEqual(first.history[0].providers, ['fixture'])
+  // Simulate an unrelated upstream adjustment convention while preserving all raw closes.
+  await quant.repository.run('UPDATE daily SET adjusted=CASE WHEN date=? THEN close*10 ELSE close*100 END', [start])
+  const repeated = (await app.inject(query)).json().data
+  assert.deepEqual(repeated.points, first.points)
+  assert.deepEqual(repeated.spread, first.spread)
+  assert.deepEqual(repeated.ratio, first.ratio)
+  const raw = (await app.inject(query + '&adjustment=none')).json().data
+  assert.equal(raw.adjustmentBasis, 'raw')
+  assert.equal(raw.points[0].priceA, 10)
+  assert.equal(raw.points[0].priceB, 20)
+})
 test('daily sync reuses complete records even when the supplementary source is unavailable', async (t) => {
   const { quant } = await fixture(t)
   const stock = { code: '000001.SZ', name: '平安银行', market: 'SZ' }
@@ -110,6 +232,225 @@ test('daily scheduler resumes the partial sync that was waiting for the current 
   assert.equal(quant.tasks.resumeDailyClose(makeDate(4))?.id, waiting.id)
   assert.equal(retry.mock.callCount(), 1)
 })
+test('daily automatic sync retries failed and partial runs with persistent backoff and reports the next trading day', async (t) => {
+  const { app, db, quant } = await fixture(t)
+  const day = '2026-12-18'
+  let now = Date.parse(day + 'T18:00:00+08:00')
+  t.mock.method(Date, 'now', () => now)
+  t.mock.getter(quant.sources, 'configured', () => true)
+  const calendar = { day, trading: [day], through: '2026-12-31', futureTrading: ['2026-12-22'] }
+  db.save('calendar', calendar)
+  t.mock.method(quant.sources, 'calendar', async () => calendar)
+  await quant.repository.saveDaily([{ ...bar('000001.SZ', 2, 10), date: '2026-12-17' }])
+  db.save('quant-daily-sync', { codes: ['000001.SZ'], kinds: ['daily', 'financial'] })
+  const attempts: SyncParams[] = []
+  t.mock.method(quant.tasks as any, 'sync', async (params: SyncParams) => {
+    attempts.push(params)
+    if (attempts.length === 1 || attempts.length === 3) throw new Error('temporary source failure')
+    return { errors: attempts.length === 2 ? [{ message: 'partial data' }] : [] }
+  })
+  const tick = async () => {
+    await quant['tick']()
+    await new Promise<void>((resolve) => setImmediate(resolve))
+  }
+  const schedule = async () => (await app.inject('/api/quant/status')).json().data.dailySync
+  await tick()
+  const record = db.read('quant-daily-day')!
+  const taskId = record.taskId
+  assert.equal(db.get('quant-sync', taskId).status, 'failed')
+  assert.deepEqual(await schedule(), { state: 'retry', nextAt: day + ' 18:05:00', estimated: false })
+  now += 5 * 60_000 - 1
+  await tick()
+  assert.equal(attempts.length, 1)
+  now++
+  await tick()
+  assert.equal(db.get('quant-sync', taskId).status, 'partial')
+  assert.equal(db.read('quant-daily-day')?.retries, 1)
+  assert.equal((await schedule()).nextAt, day + ' 18:20:00')
+  now += 15 * 60_000
+  await tick()
+  assert.equal((await schedule()).nextAt, day + ' 18:50:00')
+  now += 30 * 60_000
+  await tick()
+  assert.equal(db.get('quant-sync', taskId).status, 'completed')
+  assert.equal(db.read('quant-daily-day')?.retries, 3)
+  assert.equal(attempts.length, 4)
+  assert(attempts.every((params) => JSON.stringify(params) === JSON.stringify(attempts[0])))
+  assert.equal(db.list('quant-sync').length, 1)
+  await tick()
+  assert.equal(attempts.length, 4)
+  assert.deepEqual(await schedule(), { state: 'scheduled', nextAt: '2026-12-22 18:00:00', estimated: false })
+})
+
+test('daily automatic sync carries exhausted partial ranges forward and respects cancelled tasks', async (t) => {
+  const { app, db, quant } = await fixture(t)
+  const day = '2026-12-21'
+  let now = Date.parse(day + 'T18:00:00+08:00')
+  t.mock.method(Date, 'now', () => now)
+  t.mock.getter(quant.sources, 'configured', () => true)
+  const calendar = { day, trading: ['2026-12-18', day] }
+  db.save('calendar', calendar)
+  t.mock.method(quant.sources, 'calendar', async () => calendar)
+  await quant.repository.saveDaily([{ ...bar('000001.SZ', 2, 10), date: '2026-12-18' }])
+  const params: SyncParams = { start: '2026-12-17', end: '2026-12-18', codes: [], kinds: ['daily'] }
+  const prior = db.create('quant-sync', { params, status: 'partial' })
+  db.save('quant-daily-day', { day: params.end, taskId: prior.id, retries: 3 })
+  const attempts: SyncParams[] = []
+  t.mock.method(quant.tasks as any, 'sync', async (requested: SyncParams) => {
+    attempts.push(requested)
+    return { errors: [{ message: 'partial data' }] }
+  })
+  await quant['tick']()
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.deepEqual(attempts, [{ ...params, end: day }])
+  const taskId = db.read('quant-daily-day')?.taskId
+  db.update('quant-sync', taskId, { status: 'cancelled' })
+  now += 60 * 60_000
+  await quant['tick']()
+  assert.equal(attempts.length, 1)
+  assert.deepEqual((await app.inject('/api/quant/status')).json().data.dailySync, {
+    state: 'scheduled', nextAt: '2026-12-22 18:00:00', estimated: true,
+  })
+})
+test('daily automatic sync restores a pending retry after restart outside trading hours', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'metrix-daily-retry-'))
+  let context = await makeApp(root, false)
+  t.after(async () => {
+    await context.app.close()
+    rmSync(root, { recursive: true, force: true })
+  })
+  const day = '2026-12-18'
+  let now = Date.parse(day + 'T23:58:00+08:00')
+  t.mock.method(Date, 'now', () => now)
+  const params: SyncParams = { start: day, end: day, codes: [], kinds: ['daily'] }
+  const task = context.db.create('quant-sync', { params, status: 'failed' })
+  context.db.save('quant-daily-day', { day, taskId: task.id, retries: 0 })
+  await context.app.close()
+  context = await makeApp(root, false)
+  t.mock.getter(context.quant.sources, 'configured', () => true)
+  const sync = t.mock.method(context.quant.tasks as any, 'sync', async () => ({ errors: [] }))
+  now += 4 * 60_000
+  await context.quant['tick']()
+  assert.equal(sync.mock.callCount(), 0)
+  now += 60_000
+  await context.quant['tick']()
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.equal(sync.mock.callCount(), 1)
+  assert.equal(context.db.get('quant-sync', task.id).status, 'completed')
+  assert.equal(context.db.read('quant-daily-day')?.retries, 1)
+  assert.equal(context.db.list('quant-sync').length, 1)
+})
+test('daily sync fills the missing closed sessions on startup during a weekend or holiday', async (t) => {
+  for (const restart of ['2026-12-19T20:00:00+08:00', '2026-12-21T11:00:00+08:00']) {
+    await t.test(restart, async (t) => {
+      const { db, quant } = await fixture(t)
+      t.mock.method(Date, 'now', () => Date.parse(restart))
+      t.mock.getter(quant.sources, 'configured', () => true)
+      const calendar = { day: '2026-12-18', trading: ['2026-12-17', '2026-12-18'] }
+      db.save('calendar', calendar)
+      const loadCalendar = t.mock.method(quant.sources, 'calendar', async () => calendar)
+      await quant.repository.saveDaily([{ ...bar('000001.SZ', 2, 10), date: '2026-12-17' }])
+      db.save('quant-daily-sync', { codes: ['000001.SZ'], kinds: ['daily', 'financial'] })
+      const attempts: SyncParams[] = []
+      t.mock.method(quant.tasks as any, 'sync', async (params: SyncParams) => {
+        attempts.push(params)
+        return { errors: [] }
+      })
+      quant.start()
+      for (let i = 0; i < 50 && !attempts.length; i++) await new Promise((resolve) => setTimeout(resolve, 10))
+      assert.deepEqual(attempts, [{
+        start: '2026-12-18', end: '2026-12-18', codes: ['000001.SZ'], kinds: ['daily', 'financial'],
+      }])
+      assert.equal(db.read('quant-daily-day')?.day, '2026-12-18')
+      if (restart.startsWith('2026-12-19')) assert.equal(loadCalendar.mock.callCount(), 0)
+      await quant['tick']()
+      assert.equal(attempts.length, 1)
+    })
+  }
+})
+
+test('daily startup sync catches up before 18:00 and syncs the current trading day only at 18:00', async (t) => {
+  const { app, db, quant } = await fixture(t)
+  let now = Date.parse('2026-12-22T14:00:00+08:00')
+  t.mock.method(Date, 'now', () => now)
+  t.mock.getter(quant.sources, 'configured', () => true)
+  const calendar = { day: '2026-12-22', trading: ['2026-12-17', '2026-12-18', '2026-12-21', '2026-12-22'] }
+  // The saved calendar predates the outage, so startup must obtain the missing sessions.
+  db.save('calendar', { day: '2026-12-17', trading: ['2026-12-17'] })
+  t.mock.method(quant.sources, 'calendar', async () => calendar)
+  t.mock.method(quant.tail, 'capture', async () => ({ day: '2026-12-22', time: '14:00', rows: [] }))
+  await quant.repository.saveDaily([{ ...bar('000001.SZ', 2, 10), date: '2026-12-17' }])
+  const attempts: SyncParams[] = []
+  t.mock.method(quant.tasks as any, 'sync', async (params: SyncParams) => {
+    attempts.push(params)
+    await quant.repository.saveDaily([{ ...bar('000001.SZ', 2, 10), date: params.end }])
+    return { errors: [] }
+  })
+  const tick = async () => {
+    await quant['tick']()
+    for (let i = 0; i < 50 && quant.tasks.list('sync').some((row) => row.status === 'running'); i++)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  await tick()
+  assert.deepEqual(attempts, [{ start: '2026-12-18', end: '2026-12-21', codes: [], kinds: ['daily'] }])
+  assert.equal((await app.inject('/api/quant/status')).json().data.dailySync.nextAt, '2026-12-22 18:00:00')
+  await tick()
+  assert.equal(attempts.length, 1)
+  now = Date.parse('2026-12-22T18:00:00+08:00')
+  await tick()
+  assert.deepEqual(attempts[1], { start: '2026-12-22', end: '2026-12-22', codes: [], kinds: ['daily'] })
+  assert.equal(attempts.length, 2)
+})
+
+test('daily startup check waits for a resumed task and skips already covered sessions', async (t) => {
+  const { db, quant } = await fixture(t)
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-22T08:00:00+08:00'))
+  t.mock.getter(quant.sources, 'configured', () => true)
+  db.save('calendar', { day: '2026-12-21', trading: ['2026-12-18', '2026-12-21'] })
+  await quant.repository.saveDaily([{ ...bar('000001.SZ', 2, 10), date: '2026-12-18' }])
+  const previous = db.create('quant-sync', {
+    params: { start: '2026-12-18', end: '2026-12-21', codes: [], kinds: ['daily'] }, status: 'running',
+  })
+  const create = t.mock.method(quant.tasks, 'create', () => { throw new Error('duplicate sync') })
+  await quant['tick']()
+  assert.equal(create.mock.callCount(), 0)
+  await quant.repository.saveDaily([{ ...bar('000001.SZ', 2, 10), date: '2026-12-21' }])
+  db.update('quant-sync', previous.id, { status: 'completed' })
+  await quant['tick']()
+  assert.equal(create.mock.callCount(), 0)
+})
+test('daily startup sync can use verified cached sessions until the trading calendar recovers', async (t) => {
+  const { db, quant } = await fixture(t)
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-22T08:00:00+08:00'))
+  t.mock.getter(quant.sources, 'configured', () => true)
+  const cached = { day: '2026-12-18', trading: ['2026-12-18'] }
+  db.save('calendar', cached)
+  let calendarAvailable = false
+  t.mock.method(quant.sources, 'calendar', async () => {
+    if (!calendarAvailable) throw new Error('calendar temporarily unavailable')
+    const calendar = { day: '2026-12-22', trading: ['2026-12-18', '2026-12-21', '2026-12-22'] }
+    db.save('calendar', calendar)
+    return calendar
+  })
+  await quant.repository.saveDaily([{ ...bar('000001.SZ', 2, 10), date: '2026-12-17' }])
+  const attempts: SyncParams[] = []
+  t.mock.method(quant.tasks as any, 'sync', async (params: SyncParams) => {
+    attempts.push(params)
+    await quant.repository.saveDaily([{ ...bar('000001.SZ', 2, 10), date: params.end }])
+    return { errors: [] }
+  })
+  const tick = async () => {
+    await quant['tick']()
+    for (let i = 0; i < 50 && quant.tasks.list('sync').some((row) => row.status === 'running'); i++)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  await tick()
+  assert.deepEqual(attempts[0], { start: '2026-12-18', end: '2026-12-18', codes: [], kinds: ['daily'] })
+  calendarAvailable = true
+  await tick()
+  assert.deepEqual(attempts[1], { start: '2026-12-19', end: '2026-12-21', codes: [], kinds: ['daily'] })
+  assert.equal(attempts.length, 2)
+})
 test('adjacent daily dump ranges reuse existing history and missing cashflow valuations use disclosed data', async (t) => {
   const { quant } = await fixture(t)
   const repo = quant.repository
@@ -129,7 +470,7 @@ test('nested strategies, factor comparisons, missing values and weighted ranks',
     name: code,
     date: makeDate(1),
     score: null,
-    values: { pe, ma5, ma20, amount: 20 },
+    values: { pe, ma5, ma20, amount: 20, isSt: false },
   })
   const a = row('000001.SZ', 10, 12, 10),
     b = row('000002.SZ', null, 12, 10),
@@ -161,6 +502,22 @@ test('nested strategies, factor comparisons, missing values and weighted ranks',
       ['000001.SZ', 0],
     ],
   )
+})
+test('risk-warning stocks are excluded independently of condition logic unless explicitly included', () => {
+  const rows: FactorRow[] = [false, true, null].map((isSt, index) => ({
+    code: `00000${index + 1}.SZ`,
+    name: `Fixture ${index}`,
+    date: makeDate(1),
+    score: null,
+    values: { isSt, pe: 10, amount: 20 },
+  }))
+  const strategy: StrategyDefinition = {
+    ...defaultStrategy(),
+    conditions: { logic: 'or', conditions: [condition('pe', 'lt', 20), condition('isSt', 'eq', true)] },
+  }
+  assert.deepEqual(select(rows, strategy).map((row) => row.code), [rows[0].code])
+  assert.deepEqual(select(rows, { ...strategy, excludeSt: undefined }).map((row) => row.code), [rows[0].code])
+  assert.equal(select(rows, { ...strategy, excludeSt: false }).length, 3)
 })
 test('daily presets produce a weighted score for every eligible result', () => {
   const row: FactorRow = {
@@ -591,7 +948,7 @@ test('backtest uses the revised main-board risk warning limit on its effective d
   )
   const result = await new Backtest(quant.repository, quant.tail).run(
     {
-      strategy: { ...defaultStrategy(), codes: [code] },
+      strategy: { ...defaultStrategy(), codes: [code], excludeSt: false },
       start: days[0],
       end: days.at(-1)!,
       initialCash: 10000,
@@ -1107,4 +1464,430 @@ test('scheduler starts closing selection at 14:30 without a page request', async
   quant.start()
   for (let i = 0; i < 50 && !called; i++) await new Promise((resolve) => setTimeout(resolve, 10))
   assert(called)
+})
+
+test('natural-language strategies are validated and only persisted after explicit save', async (t) => {
+  const { app, models } = await fixture(t)
+  const strategy = {
+    ...defaultStrategy(),
+    name: 'Quality stocks',
+    description: 'Select stocks with ROE above 15% and price above MA20.',
+    conditions: { logic: 'and' as const, conditions: [condition('roe', 'gt', 15), compareFactor('close', 'gt', 'ma20')] },
+  }
+  const generate = t.mock.method(models, 'run', async () => ({
+    content: '```json\n' + JSON.stringify(strategy) + '\n```',
+    tokens: 50,
+  }))
+  const parse = () => app.inject({ method: 'POST', url: '/api/quant/strategies/parse', payload: { text: 'ROE > 15%, price above MA20' } })
+  const preview = await parse()
+  assert.equal(preview.statusCode, 200, preview.body)
+  assert.deepEqual(preview.json().data, strategy)
+  assert.equal((await app.inject('/api/quant/strategies')).json().data.saved.length, 0)
+  const saved = await app.inject({ method: 'POST', url: '/api/quant/strategies', payload: preview.json().data })
+  assert.equal(saved.statusCode, 200)
+  assert.equal((await app.inject('/api/quant/strategies')).json().data.saved[0].strategy.description, strategy.description)
+  generate.mock.mockImplementation(async () => ({
+    content: JSON.stringify({ ...strategy, conditions: { logic: 'and', conditions: [condition('invented', 'gt', 1)] } }),
+    tokens: 50,
+  }))
+  assert.equal((await parse()).statusCode, 422)
+  generate.mock.mockImplementation(async () => ({ content: '{"error":"Unavailable factor"}', tokens: 10 }))
+  assert.equal((await parse()).statusCode, 422)
+  generate.mock.mockImplementation(async () => ({
+    content: JSON.stringify({ ...strategy, conditions: { logic: 'and', conditions: [{ logic: 'and', conditions: [] }] } }),
+    tokens: 50,
+  }))
+  assert.equal((await parse()).statusCode, 422)
+  let attempts = 0
+  generate.mock.mockImplementation(async () => ({
+    content: ++attempts === 1
+      ? JSON.stringify({ ...strategy, conditions: { logic: 'and', conditions: [condition('roe', 'between', 15)] } })
+      : JSON.stringify(strategy),
+    tokens: 50,
+  }))
+  const corrected = await parse()
+  assert.equal(corrected.statusCode, 200, corrected.body)
+  assert.deepEqual(corrected.json().data, strategy)
+  assert.equal(attempts, 2)
+  assert.equal((await app.inject('/api/quant/strategies')).json().data.saved.length, 1)
+})
+
+test('tail replay confirms risk exits at close and uses the next sellable adjusted open', () => {
+  const code = '000001.SZ'
+  const entry = { ...bar(code, 1, 10), adjusted: 100 }
+  const daily = (day: number, close: number, open: number, prevClose: number) =>
+    ({ ...bar(code, day, close), adjusted: close * 10, open, prevClose })
+  const loss = [
+    daily(2, 9.8, 10, 10),
+    daily(3, 9.9, 9.7, 9.8),
+    daily(4, 10.1, 10, 9.9),
+    daily(5, 10.2, 10.1, 10.1),
+    daily(6, 10.3, 10.2, 10.2),
+  ]
+  const rules = { exitStopLoss: 1, exitTakeProfit: 7 }
+  const rounded = (values: (number|null)[]) => values.map((value) => value == null ? null : Math.round(value * 100) / 100)
+  assert.deepEqual(rounded(tailRiskAdjustedReturns(entry, loss, [-2, 1, 3], rules)), [-2, -3, -3])
+  const profit = [daily(2, 10.8, 10.1, 10), daily(3, 10.9, 10.5, 10.8),
+    daily(4, 11, 10.9, 10.9), daily(5, 11.1, 11, 11), daily(6, 11.2, 11.1, 11.1)]
+  assert.deepEqual(rounded(tailRiskAdjustedReturns(entry, profit, [8, 10, 12], rules)), [8, 5, 5])
+  const locked = [daily(2, 9.5, 9.8, 10), daily(3, 8.55, 8.55, 9.5),
+    daily(4, 9, 8.8, 8.55), daily(5, 9.1, 9, 9), daily(6, 9.2, 9.1, 9.1)]
+  assert.deepEqual(rounded(tailRiskAdjustedReturns(entry, locked, [-5, -10, -8], rules)), [-5, -12, -12])
+  assert.deepEqual(rounded(tailRiskAdjustedReturns(entry, [loss[0], undefined, ...loss.slice(2)], [-2, 1, 3], rules)),
+    [-2, null, null])
+  assert.deepEqual(tailRiskAdjustedReturns(entry, loss, [-2, 1, 3], { exitStopLoss: null, exitTakeProfit: null }), [-2, 1, 3])
+})
+
+test('tail performance uses archived daily selections, adjusted closes, independent horizons and rolling windows', async (t) => {
+  const { app, quant, db } = await fixture(t)
+  t.mock.method(Date, 'now', () => Date.parse('2025-05-31T08:00:00Z'))
+  const { periods: empty } = await tailPerformance(quant.repository, [], '2025-05-31')
+  assert(empty.every((period: { metrics: unknown[] }) =>
+    period.metrics.every((metric) => {
+      const value = metric as { samples: number; winRate: number | null; averageReturn: number | null }
+      return value.samples === 0 && value.winRate === null && value.averageReturn === null
+    }),
+  ))
+  const codeA = '000001.SZ', codeB = '000002.SZ'
+  const current = 130, old = 10
+  const row = (code: string, day: number): FactorRow => ({
+    code, name: code, date: makeDate(day), score: null, values: { isSt: false, close: 1 },
+  })
+  const archive = (day: number, rows: FactorRow[], final = true): TailResult => ({
+    date: makeDate(day), time: final ? '15:00' : '14:30', final,
+    universe: 2, candidates: 2, evaluated: 2, rows, coverage: 1, source: 'fixture',
+  })
+  await quant.repository.saveDaily([
+    ...[old, old + 1, old + 2, old + 3, old + 4, old + 5].map((day) => bar(codeA, day, day === old ? 10 : 12)),
+    { ...bar(codeA, current, 10), adjusted: 100 },
+    { ...bar(codeA, current + 1, 5.5), adjusted: 110 },
+    { ...bar(codeA, current + 3, 4.5), adjusted: 90 },
+    { ...bar(codeA, current + 5, 5), adjusted: 100, tradable: false },
+  ])
+  await quant.repository.saveDaily([100, 100, 100, 120, 100, 90].flatMap((close, offset) =>
+    offset === 2 ? [] : [bar(codeB, current + offset, close)],
+  ))
+  db.save('calendar', { trading: [makeDate(current + 2)] })
+  await quant.repository.saveTail(archive(old, [row(codeA, old)]))
+  await quant.repository.saveTail(archive(current, [row('000003.SZ', current)], false))
+  await quant.repository.saveTail(archive(current, [row(codeA, current), row(codeA, current), row(codeB, current)]))
+  await quant.repository.saveTail(archive(current + 5, [row(codeB, current + 5)]))
+  const { periods, topOnePeriods } = await tailPerformance(
+    quant.repository, await quant.repository.tailResultsBetween('2024-05-31', '2025-05-31'),
+    '2025-05-31', db.read('calendar')?.trading,
+  )
+  const rounded = (metrics: TailPerformanceMetric[]) =>
+    metrics.map(({ samples, winRate, averageReturn }) => [samples, Math.round(winRate!), Math.round(averageReturn!)])
+  assert.deepEqual(periods.map((period: { months: number }) => period.months), [1, 3, 6, 12])
+  assert.equal(periods[0].start, '2025-04-30')
+  assert.deepEqual(rounded(periods[0].metrics), [[2, 50, 5], [2, 50, 5], [1, 0, -10]])
+  assert.equal(periods[1].start, '2025-02-28')
+  assert.deepEqual(rounded(periods[1].metrics), [[2, 50, 5], [2, 50, 5], [1, 0, -10]])
+  assert.deepEqual(rounded(periods[2].metrics), [[3, 67, 10], [3, 67, 10], [2, 50, 5]])
+  assert.deepEqual(periods[3].metrics, periods[2].metrics)
+  assert.deepEqual(topOnePeriods[0].metrics.map((metric) => metric.samples), [1, 1, 0])
+  assert.deepEqual(topOnePeriods[0].metrics.map((metric) => metric.winRate), [100, 0, null])
+  assert(Math.abs(topOnePeriods[0].metrics[0].averageReturn! - 10) < 1e-8)
+  assert(Math.abs(topOnePeriods[0].metrics[1].averageReturn! + 10) < 1e-8)
+})
+
+test('tail performance includes verified closing snapshots until the daily close is synced', async (t) => {
+  const { app, quant, db } = await fixture(t)
+  const code = '000001.SZ', end = makeDate(132)
+  t.mock.method(Date, 'now', () => Date.parse(end + 'T08:00:00Z'))
+  const sessions = [125, 126, 127, 128, 131]
+  await quant.repository.saveDaily(sessions.map((day, index) => ({
+    ...bar(code, day, 10 + index),
+    adjusted: 100 + index * 10,
+  })))
+  for (const day of [125, 127, 131]) {
+    const date = makeDate(day)
+    await quant.repository.saveTail({
+      date, time: '15:00', final: true, universe: 1, candidates: 1, evaluated: 1,
+      rows: [{ code, name: 'Fixture', date, score: null, values: { isSt: false } }],
+      coverage: 1, source: 'fixture',
+    })
+  }
+  db.save('calendar', { trading: [end] })
+  const performance = async () => (await tailPerformance(
+    quant.repository,
+    await quant.repository.tailResultsBetween('2024-05-12', end),
+    end, db.read('calendar')?.trading, closingSnapshotQuotes(db.read('quant-quote-snapshot'), end),
+  )).periods[0].metrics
+  const snapshot = { date: end, time: '15:00', rows: [{ thscode: code, last_price: 7.5, prev_price: 7, volume: 10000 }] }
+  const baseline = await performance()
+  assert.deepEqual(baseline.map((metric: { samples: number }) => metric.samples), [2, 1, 0])
+  db.save('quant-quote-snapshot', { ...snapshot, time: '14:59' })
+  assert.deepEqual(await performance(), baseline)
+  db.save('quant-quote-snapshot', { ...snapshot, date: makeDate(131) })
+  assert.deepEqual(await performance(), baseline)
+  db.save('quant-quote-snapshot', snapshot)
+  const withSnapshot = await performance()
+  assert.deepEqual(withSnapshot.map((metric: { samples: number }) => metric.samples), [3, 2, 1])
+  assert.equal(withSnapshot[2].winRate, 100)
+  assert(Math.abs(withSnapshot[2].averageReturn! - 50) < 1e-8)
+  await quant.repository.saveDaily([{ ...bar(code, 132, 7.25), adjusted: 145 }])
+  const synced = await performance()
+  assert.deepEqual(synced.map((metric: { samples: number }) => metric.samples), [3, 2, 1])
+  assert(Math.abs(synced[2].averageReturn! - 45) < 1e-8)
+})
+
+test('historical tail minute fill uses the available Sina range for Beijing stocks', async (t) => {
+  const { quant } = await fixture(t)
+  const code = '920015.BJ'
+  t.mock.method(Date, 'now', () => Date.parse('2025-03-10T08:00:00Z'))
+  const days = [makeDate(14), makeDate(45)]
+  const points = days.flatMap((day) => minutes(code, day, 10, 100))
+  const fetch = t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(new URL(url).hostname, 'quotes.sina.cn')
+    assert.equal(new URL(url).searchParams.get('datalen'), '1970')
+    return new Response('=(' + JSON.stringify(points.map((point) => ({
+      day: point.date + ' ' + point.time + ':00',
+      close: point.price,
+      volume: point.volume,
+      amount: point.amount,
+    }))) + ');')
+  })
+  const candidates = days.map((day) => ({
+    code, date: day, close: points.findLast((point) => point.date === day)!.price, volume: 4800,
+  }))
+  await quant.sources.fillTailMinutes(candidates, new AbortController().signal, (attempted, filled) => {
+    assert.equal(attempted, 2)
+    assert.equal(filled, 2)
+  })
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal((await quant.repository.historicalTailMinutes(candidates)).length, 96)
+})
+
+test('tail performance and closing selections use the saved Shanghai and Shenzhen universe', async (t) => {
+  const { app, quant } = await fixture(t)
+  const codes = ['000001.SZ', '300001.SZ', '600001.SH', '688001.SH', '920001.BJ']
+  const day = makeDate(30), end = makeDate(36)
+  t.mock.method(Date, 'now', () => Date.parse(end + 'T08:00:00Z'))
+  for (const code of codes) {
+    let previous = 9
+    const bars = Array.from({ length: 36 }, (_, index) => {
+      const n = index + 1
+      const close = previous * (n === 30 ? 1.03 : 1.01)
+      const row = { ...bar(code, n, close, n === 30 ? 15000 : 10000), prevClose: previous, open: previous * 1.01 }
+      previous = close
+      return row
+    })
+    await quant.repository.saveDaily(bars)
+    if (!code.endsWith('.BJ')) {
+      await quant.repository.saveHistoricalMinutes(bars.slice(24, 30).flatMap((row) =>
+        minutes(code, row.date, row.close / (1 + 47 * 0.0005), row.volume / 48),
+      ))
+    }
+  }
+  const all = await quant.repository.historicalTailCandidates(day, day, defaultTailConfig)
+  assert.deepEqual(all.map((row) => row.code), codes)
+  const supplement = t.mock.method(quant.sources, 'fillTailMinutes', async () => {
+    assert.fail('Beijing minute data is outside the saved universe')
+  })
+  const response = await app.inject({
+    method: 'PUT', url: '/api/quant/tail/settings',
+    payload: { ...defaultTailConfig, marketScope: 'shsz' },
+  })
+  assert.equal(response.statusCode, 200, response.body)
+  const selected = await quant.tail.historical(day, '15:00')
+  assert.equal(selected.universe, 4)
+  assert.deepEqual(selected.rows.map((row) => row.code).sort(), codes.slice(0, 4))
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const report = (await app.inject('/api/quant/tail/performance')).json().data
+    if (report.status === 'running') {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      continue
+    }
+    assert.equal(report.status, 'completed', report.error)
+    assert.equal(report.marketScope, 'shsz')
+    assert.equal(report.completedDays, report.totalDays)
+    assert.equal(report.totalCandidates, 4)
+    assert.equal(report.missingCandidates, 0)
+    assert.deepEqual(report.periods[3].metrics.map((metric: {samples: number}) => metric.samples), [4, 4, 4])
+    assert.deepEqual(report.topOnePeriods[3].metrics.map((metric: {samples: number}) => metric.samples), [1, 1, 1])
+    assert.equal(supplement.mock.callCount(), 0)
+    return
+  }
+  assert.fail('Shanghai and Shenzhen replay did not finish')
+})
+
+test('tail market filters require the prior benchmark return and non-declining market breadth', async (t) => {
+  const { app, quant } = await fixture(t)
+  const settings = { ...defaultTailConfig, marketScope: 'shsz' as const,
+    marketReturn5Min: -4, marketReturn5Max: 2, marketBreadthChangeMin: 0 }
+  assert.equal(evaluateTailMarket(settings, 2, 50, 50).status, 'passed')
+  assert.equal(evaluateTailMarket(settings, 2.01, 50, 50).status, 'filtered')
+  assert.equal(evaluateTailMarket(settings, 0, 49, 50).status, 'filtered')
+  assert.equal(evaluateTailMarket(settings, 0, null, 50).status, 'unavailable')
+  const end = makeDate(400), code = '000001.SZ', other = '600001.SH'
+  t.mock.method(Date, 'now', () => Date.parse(end + 'T08:00:00Z'))
+  const makeBars = (symbol: string) => {
+    let previous = 9
+    return Array.from({ length: 400 }, (_, index) => {
+      const n = index + 1
+      const candidate = symbol === code && [387, 390, 395].includes(n)
+      const down = symbol === other && [389, 395].includes(n)
+      const close = previous * (candidate ? 1.03 : down ? 0.99 : 1.01)
+      const row = { ...bar(symbol, n, close, candidate ? 15000 : 10000), prevClose: previous, open: previous * 1.001 }
+      previous = close
+      return row
+    })
+  }
+  const bars = makeBars(code)
+  await quant.repository.saveDaily(bars)
+  await quant.repository.saveDaily(makeBars(other))
+  await quant.repository.saveBenchmark('000300.SH', bars.map((row, index) => ({
+    date: row.date, close: index === 385 ? 106 : 100,
+  })))
+  await quant.repository.saveHistoricalMinutes(bars.slice(384, 390).flatMap((row) =>
+    minutes(code, row.date, row.close / (1 + 47 * 0.0005), row.volume / 48),
+  ))
+  const supplement = t.mock.method(quant.sources, 'fillTailMinutes', async () => {
+    assert.fail('Filtered trading days do not require candidate minutes')
+  })
+  const saved = await app.inject({ method: 'PUT', url: '/api/quant/tail/settings', payload: settings })
+  assert.equal(saved.statusCode, 200, saved.body)
+  const trendFiltered = await quant.tail.historical(makeDate(387), '15:00')
+  assert.equal(trendFiltered.marketFilter?.status, 'filtered')
+  assert(Math.abs(trendFiltered.marketFilter!.fiveDayReturn! - 6) < 1e-8)
+  const selected = await quant.tail.historical(makeDate(390), '15:00')
+  assert.equal(selected.marketFilter?.status, 'passed')
+  assert.equal(selected.marketFilter?.breadthChange, 50)
+  assert.deepEqual(selected.rows.map((row) => row.code), [code])
+  const sentimentFiltered = await quant.tail.historical(makeDate(395), '15:00')
+  assert.equal(sentimentFiltered.marketFilter?.status, 'filtered')
+  assert.equal(sentimentFiltered.marketFilter?.breadthChange, -50)
+  const intraday = await quant.tail.historical(makeDate(390), '14:30')
+  assert.equal(intraday.marketFilter?.status, 'unavailable')
+  assert.equal(intraday.coverage, 0)
+  const live = await quant.tail.calculate(makeDate(390), '14:30', settings, [
+    { thscode: code, last_price: 9, prev_price: 10, open_price: 10, volume: 10000 },
+    { thscode: other, last_price: 8, prev_price: 10, open_price: 10, volume: 10000 },
+  ])
+  assert.equal(live.marketFilter?.status, 'filtered')
+  assert.equal(live.marketFilter?.breadth, 0)
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const report = (await app.inject('/api/quant/tail/performance')).json().data
+    if (report.status === 'running') {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      continue
+    }
+    assert.equal(report.status, 'completed', report.error)
+    assert.equal(report.completedDays, report.totalDays)
+    assert(report.marketFilteredDays > 0)
+    assert.equal(report.marketMissingDays, 0)
+    assert.equal(report.totalCandidates, 1)
+    assert.deepEqual(report.periods[3].metrics.map((metric: { samples: number }) => metric.samples), [1, 1, 1])
+    assert.equal(supplement.mock.callCount(), 0)
+    return
+  }
+  assert.fail('Market-filtered replay did not finish')
+})
+
+test('historical tail performance replays closing selections, fills missing minutes, and invalidates changed settings', async (t) => {
+  const { app, quant } = await fixture(t)
+  const code = '000001.SZ', day = 30, end = makeDate(36)
+  let now = Date.parse(end + 'T08:00:00Z')
+  t.mock.method(Date, 'now', () => now)
+  let previous = 9
+  const bars = Array.from({ length: 36 }, (_, index) => {
+    const n = index + 1
+    const close = previous * (n === day ? 1.03 : 1.01)
+    const result = { ...bar(code, n, close, n === day ? 15000 : 10000), prevClose: previous, open: previous * 1.01 }
+    previous = close
+    return result
+  })
+  await quant.repository.saveDaily(bars)
+  await quant.repository.saveTail({
+    date: makeDate(day), time: '15:00', final: true, universe: 1, candidates: 1, evaluated: 1,
+    rows: [{ code: '000002.SZ', name: 'Archived', date: makeDate(day), score: 100, values: { isSt: false } }],
+    coverage: 1, source: 'fixture',
+  })
+  const fill = async (
+    candidates: TailMinuteCandidate[], _signal: AbortSignal, progress: (attempted: number, filled: number) => void,
+  ) => {
+    assert.equal(candidates.length, 6)
+    assert(candidates.every((candidate) => candidate.code === code))
+    const points = candidates.flatMap((candidate) =>
+      minutes(candidate.code, candidate.date, candidate.close / (1 + 47 * 0.0005),
+        (candidate.date === makeDate(day) ? 14000 : candidate.volume) / 48),
+    )
+    await quant.repository.saveHistoricalMinutes(points)
+    progress(6, 6)
+  }
+  const supplement = t.mock.method(quant.sources, 'fillTailMinutes', async () => {
+    throw new TailMinuteSourcePaused(now + 60000)
+  })
+  const waitForReport = async () => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const response = await app.inject('/api/quant/tail/performance')
+      assert.equal(response.statusCode, 200, response.body)
+      const report = response.json().data
+      if (report.status !== 'running') return report
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    assert.fail('historical performance did not finish')
+  }
+  const waiting = await waitForReport()
+  assert.equal(waiting.status, 'waiting')
+  assert.equal(waiting.retryAt, now + 60000)
+  assert.equal(waiting.completedDays, 35)
+  assert.equal((await waitForReport()).status, 'waiting')
+  assert.equal(supplement.mock.callCount(), 1)
+  supplement.mock.mockImplementation(async () => {})
+  now += 60001
+  const missing = await waitForReport()
+  assert.equal(missing.status, 'waiting')
+  assert.equal(missing.retryAt, now + 15 * 60000)
+  assert.equal(missing.completedDays, 35)
+  assert.equal((await waitForReport()).status, 'waiting')
+  assert.equal(supplement.mock.callCount(), 2)
+  supplement.mock.mockImplementation(fill)
+  now += 15 * 60000 + 1
+  const report = await waitForReport()
+  assert.equal(report.status, 'completed', report.error)
+  assert.equal(report.totalCandidates, 1)
+  assert.equal(report.minutesFilled, 6)
+  assert.equal(report.completedDays, 36)
+  assert.deepEqual(report.periods[3].metrics.map((metric: { samples: number }) => metric.samples), [1, 1, 1])
+  assert.equal(report.periods[3].metrics[0].winRate, 100)
+  assert(Math.abs(report.periods[3].metrics[0].averageReturn - 1) < 1e-8)
+  assert.equal(supplement.mock.callCount(), 3)
+  assert.equal((await waitForReport()).status, 'completed')
+  assert.equal(supplement.mock.callCount(), 3)
+  const updated = await app.inject({ method: 'PUT', url: '/api/quant/tail/settings', payload: { ...defaultTailConfig, volumeMin: 1.45 } })
+  assert.equal(updated.statusCode, 200, updated.body)
+  const recalculated = await waitForReport()
+  assert.equal(recalculated.status, 'completed')
+  assert.equal(recalculated.totalCandidates, 1)
+  assert.equal(supplement.mock.callCount(), 3)
+  assert.deepEqual(recalculated.periods[3].metrics.map((metric: { samples: number }) => metric.samples), [0, 0, 0])
+  for (const caps of [{ intradayTrendMax: 0.1 }, { vwapPremiumMax: 1 }]) {
+    const update = await app.inject({
+      method: 'PUT', url: '/api/quant/tail/settings', payload: { ...defaultTailConfig, ...caps },
+    })
+    assert.equal(update.statusCode, 200, update.body)
+    const filtered = await waitForReport()
+    assert.equal(filtered.status, 'completed')
+    assert.deepEqual(filtered.periods[3].metrics.map((metric: { samples: number }) => metric.samples), [0, 0, 0])
+    assert.equal((await quant.tail.historical(makeDate(day), '15:00')).rows.length, 0)
+  }
+  const capped = await app.inject({
+    method: 'PUT', url: '/api/quant/tail/settings',
+    payload: { ...defaultTailConfig, intradayTrendMax: 0.5, vwapPremiumMax: 3 },
+  })
+  assert.equal(capped.statusCode, 200, capped.body)
+  const recovered = await waitForReport()
+  assert.equal(recovered.status, 'completed')
+  assert.deepEqual(recovered.periods[3].metrics.map((metric: { samples: number }) => metric.samples), [1, 1, 1])
+  const closing = await quant.tail.historical(makeDate(day), '15:00')
+  assert.equal(closing.rows.length, 1)
+  assert(Math.abs(Number(closing.rows[0].values.vwapPremium) - 2.35) < 1e-8)
+  const { intradayTrendMax, vwapPremiumMax, ...legacy } = defaultTailConfig
+  const retained = await app.inject({ method: 'PUT', url: '/api/quant/tail/settings', payload: legacy })
+  assert.equal(retained.statusCode, 200, retained.body)
+  assert.equal(retained.json().data.intradayTrendMax, 0.5)
+  assert.equal(retained.json().data.vwapPremiumMax, 3)
+  assert.equal(supplement.mock.callCount(), 3)
 })

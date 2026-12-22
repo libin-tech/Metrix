@@ -4,7 +4,7 @@
       <header>
         <h2>{{ t('quant.params') }}</h2>
         <div class="quant-actions">
-          <RouterLink to="/quant/factor-filter">{{ t('quant.myStrategies') }}</RouterLink>
+          <RouterLink to="/quant/strategy-library">{{ t('quant.strategyLibrary') }}</RouterLink>
           <a-button
             type="text"
             :aria-expanded="paramsExpanded"
@@ -22,6 +22,11 @@
             ><span>{{ t('quant.selected') }}</span
             ><a-select v-model:value="selected" :options="strategies" @change="choose"
           /></label>
+          <label class="quant-field">
+            <span>{{ t('quant.universeFilter') }}</span>
+            <a-checkbox :checked="form.strategy.excludeSt !== false" :title="t('quant.excludeStNote')"
+              @change="form.strategy.excludeSt = $event.target.checked">{{ t('quant.excludeSt') }}</a-checkbox>
+          </label>
           <label class="quant-field"
             ><span>{{ t('quant.start') }}</span
             ><a-input type="date" v-model:value="form.start"
@@ -554,7 +559,7 @@ let timer: ReturnType<typeof setInterval>
 onMounted(async () => {
   const response = (await quantApi.strategies()).data
   list.value = [
-    ...response.builtIn.map((r) => ({ key: 'preset:' + r.name, label: name(r.name), strategy: r })),
+    ...[...response.builtIn, ...(response.research ?? []), ...(response.analysis ?? [])].map((r) => ({ key: 'preset:' + r.name, label: name(r.name), strategy: r })),
     ...response.saved.map((r) => ({ key: String(r.id), label: r.strategy.name, strategy: r.strategy })),
   ]
   const key = String(route.query.strategy ?? list.value[0]?.key ?? '')

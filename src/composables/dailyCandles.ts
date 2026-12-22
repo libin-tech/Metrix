@@ -1,13 +1,14 @@
 type Bar = {close: number}
 type Value = number | string | null | undefined
+export function priceChangePct(price: Value, previousClose: Value) {
+  const current = Number(price)
+  const previous = Number(previousClose)
+  if (price == null || !Number.isFinite(current) || !Number.isFinite(previous) || previous <= 0) return null
+  return (current / previous - 1) * 100
+}
+
 export function withDailyChanges<T extends Bar>(bars: T[]) {
-  return bars.map((bar, index) => {
-    const previousClose = Number(bars[index - 1]?.close)
-    const changePct = !Number.isFinite(previousClose) || previousClose === 0 || bar.close == null
-      ? null
-      : (Number(bar.close) / previousClose - 1) * 100
-    return {...bar, changePct}
-  })
+  return bars.map((bar, index) => ({...bar, changePct: priceChangePct(bar.close, bars[index - 1]?.close)}))
 }
 
 export function movingAverageSeries(bars: Bar[], period: number) {

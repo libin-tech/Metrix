@@ -87,8 +87,12 @@ export function currentReports(row: Row, today = date()) {
   )
 }
 
-export async function financialReports(fu: Fuyao, code: string, today: string, signal: AbortSignal, pointInTime = false) {
-  const { start, end } = windowFor(today)
+export async function financialReports(
+  fu: Fuyao, code: string, today: string, signal: AbortSignal, pointInTime = false, earliest?: string,
+) {
+  const window = windowFor(today)
+  const start = earliest ? Math.min(window.start, Date.parse(earliest + 'T00:00:00+08:00')) : window.start
+  const end = window.end
   const reports = new Map<string, FinancialReport>()
   // Quarterly includes Q4 (the annual report). Merge statements by period, never by array position.
   for (const [path, fields] of Object.entries(statements)) {

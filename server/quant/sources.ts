@@ -20,6 +20,7 @@ import {
   json,
   intraday,
   news,
+  tencentVolumeMultiplier,
 } from '../market/sources.js'
 import type {
   DailyBar,
@@ -30,8 +31,8 @@ import type {
   StockMeta,
 } from '../../shared/quant.js'
 import { offsetFinancialPeriod } from '../../shared/financialPeriods.js'
-import type { CapitalHistory, DailyValuation, QuantRepository } from './repository.js'
-import { numeric } from './factors.js'
+import type { CapitalHistory, CorporateAction, DailyValuation, TailMinuteCandidate, QuantRepository } from './repository.js'
+import { completeClosingMinutes, numeric } from './factors.js'
 import { sinaFinancialHistory } from './financialHistory.js'
 import { isRiskName, sinaNameHistory } from './statusHistory.js'
 import { cnindexMarketIndustry } from './industryHistory.js'
@@ -46,7 +47,6 @@ const parseNumber = (value: unknown) =>
   value == null || value === '' || typeof value === 'boolean' ? null : numeric(Number(value))
 const marketCode = (code: string) => code.slice(-2).toLowerCase() + '.' + code.slice(0, 6)
 export const isAShare = (code: string) => /^(?:6\d{5}\.SH|[03]\d{5}\.SZ|\d{6}\.BJ)$/.test(code)
-const tencentVolumeMultiplier = (code: string) => (/^68[89]\d{3}\.SH$/.test(code) ? 1 : 100)
 const milliseconds = (day: string, end = false) =>
   Date.parse(day + (end ? 'T23:59:59+08:00' : 'T00:00:00+08:00'))
 const validDate = (value: unknown) =>
@@ -130,11 +130,28 @@ const categories: [RegExp, HolderType][] = [
   [/自然人|个人/, 'individual'],
   [/公司|银行|集团|证券|信托|投资|机构|LIMITED|INC\.?/i, 'institution'],
 ]
+export function longTermHolderCategory(name: string, raw = '') {
+  const value = name + ' ' + raw
+  const patterns: [string, RegExp][] = [
+    ['pension', /养老保险|养老金/],
+    ['socialSecurity', /社保|社会保障基金/],
+    ['insurance', /保险|人寿|财险/],
+    ['qfii', /QFII|合格境外机构投资者|UBS|MORGAN STANLEY|高盛|摩根士丹利|阿布达比/i],
+    ['broker', /证券股份有限公司|证券有限责任公司|证券资产管理|证券公司|券商/],
+  ]
+  return patterns.find(([, pattern]) => pattern.test(value))?.[0]
+}
 export function holderType(name: string, raw = ''): HolderType {
   return (
     categories.find(([pattern]) => pattern.test(name + ' ' + raw))?.[1] ??
     (/^[\u4e00-\u9fa5]{2,4}$/.test(name) ? 'individual' : 'other')
   )
+}
+
+export class TailMinuteSourcePaused extends Error {
+  constructor(readonly retryAt: number) {
+    super('历史分钟数据源暂时不可用，已等待恢复后继续补齐')
+  }
 }
 
 export class QuantSources {
@@ -207,6 +224,26 @@ export class QuantSources {
     const rows = [...old.values()].filter((stock) => isAShare(stock.code))
     if (rows.length) await this.repository.saveMeta(rows, date())
     return rows
+  }
+  async companyNatures(stocks: StockMeta[], signal: AbortSignal) {
+    const records = await marketReport('RPT_F10_ORG_BASICINFO', {
+      columns: 'SECUCODE,ORG_FORM,LISTING_DATE',
+      sortColumns: 'SECUCODE', sortTypes: '1', pageSize: 500,
+      filter: '(SECURITY_TYPE="A股")', source: 'HSF10', client: 'PC',
+    }, signal)
+    const byCode = new Map(records.flatMap((record) => {
+      const nature = String(record.ORG_FORM ?? '').trim()
+      return nature && nature !== '--' && isAShare(record.SECUCODE)
+        ? [[record.SECUCODE, { nature, listed: datePart(record.LISTING_DATE) }] as const] : []
+    }))
+    const rows = stocks.flatMap((stock) => {
+      const record = byCode.get(stock.code)
+      return record ? [{ ...stock, ownershipNature: record.nature,
+        listed: stock.listed ?? (validDate(record.listed) ? record.listed : undefined) }] : []
+    })
+    requireValue(rows.length, '企业性质数据缺失', 502)
+    await this.repository.saveMeta(rows, date())
+    return rows.length
   }
   async classifications(
     stocks: StockMeta[],
@@ -413,6 +450,26 @@ export class QuantSources {
     } finally {
       await rm(folder, { recursive: true, force: true })
     }
+  }
+  async stockCorporateActions(code: string): Promise<CorporateAction[]> {
+    const { item } = await this.market.fu.get('a-share/corporate-actions/adjustment-factors?thscode=' + code)
+    const actions = new Map<string, CorporateAction>()
+    for (const row of item) {
+      const timestamp = parseNumber(row.ex_date_ms)
+      requireValue(timestamp != null, '除权除息日期无效', 502)
+      const day = date(timestamp)
+      if (!validDate(day) || (row.currency && row.currency !== 'CNY')) continue
+      const previous = actions.get(day)
+      const allotment = parseNumber(row.allotment_ratio) ?? 0
+      actions.set(day, {
+        code, day,
+        dividend: (previous?.dividend ?? 0) + Math.max(0, parseNumber(row.dividend_per_share) ?? 0),
+        bonus: (previous?.bonus ?? 0) + (parseNumber(row.per_share_bonus) ?? 0),
+        allotment: (previous?.allotment ?? 0) + allotment,
+        allotmentCash: (previous?.allotmentCash ?? 0) + allotment * (parseNumber(row.allotment_price) ?? 0),
+      })
+    }
+    return [...actions.values()]
   }
   async marketDump(start: string, end: string, signal: AbortSignal) {
     requireValue(this.configured, '请先配置同花顺行情', 409)
@@ -628,28 +685,7 @@ export class QuantSources {
         signal.throwIfAborted()
         const stock = missing[offset++]
         try {
-          let bars: DailyBar[] = []
-          try {
-            bars = await this.eastmoneyDaily(stock.code, historyStart, end, signal)
-          } catch (error) {
-            signal.throwIfAborted()
-          }
-          if (!bars.length && Date.parse(end) - Date.parse(historyStart) <= 8 * 365 * 86400000) {
-            try {
-              bars = await this.sinaDaily(stock.code, historyStart, end, signal)
-            } catch (error) {
-              signal.throwIfAborted()
-            }
-          }
-          if (!bars.length && !stock.code.endsWith('.BJ')) {
-            try {
-              const first = stock.listed && stock.listed > historyStart ? stock.listed : historyStart
-              const last = stock.delisted && stock.delisted < end ? stock.delisted : end
-              bars = await this.tencentDaily(stock.code, first, last, signal)
-            } catch (error) {
-              signal.throwIfAborted()
-            }
-          }
+          let bars = await this.publicDaily(stock, historyStart, end, signal)
           let sourceError: unknown
           if (!bars.length) {
             try {
@@ -683,6 +719,25 @@ export class QuantSources {
     await Promise.all(Array.from({ length: 3 }, worker))
     await this.repository.applyStatusIntervals()
     return errors
+  }
+  async publicDaily(stock: StockMeta, start: string, end: string, signal: AbortSignal) {
+    const first = stock.listed && stock.listed > start ? stock.listed : start
+    const last = stock.delisted && stock.delisted < end ? stock.delisted : end
+    const providers = [() => this.eastmoneyDaily(stock.code, start, end, signal)]
+    if (Date.parse(end) - Date.parse(start) <= 8 * 365 * 86400000)
+      providers.push(() => this.sinaDaily(stock.code, start, end, signal))
+    if (!stock.code.endsWith('.BJ'))
+      providers.push(() => this.tencentDaily(stock.code, first, last, signal))
+    for (const load of providers) {
+      signal.throwIfAborted()
+      try {
+        const bars = await load()
+        if (bars.length) return bars
+      } catch {
+        signal.throwIfAborted()
+      }
+    }
+    return []
   }
   private async confirmedSuspensions(stocks: StockMeta[], start: string, end: string, signal: AbortSignal) {
     const codes = new Set(stocks.map((stock) => stock.code))
@@ -799,6 +854,11 @@ export class QuantSources {
         },
       ]
     })
+  }
+  async stockValuations(stock: StockMeta, start: string, end: string, signal: AbortSignal) {
+    const rows = await this.historicalMarketValuations(stock, start, end, signal)
+    if (rows.length) await this.repository.saveValuations(rows, 'Eastmoney')
+    return rows.length
   }
   private async historicalMarketValuations(
     stock: StockMeta,
@@ -1730,6 +1790,151 @@ export class QuantSources {
     signal.throwIfAborted()
     return this.minuteRows(stock.code, rows)
   }
+  async fillTailMinutes(
+    candidates: TailMinuteCandidate[],
+    signal: AbortSignal,
+    progress: (attempted: number, filled: number) => void,
+  ) {
+    const byCode = new Map<string, TailMinuteCandidate[]>()
+    for (const candidate of candidates) {
+      const dates = byCode.get(candidate.code) ?? []
+      dates.push(candidate)
+      byCode.set(candidate.code, dates)
+    }
+    const requests = [...byCode.values()].flatMap((dates) => {
+      const batches: TailMinuteCandidate[][] = []
+      for (const candidate of dates.sort((a, b) => a.date.localeCompare(b.date))) {
+        const batch = batches.at(-1)
+        const withinRange = batch &&
+          Date.parse(candidate.date) - Date.parse(batch[0].date) <= 50 * 86400000 &&
+          Date.parse(candidate.date) - Date.parse(batch.at(-1)!.date) <= 18 * 86400000
+        if (withinRange) batch.push(candidate)
+        else batches.push([candidate])
+      }
+      return batches
+    }).sort((a, b) => b.at(-1)!.date.localeCompare(a.at(-1)!.date))
+    if (!candidates.length) return
+    const baoRequests = requests.filter((request) => !request[0].code.endsWith('.BJ'))
+    const beijingRequests = [...byCode.values()].filter((request) => request[0].code.endsWith('.BJ'))
+    let offset = 0, attempted = 0, filled = 0, transportFailures = 0, consecutiveFailures = 0
+    let paused: TailMinuteSourcePaused | undefined
+    const pause = (error?: unknown) => {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code
+      const transport = ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH'].includes(code ?? '') ||
+        error instanceof Error && /timeout|connection closed/i.test(error.message)
+      if (error) consecutiveFailures++
+      if (transport) transportFailures++
+      if (transportFailures >= 3 || consecutiveFailures >= 8) pauseBaoStock(Date.now() + 300000)
+      if (!this.baoAvailable) paused = new TailMinuteSourcePaused(baoStockPausedUntil())
+      return !!paused
+    }
+    const validRows = (request: TailMinuteCandidate[], rows: MinuteBar[]) => {
+      const days = minuteDays(rows)
+      return request.flatMap((candidate) => {
+        const bars = days.get(candidate.date) ?? []
+        return completeClosingMinutes(bars, candidate.close, candidate.volume) ? bars : []
+      })
+    }
+    const alternate = async (request: TailMinuteCandidate[], retryBao: boolean) => {
+      const beijing = request[0].code.endsWith('.BJ')
+      const code = request[0].code
+      const sina = beijing
+        ? await this.sinaMinutes(code, request[0].date, request.at(-1)!.date, signal).catch(() => [])
+        : []
+      const result = validRows(request, sina)
+      const covered = new Set(result.map((row) => row.date))
+      const groups: TailMinuteCandidate[][] = []
+      for (const candidate of request.filter((row) => !covered.has(row.date))) {
+        const group = groups.at(-1)
+        if (group && Date.parse(candidate.date) - Date.parse(group[0].date) <= 28 * 86400000)
+          group.push(candidate)
+        else groups.push([candidate])
+      }
+      for (const group of groups) {
+        signal.throwIfAborted()
+        const { code, date: start } = group[0]
+        const end = group.at(-1)!.date
+        const rows = !beijing && (retryBao || Date.parse(date()) - Date.parse(start) <= 35 * 86400000)
+          ? await this.minutes({ code, market: code.slice(-2), name: code }, start, end, signal).catch(() => [])
+          : await this.eastmoneyMinutes(code, start, end, signal).catch(() => [])
+        result.push(...validRows(group, rows))
+      }
+      signal.throwIfAborted()
+      return result
+    }
+    const fillAlternate = async (requests: TailMinuteCandidate[][]) => {
+      let alternateOffset = 0
+      const alternateWorker = async () => {
+        while (alternateOffset < requests.length) {
+          signal.throwIfAborted()
+          const request = requests[alternateOffset++]
+          const rows = await alternate(request, false)
+          await this.repository.saveHistoricalMinutes(rows)
+          attempted += request.length
+          filled += new Set(rows.map((row) => row.date)).size
+          progress(attempted, filled)
+        }
+      }
+      await Promise.all(Array.from({ length: 4 }, alternateWorker))
+    }
+    const worker = async () => {
+      while (offset < baoRequests.length && !paused) {
+        signal.throwIfAborted()
+        const batch = baoRequests.slice(offset, offset += 20)
+        let index = 0
+        const saved: MinuteBar[] = []
+        const process = async (
+          request: TailMinuteCandidate[],
+          query?: Parameters<Parameters<typeof withBaoStock>[0]>[0],
+        ) => {
+          signal.throwIfAborted()
+          const { code, date: start } = request[0]
+          const end = request.at(-1)!.date
+          const rows = query
+            ? this.minuteRows(code, await baoHistory(query, marketCode(code), 'date,time,close,volume,amount', start, end, '5'))
+            : await alternate(request, true)
+          if (query) {
+            transportFailures = 0
+            consecutiveFailures = 0
+          }
+          signal.throwIfAborted()
+          const complete = validRows(request, rows)
+          const missing = request.filter((candidate) => !complete.some((row) => row.date === candidate.date))
+          const supplement = missing.length && query
+            ? await alternate(missing, false)
+            : []
+          saved.push(...complete, ...supplement)
+          attempted += request.length
+          filled += new Set([...complete, ...supplement].map((row) => row.date)).size
+        }
+        while (index < batch.length && !paused) {
+          try {
+            await withBaoStock(async (query) => {
+              for (; index < batch.length && !paused; index++) await process(batch[index], query)
+            })
+          } catch (error) {
+            signal.throwIfAborted()
+            if (!pause(error) && index < batch.length) await process(batch[index++])
+          }
+        }
+        await this.repository.saveHistoricalMinutes(saved)
+        progress(attempted, filled)
+      }
+    }
+    if (baoRequests.length && pause()) {
+      await fillAlternate(baoRequests.filter((request) =>
+        Date.parse(date()) - Date.parse(request[0].date) <= 35 * 86400000,
+      ))
+    } else await Promise.all(Array.from({ length: 4 }, worker))
+    const beforeBeijing = filled
+    await fillAlternate(beijingRequests)
+    const eastmoneyRetryAt = Number(this.db.read('quant-eastmoney-kline-paused')?.until ?? 0)
+    if (filled - beforeBeijing < beijingRequests.reduce((count, request) => count + request.length, 0) &&
+      eastmoneyRetryAt > Date.now()) {
+      throw new TailMinuteSourcePaused(Math.min(paused?.retryAt ?? Infinity, eastmoneyRetryAt))
+    }
+    if (paused) throw paused
+  }
   private minuteRows(code: string, rows: string[][]) {
     return rows.flatMap(([day, t, close, v, a]): MinuteBar[] => {
       const time = t?.slice(8, 10) + ':' + t?.slice(10, 12),
@@ -1740,8 +1945,9 @@ export class QuantSources {
         : []
     })
   }
-  async financial(stock: StockMeta, signal: AbortSignal) {
-    const reports = await financialReports(this.market.fu, stock.code, date(), signal, true)
+  async financial(stock: StockMeta, signal: AbortSignal, start = date()) {
+    const earliest = Math.max(1990, Number(start.slice(0, 4)) - 6) + '-01-01'
+    const reports = await financialReports(this.market.fu, stock.code, date(), signal, true, earliest)
     const byPeriod = new Map(
       reports
         .filter((r) => validDate(r.disclosed) && r.disclosed >= r.periodEnd)
@@ -1782,6 +1988,9 @@ export class QuantSources {
           ? revenue + previousAnnualRevenue - priorRevenue
           : null
       const values: FactorValues = {
+        cumulativeProfit: profit,
+        cumulativeRevenue: revenue,
+        equity,
         ttmProfit: annual,
         ttmRevenue: annualRevenue,
         roe:
@@ -1803,19 +2012,10 @@ export class QuantSources {
       return { period: r.periodEnd, disclosed: r.disclosed, values }
     })
     await this.repository.saveFundamentals(stock.code, rows)
-    const actions = await this.market.fu.get(
-      'a-share/corporate-actions/adjustment-factors?thscode=' + stock.code,
-    )
-    const dividends = new Map<string, number>()
-    for (const item of actions.item) {
-      const day = date(item.ex_date_ms),
-        amount = parseNumber(item.dividend_per_share)
-      if (validDate(day) && amount != null && amount > 0)
-        dividends.set(day, (dividends.get(day) ?? 0) + amount)
-    }
+    const dividends = (await this.stockCorporateActions(stock.code)).filter((action) => action.dividend > 0)
     await this.repository.saveDividends(
       stock.code,
-      [...dividends].map(([day, dividend]) => ({ day, dividend })),
+      dividends.map(({ day, dividend }) => ({ day, dividend })),
     )
   }
   async marketFinancial(
@@ -1826,7 +2026,7 @@ export class QuantSources {
     progress: (done: number, total: number) => void,
   ) {
     const universe = new Set(stocks.map((stock) => stock.code))
-    const periods = quarterlyPeriods(offsetFinancialPeriod(start.slice(0, 4) + '-12-31', -8), end)
+    const periods = quarterlyPeriods(offsetFinancialPeriod(start.slice(0, 4) + '-12-31', -24), end)
     const errors: { code: string; kind: string; message: string }[] = []
     let done = 0
     for (const period of periods) {
@@ -2029,6 +2229,7 @@ export class QuantSources {
                 period,
                 disclosed,
                 type: holderType(holder, row.HOLDER_TYPE ?? ''),
+                longTermCategory: longTermHolderCategory(holder, row.HOLDER_TYPE ?? ''),
                 shares: parseNumber(row.HOLD_NUM),
                 ratio: parseNumber(row.FREE_HOLDNUM_RATIO),
                 marketValue: cap == null ? null : cap / 1e8,
@@ -2120,6 +2321,7 @@ export class QuantSources {
           name: stock.name,
           holder,
           type: holderType(holder, r.holder_type ?? ''),
+          longTermCategory: longTermHolderCategory(holder, r.holder_type ?? ''),
           period,
           disclosed: validDate(r.disclosed) && r.disclosed >= period ? r.disclosed : disclosed,
           shares,
@@ -2229,14 +2431,14 @@ export class QuantSources {
     const tencent = async () => {
       const result = await intraday(code)
       if (result.date !== day) return []
-      return result.points.map((point) => ({
+      return result.points.flatMap((point): MinuteBar[] => point.volume == null ? [] : [{
         code,
         date: day,
         time: point.time,
         price: point.price,
         volume: point.volume,
         amount: null,
-      }))
+      }])
     }
     const providers = code.endsWith('.BJ') ? [sina, eastmoney, tencent] : [eastmoney, tencent, sina]
     const asMinute = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5))

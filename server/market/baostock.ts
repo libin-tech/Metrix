@@ -86,7 +86,8 @@ export async function turnoverHistory() {
     const id = 'anonymous',
       start = date(Date.now() - 180 * 86400000),
       today = date()
-    const calendar = await query('33', ['query_trade_dates', id, '1', '2000', start, today])
+    const calendarQuery = (end: string) => query('33', ['query_trade_dates', id, '1', '2000', start, end])
+    const calendar = await calendarQuery(date(Date.now() + 31 * 86400000)).catch(() => calendarQuery(today))
     const history = async (code: string) =>
       new Map(
         (
@@ -106,7 +107,9 @@ export async function turnoverHistory() {
       )
     const sh = await history('sh.000001'),
       sz = await history('sz.399001')
-    const trading = calendar.filter(([, v]) => v === '1').map((r) => r[0])
+    const trading = calendar.filter(([day, v]) => day <= today && v === '1').map((r) => r[0])
+    const futureTrading = calendar.filter(([day, v]) => day > today && v === '1').map((r) => r[0])
+    const through = calendar.map(([day]) => day).sort().at(-1)
     const rows = trading
       .filter((day) => day < today)
       .slice(-60)
@@ -117,7 +120,7 @@ export async function turnoverHistory() {
         return { date: day, volume: Math.round(a[0] + b[0]), amount: Math.round(a[1] + b[1]) }
       })
     requireValue(rows.length === 60, '成交历史不完整', 502)
-    return { trading, rows, day: today }
+    return { trading, rows, day: today, futureTrading, through }
   })
 }
 

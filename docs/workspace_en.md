@@ -2,7 +2,7 @@
 
 [中文](./workspace.md) · [Back to the README](../README_en.md) · [Deployment and settings](./deployment_en.md)
 
-These screenshots show the current interface with sample quotes, positions, conversations, and reports. With the default local deployment, you can also browse the [product tour](http://127.0.0.1:8088/about#quant) and search the [Help Center](http://127.0.0.1:8088/help) for feature and stock selection guides.
+These screenshots show the current workspace and brand identity in Chinese and English, in light and dark themes, using sample quotes, positions, conversations and reports. With the default local deployment, browse the [product tour](http://127.0.0.1:8088/about) for quant research, closing selection, short-term trading and deep research, and search the [Help Center](http://127.0.0.1:8088/help) for feature and stock selection guides.
 
 ## Explore sector rotation
 
@@ -43,9 +43,13 @@ Use the holdings table to edit a take-profit plan. Plans track targets, percenta
 
 In **Deep Research**, search for an A-share stock by code, company name, or abbreviation. The search area keeps up to 20 recently opened stocks in the current browser. Sections cover company overview, business composition, industry position, executives, shareholder changes, the top ten free-float shareholders, company events, institutional reports, scoring, valuation percentiles, dividends and the financial dashboard. Explore growth, profitability, expenses, cash flows and asset structure in the financial sections. Company and valuation data come from Eastmoney. Daily candles and the financial dashboard use THS Fuyao.
 
+![Company overview, valuation and adjusted daily candles in Deep Research (sample data)](../public/previews/en-light-research.webp)
+
 These sections cache data in SQLite for 24 hours per stock by default. Unexpired data remains available after a service restart. Once closing data becomes available, Company Overview reuses the cached daily candles until the next trading session. Earnings disclosures show year-to-date and single-quarter figures for each reporting period. Single-quarter figures include year-over-year and quarter-over-quarter changes.
 
 Select a stock to open the research sections. **Financial Analysis** displays the saved report for that stock. Configure Fuyao, sync the stock list, and enable an AI model. Select **Analyze financials** to create a report or **Analyze again** to update a saved report. Metrix retrieves five years of consolidated income statements, balance sheets, and cash flow statements. Charts compare the same reporting period across years.
+
+![Financial analysis report in Deep Research (sample data)](../public/previews/en-light-financial-analysis.webp)
 
 ## Ask follow-up questions
 
@@ -57,38 +61,74 @@ In **Ask Me**, include a stock name or code in your question. Stop an answer as 
 
 ### Initialize historical data
 
-Open **Settings → Quant data management** to initialize daily prices and historical valuation, financials, disclosed holders, classification and minute data. Leave stock codes blank to cover the available A-share universe. The initial daily sync uses the Fuyao market dump, supplemented by Eastmoney valuations, financial and shareholder reports, BaoStock historical trading status, and SZSE name-change records. Tencent provides recent minute prices, additional delisted stock history, and segmented benchmark history. Sina supplements Beijing Stock Exchange minute data and delisted stock daily prices. Background tasks save coverage checkpoints and pause requests to restricted sources. Missing data can be reviewed and retried when available.
+Open **Settings → Quant data management** to initialize daily prices and historical valuation, financials, disclosed holders, classification and minute data. Leave stock codes blank to cover the available A-share universe. The initial daily sync uses the Fuyao market dump, supplemented by Eastmoney valuations, financial and shareholder reports, BaoStock historical trading status, and SZSE name-change records. Tencent provides recent minute prices, additional delisted stock history, and segmented benchmark history. Sina supplements Beijing Stock Exchange minute data and delisted stock daily prices. Background tasks save coverage checkpoints and pause requests to restricted sources. Missing data can be reviewed and retried when available. Once daily prices have been initialized and the market source is active, the service catches up on missing dates at startup and syncs each trading day after 18:00. Failed or partial attempts are retried after 5, 15 and 30 minutes. Check the next run and status at the top of the page.
 
 ![Quant data management with dataset coverage, sync settings and task history (sample data)](../public/previews/en-light-data-sync.webp)
 
 ### Factor screening
 
-Select one of 13 featured strategies or expand the custom conditions to combine AND/OR groups, factor comparisons, ranges and factor weights. Select the score next to a stock name to inspect its factor scores, weights and contributions. Sort or export the results as CSV. Open **Mine → Manage** to review, edit and use saved strategies. Featured strategies exclude ST and *ST stocks by default.
+Select one of 13 featured daily strategies or switch to **Advanced & specialized strategies** for 20 value, trend, momentum and reversal research templates plus two specialized templates for holder concentration and annual earnings quality. Expand custom conditions to combine AND/OR groups, factor comparisons, ranges, stock universe, sorting and factor weights. Select the score beside a stock name to inspect scores, weights and contributions. Sort or export the results as CSV. Strategies exclude ST, *ST and unconfirmed risk-status stocks by default.
 
 ![Featured strategy and screening results (sample data)](../public/previews/en-light-factor-filter.webp)
 
 ![Custom selection conditions and factor weights](../public/previews/en-light-factor-editor.webp)
 
+### Strategy library
+
+Open **Quant Analysis → Strategy library**, then choose **New strategy** to build custom conditions or create a strategy in natural language. For the latter, activate an AI model, describe the screening idea and parse it with AI. Review the generated daily strategy name, description, conditions, universe and weights before saving. You can also create a strategy from a featured or advanced and specialized template. Edit, copy, delete or open saved strategies in screening or backtesting. Daily strategies can run a screen directly. See the [factor screening guide](http://127.0.0.1:8088/help/factor-filter) for condition definitions.
+
+![Saved strategies and advanced and specialized templates (sample data)](../public/previews/en-light-strategy-library.webp)
+
+![Natural-language strategy creation (sample data)](../public/previews/en-light-strategy-create.webp)
+
 ### Backtesting
 
-Expand the settings to choose a strategy, dates, benchmark, initial cash, rebalancing, holding period, position limits and costs. Start the job and open its details in the history to review equity curves, monthly returns, drawdowns, trades, rebalances and holdings. Sort any of the seven performance metrics in history or comparison tables. Gains appear red, losses and drawdowns green. Compare at least two completed jobs; the date range distinguishes different runs of the same strategy. Daily and 14:30 closing signals are supported. Cash dividends are credited to cash, while share distributions and rights follow recorded corporate actions.
+Expand the settings to choose a featured, advanced, specialized or saved strategy, dates, benchmark, initial cash, rebalancing, holding period, position limits and costs. Start the job and open its details in the history to review equity curves, monthly returns, drawdowns, trades, rebalances and holdings. Sort any of the seven performance metrics in history or comparison tables. Gains appear red, losses and drawdowns green. Compare at least two completed jobs; the date range distinguishes different runs of the same strategy. Daily and 14:30 closing signals are supported. Cash dividends are credited to cash, while share distributions and rights follow recorded corporate actions.
 
 ![Backtest performance metrics and equity curve (sample data)](../public/previews/en-light-backtest-report.webp)
 
 ![Comparison of two strategies (sample data)](../public/previews/en-light-backtest-compare.webp)
 
+### Price spread analysis
+
+Choose two different A-share stocks, a date range and forward-adjusted or unadjusted prices, then start the comparison. Daily prices are aligned on shared trading sessions, using local quant data and supplementing history as needed. Review A − B, A ÷ B, the mean, sample standard deviation and Z-score, swap the stocks, zoom the charts and export CSV. Check each stock’s coverage and data source. Absolute Z-scores above 1 indicate a deviation and above 2 a significant deviation. Interpret the numbers in the context of adjustment basis and company fundamentals.
+
+![Price difference and ratio statistics and historical charts (sample data)](../public/previews/en-light-price-spread.webp)
+
+### Wyckoff price-volume analysis
+
+Select a stock and date range and start the analysis. Adjusted candles, volume, support and resistance accompany possible accumulation, distribution, reaccumulation and redistribution characteristics or an undetermined stage. Observe springs, upthrusts, strength and weakness, and potential buying or selling climaxes. Stage classification needs at least 101 valid sessions. Review the range and volume metrics and export event observations to verify patterns against the price structure.
+
+![Wyckoff adjusted candles and event observations (sample data)](../public/previews/en-light-wyckoff.webp)
+
+### Capital flows
+
+Choose dates to review northbound flows and margin trading. Leave the margin instrument blank for market totals or choose a stock for individual margin data. Switch northbound views between Shanghai, Shenzhen and the total. Margin market data also includes disclosed Beijing Exchange data. Charts and CSV exports cover turnover, historical net buying, financing purchases and repayments, and margin balances. Northbound daily buy and sell disclosure changed on August 19, 2024, so subsequent net buying remains blank. Use the historical-data shortcut to inspect earlier disclosures.
+
+![Historical northbound turnover and net buying (sample data)](../public/previews/en-light-capital-flows.webp)
+
+![Historical margin balances and records (sample data)](../public/previews/en-light-margin-flows.webp)
+
 ### Major holders and short-term trading
 
-Major holders tracks the top ten free-float shareholders using their disclosure dates, trends, rankings, filters and watched holders. Short-term trading brings together market sentiment, sector strength, limit-up and failed-limit-up rankings, auction screens and stock candidates. Record trade plans, risk rules and journals for AI-assisted reviews. Automatic candidates and rankings exclude ST and *ST stocks by default.
+Major holders tracks the top ten free-float shareholders using their disclosure dates, trends, rankings, advanced filters and watched holders. Open a holder to inspect industry distribution, reporting-period VWAP, estimated costs and unrealized returns. Enable **Calculate historical event performance** to measure adjusted returns and wins following disclosed new or increased positions, with details for 20/60 sessions and 1/3/6/12 months. Actual execution costs and dates are unknown. Missing costs or immature returns remain blank. Short-term trading brings together market sentiment, sector strength, limit-up and failed-limit-up rankings, auction screens and stock candidates. Record trade plans, risk rules and journals for AI-assisted reviews. Automatic candidates and rankings exclude ST and *ST stocks by default.
 
 ![Major holder lookup (sample data)](../public/previews/en-light-holders.webp)
 
 ![Short-term trading sentiment and risk controls (sample data)](../public/previews/en-light-short-term.webp)
 
+Select **Add plan** on a short-term candidate and enter the planned price, stop loss, take profit, position size and holding days. Save the plan, update its status in the plan list, and use recorded trades and reviews to assess risk controls.
+
+![Short-term trade plan form (sample data)](../public/previews/en-light-short-plan.webp)
+
 ### Closing selection
 
-Defaults are CNY 5–10 billion in float capitalization, a 2–5% price change, an opening gap of at most 3%, same-time volume ratio of 1.2–2, bullish moving averages and confirming volume. ST and *ST stocks are excluded by default. The service screens every minute from 14:30 on trading days, retains at most five stocks and archives the final selection at the close. Expand the configuration beside the enable switch to adjust parameters and weights together. Select a date or use the previous/next-day controls to review archived results, expand the intraday chart and open factor score details. Follow-up performance tracks one-, three- and five-session returns as data becomes available.
+Defaults are CNY 5–10 billion in float capitalization, a 2–5% price change, an opening gap of at most 3%, same-time volume ratio of 1.2–2, bullish moving averages and confirming volume. ST and *ST stocks are excluded by default. The service screens every minute from 14:30 on trading days, retains at most five stocks and archives the final selection at the close. Expand the configuration beside the enable switch to adjust parameters and weights together. Select a date or use the previous/next-day controls to review archived results, expand the intraday chart and open factor score details. Follow-up performance tracks one-, three- and five-session returns as data becomes available. Open **Historical win rate** to replay the past year at the 15:00 close using the currently saved strategy and fill missing candidate minute history. Compare buying all selected stocks with buying only the highest-scoring stock across 1, 3, 6 and 12 months. Each table shows T+1, T+3 and T+5 closing adjusted returns, win rates and valid sample counts. Returns exclude fees, and incomplete selection days are excluded. Review data-fill progress and recalculate when necessary.
 
 ![Closing selection results and qualifying stocks (sample data)](../public/previews/en-light-tail-selection.webp)
+
+![Closing selection parameters and scoring weights (sample data)](../public/previews/en-light-tail-settings.webp)
+
+![Historical closing-selection win rates and holding-period returns (sample data)](../public/previews/en-light-tail-performance.webp)
 
 Minute strategies need the day's bars and the preceding five trading sessions for volume comparison. Historical gaps and unavailable factor data are shown in the analysis. Historical themes use recorded membership snapshots. The quant database `quant.duckdb` is stored in the same data directory as the business database and should be included in backups.
