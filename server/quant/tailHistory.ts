@@ -1,4 +1,4 @@
-import { date, reason } from '../core.js'
+import { date, reason, type Row } from '../core.js'
 import type { Store } from '../store.js'
 import { tailStrategy, type FactorRow, type MinuteBar, type TailConfig, type TailPerformanceReport, type TailResult } from '../../shared/quant.js'
 import { completeClosingMinutes, intradayFactors, numeric } from './factors.js'
@@ -8,10 +8,13 @@ import type { TailSelection } from './tail.js'
 import { select } from './strategy.js'
 import { closingSnapshotQuotes, monthsBefore, tailPerformance } from './tailPerformance.js'
 import { tailMarketEvaluations } from './tailMarket.js'
+import { jitter, retryAfter, transientSourceFailure } from '../sourceRetry.js'
 
 const cacheKey = 'quant-tail-performance-history'
 const candidateKey = (row: { date: string; code: string }) => row.date + '|' + row.code
-type CachedReport = { key: string; report: TailPerformanceReport; selections?: TailResult[] }
+type CachedReport = { key: string; report: TailPerformanceReport; selections?: TailResult[]; closingRevision?: string }
+const closingRevision = (snapshot: Row | undefined, end: string) =>
+  snapshot?.date === end && snapshot.time >= '15:00' ? `${end}:${snapshot.capturedAt ?? snapshot.time}` : undefined
 
 function minuteGroups(rows: MinuteBar[]) {
   const groups = new Map<string, MinuteBar[]>()
@@ -122,20 +125,28 @@ export class TailHistory {
   async request(force = false): Promise<TailPerformanceReport> {
     const end = date()
     const latest = await this.repository.latestDay()
-    const signalEnd = latest && latest < end ? latest : latest ? end : null
+    const cached = this.cached()
+    const pendingDaily = latest && this.db.byStatus('quant-sync', 'running').some((task) =>
+      !task.dailyReady && task.params.kinds.includes('daily') && task.params.start <= latest && task.params.end >= latest)
+    const previousSignal = cached?.report.signalEnd
+    const ready = latest && pendingDaily && previousSignal && previousSignal < latest ? previousSignal : latest
+    const signalEnd = ready && ready < end ? ready : ready ? end : null
     const settings = this.tail.settings()
     const { enabled, ...strategySettings } = settings
-    const key = JSON.stringify({ version: 4, end, signalEnd, settings: strategySettings })
-    const cached = this.cached()
+    const revision = this.db.read('quant-history-revision')?.revision
+    const key = JSON.stringify({ version: 4, end, signalEnd, settings: strategySettings, revision })
     if (cached?.key === key) {
-      if (!Array.isArray(cached.report.topOnePeriods) && cached.selections) {
+      if (this.active?.key === key) return cached.report
+      const snapshot = this.db.read('quant-quote-snapshot')
+      const quoteRevision = closingRevision(snapshot, end)
+      if (cached.selections && (!Array.isArray(cached.report.topOnePeriods) || cached.closingRevision !== quoteRevision)) {
         Object.assign(cached.report, await tailPerformance(
           this.repository, cached.selections, end, this.db.read('calendar')?.trading,
-          closingSnapshotQuotes(this.db.read('quant-quote-snapshot'), end), settings,
+          closingSnapshotQuotes(snapshot, end), settings,
         ))
-        this.db.save(cacheKey, cached)
+        cached.closingRevision = quoteRevision
+        if (this.cached()?.key === key && !this.active) this.db.save(cacheKey, cached)
       }
-      if (this.active?.key === key) return cached.report
       const waiting = cached.report.status === 'waiting'
       if (waiting && (cached.report.retryAt ?? 0) > Date.now()) {
         this.scheduleRetry(cached.report)
@@ -153,8 +164,8 @@ export class TailHistory {
       totalDays: 0, completedDays: 0, marketFilteredDays: 0, marketMissingDays: 0, totalCandidates: 0, missingCandidates: 0,
       minutesTotal: 0, minutesAttempted: 0, minutesFilled: 0, missingDays: [], periods: [], topOnePeriods: [],
     }
-    const save = (selections?: TailResult[]) => {
-      if (!controller.signal.aborted) this.db.save(cacheKey, { key, report, selections })
+    const save = (selections?: TailResult[], quoteRevision?: string) => {
+      if (!controller.signal.aborted) this.db.save(cacheKey, { key, report, selections, closingRevision: quoteRevision })
     }
     save()
     const promise = (async () => {
@@ -167,7 +178,9 @@ export class TailHistory {
     })().catch((error) => {
       if (controller.signal.aborted) return
       this.db.logs.background('quant-tail-history', error)
-      report.status = 'failed'
+      const transient = transientSourceFailure(error)
+      report.status = transient ? 'waiting' : 'failed'
+      if (transient) report.retryAt = Math.max(Date.now() + jitter(15 * 60_000), retryAfter(error))
       report.error = reason(error)
       save()
     }).finally(() => {
@@ -184,10 +197,9 @@ export class TailHistory {
     report: TailPerformanceReport,
     settings: TailConfig,
     signal: AbortSignal,
-    save: (selections?: TailResult[]) => void,
+    save: (selections?: TailResult[], quoteRevision?: string) => void,
   ) {
     const calendar: string[] = this.db.read('calendar')?.trading ?? []
-    const quotes = closingSnapshotQuotes(this.db.read('quant-quote-snapshot'), report.end)
     const end = report.signalEnd
     const [storedDays, dailyDays, dailyCandidates] = end ? await Promise.all([
       this.repository.tailTradingDays(report.start, end),
@@ -263,6 +275,8 @@ export class TailHistory {
         marketFilter: marketFilters.get(day),
       }
     })
+    const snapshot = this.db.read('quant-quote-snapshot')
+    const quotes = closingSnapshotQuotes(snapshot, report.end)
     Object.assign(report, await tailPerformance(this.repository, selections, report.end, calendar, quotes, settings))
     signal.throwIfAborted()
     report.completedDays = selections.length
@@ -270,20 +284,24 @@ export class TailHistory {
     report.missingCandidates = unresolved.length
     report.status = unresolved.length || marketMissingDays.length ? 'waiting' : !days.length || incompleteDays.size ? 'partial' : 'completed'
     if (report.status === 'waiting') {
-      report.retryAt = paused?.retryAt ?? Date.now() + 15 * 60000
+      report.retryAt = paused?.retryAt ?? Date.now() + jitter(15 * 60000)
       report.error = paused?.message ?? (marketMissingDays.length
         ? '大盘趋势或市场情绪行情尚未补齐，将自动重试'
         : '部分历史分钟行情尚未补齐，将自动重试')
     }
     if (!days.length) report.error = '历史日线行情尚未同步'
-    save(selections)
+    save(selections, closingRevision(snapshot, report.end))
+  }
+
+  async refresh() {
+    if (!this.closed && this.cached()) await this.request()
   }
 
   async resume() {
     const report = this.cached()?.report
     const status = report?.status
-    if (status === 'running' || status === 'waiting') await this.request()
-    else if (status === 'partial' && report?.missingCandidates) await this.request(true)
+    if ((status === 'partial' && report?.missingCandidates) || (status === 'failed' && transientSourceFailure(report?.error ?? ''))) await this.request(true)
+    else if (report) await this.request()
   }
 
   async close() {

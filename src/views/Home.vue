@@ -5,6 +5,7 @@
         <header class="pulse-heading">
           <h1 class="workspace-title">{{ $t('homeDesk.marketPulse') }}</h1>
           <span role="status" class="connection-status" :class="marketDashboardConnectionState" :title="$t(`homeDesk.connection${marketDashboardConnectionState}`)">
+            <span v-if="showingCachedOverview || showingCachedInsights">{{ $t('homeDesk.cachedSnapshot') }} · </span>
             <span>{{ $t(`homeDesk.connection${marketDashboardConnectionState}`) }}</span>
           </span>
         </header>
@@ -26,7 +27,8 @@
                   </div>
                 </div>
                 <div v-if="marketTurnoverHistory.length" ref="marketTurnoverChartRef" class="market-turnover-chart" />
-                <a-skeleton v-else :paragraph="{rows: 2}" active />
+                <a-skeleton v-else-if="isLoadingOverview" :paragraph="{rows: 2}" active />
+                <p v-else class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
               </article>
               <article class="pulse-card index-card">
                 <div class="card-heading"><div><p>{{ $t('homeDesk.marketSnapshot') }}</p></div></div>
@@ -37,7 +39,8 @@
                     <em class="index-quote-change"><span aria-hidden="true" class="index-quote-direction" />{{ formatChange(index.changePct) }}</em>
                   </div>
                 </div>
-                <a-skeleton v-else :paragraph="{rows: 3}" active />
+                <a-skeleton v-else-if="isLoadingOverview" :paragraph="{rows: 3}" active />
+                <p v-else class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
               </article>
               <article class="pulse-card breadth-card">
                 <div class="card-heading"><div><p>{{ $t('homeDesk.marketBreadth') }}</p></div></div>
@@ -59,64 +62,65 @@
                   <span class="sector-change">{{ formatChange(sector.changePct) }}</span>
                 </div>
               </div>
+              <a-skeleton v-else-if="isLoadingInsight('industrySectors')" :paragraph="{rows: 2}" active />
               <p v-else class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
             </article>
           </div>
           <div class="signals-grid">
             <article class="market-data-card">
               <div class="card-heading"><div><p>{{ $t('homeDesk.fundFlow') }}</p><small :title="$t('homeDesk.fundFlowHint')">{{ $t('homeDesk.fundFlowHint') }}</small></div><span>{{ $t('homeDesk.mainNetInflow') }}</span></div>
-              <a-skeleton v-if="!fundFlowList.length && isLoadingMarketInsights" :paragraph="{rows: 2}" active />
+              <a-skeleton v-if="isLoadingInsight('fundFlow')" :paragraph="{rows: 2}" active />
               <div v-else-if="fundFlowList.length" class="market-data-list"><div v-for="item in pagedFundFlowList" :key="item.code" class="market-data-row"><div :title="`${item.name} · ${item.code}${item.sector ? ` · ${item.sector}` : ''}`"><router-link class="stock-link" :to="stockRoute(item)" :title="item.name">{{ item.name || item.code }}</router-link><small>{{ item.code }}{{ item.sector ? ` · ${item.sector}` : '' }}</small></div><p>{{ $t('homeDesk.latestPrice') }} {{ formatPrice(item.price) }}</p><b :class="item.netAmount >= 0 ? 'positive' : 'negative'">{{ formatAmount(item.netAmount) }}</b></div></div>
               <a-pagination v-if="fundFlowList.length > insightPageSize" v-model:current="fundFlowPage" simple size="small" :page-size="insightPageSize" :total="fundFlowList.length" :show-size-changer="false" />
-              <p v-if="!fundFlowList.length && !isLoadingMarketInsights" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
+              <p v-if="!fundFlowList.length && !isLoadingInsight('fundFlow')" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
             </article>
             <article class="market-data-card">
               <div class="card-heading"><div><p>{{ $t('homeDesk.limitUpPool') }}</p><small :title="$t('homeDesk.limitPoolHint')">{{ $t('homeDesk.limitPoolHint') }}</small></div></div>
-              <a-skeleton v-if="!limitUpPoolList.length && isLoadingMarketInsights" :paragraph="{rows: 2}" active />
+              <a-skeleton v-if="isLoadingInsight('limitUp')" :paragraph="{rows: 2}" active />
               <div v-else-if="limitUpPoolList.length" class="market-data-list"><div v-for="item in pagedLimitUpPoolList" :key="item.code" class="market-data-row"><div><router-link class="stock-link" :to="stockRoute(item)" :title="item.name">{{ item.name || item.code }}</router-link><small>{{ item.code }}{{ item.industry ? ` · ${item.industry}` : '' }}</small></div><p :title="item.detail">{{ item.detail || '–' }}</p><b class="positive">{{ formatChange(item.changePct) }}</b></div></div>
               <a-pagination v-if="limitUpPoolList.length > insightPageSize" v-model:current="limitUpPoolPage" simple size="small" :page-size="insightPageSize" :total="limitUpPoolList.length" :show-size-changer="false" />
-              <p v-if="!limitUpPoolList.length && !isLoadingMarketInsights" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
+              <p v-if="!limitUpPoolList.length && !isLoadingInsight('limitUp')" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
             </article>
             <article class="market-data-card">
               <div class="card-heading"><div><p>{{ $t('homeDesk.strongPool') }}</p><small :title="$t('homeDesk.limitPoolHint')">{{ $t('homeDesk.limitPoolHint') }}</small></div></div>
-              <a-skeleton v-if="!strongPoolList.length && isLoadingMarketInsights" :paragraph="{rows: 2}" active />
+              <a-skeleton v-if="isLoadingInsight('strong')" :paragraph="{rows: 2}" active />
               <div v-else-if="strongPoolList.length" class="market-data-list"><div v-for="item in pagedStrongPoolList" :key="item.code" class="market-data-row"><div><router-link class="stock-link" :to="stockRoute(item)" :title="item.name">{{ item.name || item.code }}</router-link><small>{{ item.code }}{{ item.industry ? ` · ${item.industry}` : '' }}</small></div><p :title="item.detail">{{ item.detail || '–' }}</p><b :class="item.changePct >= 0 ? 'positive' : 'negative'">{{ formatChange(item.changePct) }}</b></div></div>
               <a-pagination v-if="strongPoolList.length > insightPageSize" v-model:current="strongPoolPage" simple size="small" :page-size="insightPageSize" :total="strongPoolList.length" :show-size-changer="false" />
-              <p v-if="!strongPoolList.length && !isLoadingMarketInsights" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
+              <p v-if="!strongPoolList.length && !isLoadingInsight('strong')" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
             </article>
             <article class="market-data-card">
               <div class="card-heading"><div><p>{{ $t('homeDesk.brokenPool') }}</p><small :title="$t('homeDesk.limitPoolHint')">{{ $t('homeDesk.limitPoolHint') }}</small></div></div>
-              <a-skeleton v-if="!brokenPoolList.length && isLoadingMarketInsights" :paragraph="{rows: 2}" active />
+              <a-skeleton v-if="isLoadingInsight('broken')" :paragraph="{rows: 2}" active />
               <div v-else-if="brokenPoolList.length" class="market-data-list"><div v-for="item in pagedBrokenPoolList" :key="item.code" class="market-data-row"><div><router-link class="stock-link" :to="stockRoute(item)" :title="item.name">{{ item.name || item.code }}</router-link><small>{{ item.code }}{{ item.industry ? ` · ${item.industry}` : '' }}</small></div><p :title="item.detail">{{ item.detail || '–' }}</p><b :class="item.changePct >= 0 ? 'positive' : 'negative'">{{ formatChange(item.changePct) }}</b></div></div>
               <a-pagination v-if="brokenPoolList.length > insightPageSize" v-model:current="brokenPoolPage" simple size="small" :page-size="insightPageSize" :total="brokenPoolList.length" :show-size-changer="false" />
-              <p v-if="!brokenPoolList.length && !isLoadingMarketInsights" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
+              <p v-if="!brokenPoolList.length && !isLoadingInsight('broken')" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
             </article>
             <article class="market-data-card">
               <div class="card-heading"><div><p>{{ $t('homeDesk.dragonTiger') }}</p><small :title="$t('homeDesk.dragonTigerHint')">{{ $t('homeDesk.dragonTigerHint') }}</small></div><span>{{ $t('homeDesk.netBuy') }}</span></div>
-              <a-skeleton v-if="!dragonTigerList.length && isLoadingMarketInsights" :paragraph="{rows: 2}" active />
+              <a-skeleton v-if="isLoadingInsight('dragonTiger')" :paragraph="{rows: 2}" active />
               <div v-else-if="dragonTigerList.length" class="market-data-list"><div v-for="(item, rowIndex) in pagedDragonTigerList" :key="`${item.code}-${item.listedDate}-${rowIndex}`" class="market-data-row"><div :title="`${item.name} · ${item.code} · ${item.listedDate}`"><router-link class="stock-link" :to="stockRoute(item)" :title="item.name">{{ item.name || item.code }}</router-link><small>{{ item.code }} · {{ item.listedDate }}</small></div><p :title="item.reason">{{ item.reason || '–' }}</p><b :class="item.netAmount >= 0 ? 'positive' : 'negative'">{{ formatAmount(item.netAmount) }}</b></div></div>
               <a-pagination v-if="dragonTigerList.length > insightPageSize" v-model:current="dragonTigerPage" simple size="small" :page-size="insightPageSize" :total="dragonTigerList.length" :show-size-changer="false" />
-              <p v-if="!dragonTigerList.length && !isLoadingMarketInsights" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
+              <p v-if="!dragonTigerList.length && !isLoadingInsight('dragonTiger')" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
             </article>
             <article class="market-data-card">
               <div class="card-heading"><div><p>{{ $t('homeDesk.limitDownPool') }}</p><small :title="$t('homeDesk.limitPoolHint')">{{ $t('homeDesk.limitPoolHint') }}</small></div></div>
-              <a-skeleton v-if="!limitDownPoolList.length && isLoadingMarketInsights" :paragraph="{rows: 2}" active />
+              <a-skeleton v-if="isLoadingInsight('limitDown')" :paragraph="{rows: 2}" active />
               <div v-else-if="limitDownPoolList.length" class="market-data-list"><div v-for="item in pagedLimitDownPoolList" :key="item.code" class="market-data-row"><div><router-link class="stock-link" :to="stockRoute(item)" :title="item.name">{{ item.name || item.code }}</router-link><small>{{ item.code }}{{ item.industry ? ` · ${item.industry}` : '' }}</small></div><p :title="item.detail">{{ item.detail || '–' }}</p><b class="negative">{{ formatChange(item.changePct) }}</b></div></div>
               <a-pagination v-if="limitDownPoolList.length > insightPageSize" v-model:current="limitDownPoolPage" simple size="small" :page-size="insightPageSize" :total="limitDownPoolList.length" :show-size-changer="false" />
-              <p v-if="!limitDownPoolList.length && !isLoadingMarketInsights" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
+              <p v-if="!limitDownPoolList.length && !isLoadingInsight('limitDown')" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
             </article>
             <article class="market-data-card">
               <div class="card-heading"><div><p>{{ $t('homeDesk.popularityRank') }}</p><small :title="$t('homeDesk.popularityRankHint')">{{ $t('homeDesk.popularityRankHint') }}</small></div><span>{{ $t('homeDesk.currentRank') }}</span></div>
-              <a-skeleton v-if="!popularityRankList.length && isLoadingMarketInsights" :paragraph="{rows: 2}" active />
+              <a-skeleton v-if="isLoadingInsight('popularityRank')" :paragraph="{rows: 2}" active />
               <div v-else-if="popularityRankList.length" class="market-data-list"><div v-for="item in pagedPopularityRankList" :key="item.code" class="market-data-row popularity-row"><span class="rank-number">{{ item.rank }}</span><div><router-link class="stock-link" :to="stockRoute(item)" :title="item.name">{{ item.name || item.code }}</router-link><small>{{ item.code }}</small></div><b :class="item.changePct >= 0 ? 'positive' : 'negative'">{{ formatChange(item.changePct) }}</b></div></div>
               <a-pagination v-if="popularityRankList.length > insightPageSize" v-model:current="popularityRankPage" simple size="small" :page-size="insightPageSize" :total="popularityRankList.length" :show-size-changer="false" />
-              <p v-if="!popularityRankList.length && !isLoadingMarketInsights" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
+              <p v-if="!popularityRankList.length && !isLoadingInsight('popularityRank')" class="market-empty">{{ $t('homeDesk.noMarketData') }}</p>
             </article>
             <article class="market-data-card">
               <div class="card-heading">
                 <div><p>{{ $t('homeDesk.limitUpLadder') }}</p><small>{{ $t('homeDesk.limitPoolHint') }}</small></div>
               </div>
-              <a-skeleton v-if="isLoadingMarketInsights" :paragraph="{rows: 2}" active />
+              <a-skeleton v-if="isLoadingInsight('limitUp')" :paragraph="{rows: 2}" active />
               <div v-else-if="limitUpLadder.length" class="ladder-list" tabindex="0" role="region" :aria-label="$t('homeDesk.limitUpLadder')">
                 <div v-for="[streak, stocks] in limitUpLadder" :key="streak" class="ladder-level">
                   <header>
@@ -140,7 +144,7 @@
             {{ $t(range.label) }}
           </button>
         </div>
-        <HomeIndexCharts :key="closeDay" :close-day="closeDay" class="home-index-charts" :visible-sessions="indexSessions" />
+        <HomeIndexCharts :close-day="closeDay" :enabled="!needsMarketConfig" class="home-index-charts" :visible-sessions="indexSessions" />
       </div>
     </section>
   </main>
@@ -148,7 +152,8 @@
 
 <script setup lang="ts">
 import HomeIndexCharts from '../components/HomeIndexCharts.vue'
-import {readDashboard, saveDashboard} from '../composables/homeCache'
+import {readHomeSection, saveHomeSection, readClosingSession, readKnownClosingSession, clearHomeCache} from '../composables/homeCache'
+import {mergeHomeSection} from '../../shared/home'
 import {useTheme} from '../composables/useTheme'
 import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue'
 import {useI18n} from 'vue-i18n'
@@ -156,7 +161,7 @@ import {init, use} from 'echarts/core'
 import {BarChart, LineChart} from 'echarts/charts'
 import {GridComponent, LegendComponent, TooltipComponent} from 'echarts/components'
 import {CanvasRenderer} from 'echarts/renderers'
-import {calculateMarketTurnoverAverage, getLatestTurnoverItem, getUpdatedMarketTurnover, groupLimitUpStreaks, normalizeAStockCode, MARKET_TURNOVER_THRESHOLD} from '../composables/marketData'
+import {calculateMarketTurnoverAverage, getLatestTurnoverItem, groupLimitUpStreaks, normalizeAStockCode, MARKET_TURNOVER_THRESHOLD} from '../composables/marketData'
 
 use([BarChart, LineChart, CanvasRenderer, GridComponent, LegendComponent, TooltipComponent])
 
@@ -169,13 +174,19 @@ const indexRanges = [
 ]
 const indexSessions = ref(indexRanges[1].sessions)
 const needsMarketConfig = ref(false)
-const marketActivity = ref(null)
-const marketIndex = ref(null)
-const marketTurnover = ref(null)
-const marketInsights = ref(null)
+const overview = ref(readHomeSection('overview')?.data ?? {})
+const marketActivity = computed(() => overview.value.marketActivity)
+const marketIndex = computed(() => overview.value.marketIndex)
+const marketTurnover = computed(() => overview.value.marketTurnover)
+const marketInsights = ref(readHomeSection('insights')?.data ?? {})
+const isLoadingOverview = ref(true)
+const showingCachedOverview = ref(Object.keys(overview.value).length > 0)
+const showingCachedInsights = ref(Object.keys(marketInsights.value).length > 0)
 const marketDashboardWebSocketPath = '/api/ws/market-dashboard'
 const marketDashboardWebSocketReconnectInterval = 5 * 1000
-const closeDay = ref(null)
+const knownClose = readKnownClosingSession()
+const closeDay = ref(knownClose?.day ?? null)
+let closeResumeAt = knownClose?.resumeAt ?? 0
 const marketDashboardConnectionState = ref('Connecting')
 let marketDashboardSocket = null
 let marketDashboardTimer = null
@@ -240,17 +251,26 @@ const getMarketDashboardWebSocketUrl = () => {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   return `${protocol}//${window.location.host}${marketDashboardWebSocketPath}`
 }
-const applyOverview = data => {
-  needsMarketConfig.value = !!data.configurationRequired
-  marketActivity.value = data.marketActivity || marketActivity.value
-  marketIndex.value = data.marketIndex || marketIndex.value
-  marketTurnover.value = getUpdatedMarketTurnover(marketTurnover.value, data.marketTurnover)
+const sectionState = {
+  overview: {data: overview, loading: isLoadingOverview, cached: showingCachedOverview},
+  insights: {data: marketInsights, loading: isLoadingMarketInsights, cached: showingCachedInsights}
 }
-const applyInsights = data => {
-  marketInsights.value = data
-  isLoadingMarketInsights.value = false
+const isLoadingInsight = field => isLoadingMarketInsights.value && !Array.isArray(marketInsights.value[field] ?? limitPools.value[field])
+const applyDashboardSection = (type, data, close, cacheable, preview) => {
+  const state = sectionState[type]
+  state.data.value = mergeHomeSection(type, state.data.value, data, preview)
+  if (preview) {
+    state.cached.value = Object.keys(state.data.value).length > 0
+    return saveHomeSection(type, data, undefined, true)
+  }
+  state.loading.value = false
+  const incomplete = type === 'overview'
+    ? !data.marketActivity || state.data.value.marketActivity?.stale || !Object.keys(data.marketIndex ?? {}).length || !data.marketTurnover?.history?.length
+    : !!data.unavailable?.length || !!data.stale || !Object.keys(data).length
+  state.cached.value = !!incomplete && Object.keys(state.data.value).length > 0
+  saveHomeSection(type, data, cacheable ? close : undefined)
 }
-const dashboardHandlers = {overview: applyOverview, insights: applyInsights}
+
 const scheduleConnection = delay => {
   if (!isMarketDashboardSocketActive || marketDashboardTimer) return
   marketDashboardTimer = window.setTimeout(() => {
@@ -261,6 +281,7 @@ const scheduleConnection = delay => {
 const pauseUntilOpen = snapshot => {
   marketDashboardConnectionState.value = 'Closed'
   closeDay.value = snapshot.day
+  closeResumeAt = snapshot.resumeAt
   const socket = marketDashboardSocket
   marketDashboardSocket = null
   socket?.close()
@@ -268,11 +289,19 @@ const pauseUntilOpen = snapshot => {
 }
 const connectMarketDashboardSocket = () => {
   if (!isMarketDashboardSocketActive) return
-  const saved = readDashboard()
+  const saved = readClosingSession()
   if (saved) {
-    applyOverview(saved.overview)
-    applyInsights(saved.insights)
+    overview.value = readHomeSection('overview').data
+    marketInsights.value = readHomeSection('insights').data
+    isLoadingOverview.value = false
+    isLoadingMarketInsights.value = false
+    showingCachedOverview.value = false
+    showingCachedInsights.value = false
     return pauseUntilOpen(saved)
+  }
+  if (closeResumeAt && Date.now() >= closeResumeAt) {
+    closeDay.value = ''
+    closeResumeAt = 0
   }
   const socket = new WebSocket(getMarketDashboardWebSocketUrl())
   marketDashboardSocket = socket
@@ -282,16 +311,22 @@ const connectMarketDashboardSocket = () => {
   socket.onmessage = event => {
     if (socket !== marketDashboardSocket) return
     try {
-      const {type, data, close, cacheable} = JSON.parse(event.data)
-      if (!Object.hasOwn(dashboardHandlers, type) || !data) return
-      dashboardHandlers[type](data)
+      const {type, data, close, cacheable, preview} = JSON.parse(event.data)
+      if (!Object.hasOwn(sectionState, type) || !data) return
+      if (data.configurationRequired) {
+        needsMarketConfig.value = true
+        clearHomeCache()
+        overview.value = {}
+        marketInsights.value = {}
+      } else if (type === 'overview' && !preview) {
+        needsMarketConfig.value = false
+      }
+      applyDashboardSection(type, data, close, cacheable, preview)
+      if (preview) return
       closeDay.value = close?.day ?? ''
-      if (!close) return
-      closing[type] = {data, cacheable}
-      if (!closing.overview || !closing.insights) return
-      const snapshot = {...close, overview: closing.overview.data, insights: closing.insights.data}
-      if (closing.overview.cacheable && closing.insights.cacheable) saveDashboard(snapshot)
-      pauseUntilOpen(close)
+      closeResumeAt = close?.resumeAt ?? 0
+      closing[type] = cacheable ? close?.day : undefined
+      if (close && closing.overview === close.day && closing.insights === close.day) pauseUntilOpen(close)
     } catch (error) {
       console.warn('Unable to apply market dashboard update', error)
     }
@@ -351,14 +386,18 @@ const stockRoute = stock => ({name: 'MarketWorkbench', query: {stock: normalizeA
 
 watch(isDark, () => nextTick(renderMarketTurnoverChart))
 watch(marketTurnoverHistory, () => { nextTick(renderMarketTurnoverChart) }, {flush: 'post'})
-watch(dragonTigerList, () => { dragonTigerPage.value = 1 })
-watch(fundFlowList, () => { fundFlowPage.value = 1 })
-watch(popularityRankList, () => { popularityRankPage.value = 1 })
-watch(limitUpPoolList, () => { limitUpPoolPage.value = 1 })
-watch(limitDownPoolList, () => { limitDownPoolPage.value = 1 })
-watch(strongPoolList, () => { strongPoolPage.value = 1 })
-watch(brokenPoolList, () => { brokenPoolPage.value = 1 })
-onMounted(() => { isMarketDashboardSocketActive = true; connectMarketDashboardSocket() })
+for (const [list, page] of [
+  [dragonTigerList, dragonTigerPage],
+  [fundFlowList, fundFlowPage],
+  [popularityRankList, popularityRankPage],
+  [limitUpPoolList, limitUpPoolPage],
+  [limitDownPoolList, limitDownPoolPage],
+  [strongPoolList, strongPoolPage],
+  [brokenPoolList, brokenPoolPage]
+]) {
+  watch(list, items => { page.value = Math.min(page.value, Math.max(1, Math.ceil(items.length / insightPageSize))) })
+}
+onMounted(() => { nextTick(renderMarketTurnoverChart); isMarketDashboardSocketActive = true; connectMarketDashboardSocket() })
 onUnmounted(() => {
   isMarketDashboardSocketActive = false
   if (marketDashboardTimer) window.clearTimeout(marketDashboardTimer)

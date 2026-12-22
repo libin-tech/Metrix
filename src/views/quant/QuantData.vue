@@ -93,7 +93,7 @@
               >{{ t('quant.state.' + record.status) }}</a-tag
             ><small v-if="record.stage && record.status === 'running'" class="quant-muted">{{
               t('quant.' + (record.stage === 'holders' ? 'ownerData' : record.stage))
-            }}</small></template
+            }}</small><div v-if="record.retryAt" class="quant-muted"><small>{{ t('quant.nextSourceRetry') }} {{ retryTime(record.retryAt) }}</small></div></template
           >
           <a-progress
             v-if="column.key === 'progress'"
@@ -102,7 +102,7 @@
           />
           <div v-if="column.key === 'actions'" class="quant-actions">
             <a-button size="small" @click="details(record.id)">{{ t('quant.detail') }}</a-button>
-            <a-button v-if="active(record)" size="small" @click="action(record.id, 'cancel')">{{
+            <a-button v-if="active(record) || record.retryAt" size="small" @click="action(record.id, 'cancel')">{{
               t('quant.cancel')
             }}</a-button>
             <template v-else
@@ -137,6 +137,7 @@
         }}</a-descriptions-item>
         <a-descriptions-item :label="t('quant.createdAt')">{{ taskDetail.createTime }}</a-descriptions-item>
         <a-descriptions-item :label="t('quant.updatedAt')">{{ taskDetail.updateTime }}</a-descriptions-item>
+        <a-descriptions-item v-if="taskDetail.retryAt" :label="t('quant.nextSourceRetry')">{{ retryTime(taskDetail.retryAt) }}</a-descriptions-item>
         <a-descriptions-item :label="t('quant.errorCount')">{{
           taskDetail.result?.errors?.length ?? 0
         }}</a-descriptions-item>
@@ -243,6 +244,9 @@ const taskKinds = (kinds: string[] = []) =>
     })
     .join('、')
 const active = (row: any) => ['running', 'queued'].includes(row.status)
+const retryTime = (ms: number) => t('quant.autoSyncTime', {
+  time: new Date(ms + 8 * 3600000).toISOString().slice(0, 19).replace('T', ' '),
+})
 let lastRefresh = 0
 async function refresh(silent = false) {
   if (loading.value) return

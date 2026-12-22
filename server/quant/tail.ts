@@ -18,6 +18,7 @@ import { dailyFactors, intradayFactors, numeric, tailScoreBreakdown } from './fa
 import { select, mayMatch, requiredFactors, inUniverse, allowsRiskStatus } from './strategy.js'
 import { riskStatusWithName } from './statusHistory.js'
 import { historicalTailBreadth, liveTailBreadth, sentimentEnabled, tailMarketEvaluations, tailMarketFilterEnabled } from './tailMarket.js'
+import { jitter } from '../sourceRetry.js'
 
 const asMinute = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5))
 const complete = (earliest: string, latest: string, time: string) =>
@@ -97,6 +98,7 @@ export class TailSelection {
     this.db.save('quant-quote-snapshot', {
       date: day,
       time,
+      capturedAt: Date.now(),
       rows: snapshot.rows,
     })
     return { day, time, rows: snapshot.rows }
@@ -245,8 +247,9 @@ export class TailSelection {
       const verified = !liveQuotes && (await this.repository.minuteSessionVerified(code, day))
       if (!verified && !complete(bars[0].time, bars.at(-1)!.time, time)) continue
       let earlier = await this.repository.previousMinutes(code, day, ratioTime)
-      if (earlier.length < 5 && liveQuotes && this.db.read('quant-minute-warmup:' + code)?.day !== day) {
-        this.db.save('quant-minute-warmup:' + code, { day })
+      const warmupKey = 'quant-minute-warmup:' + code
+      const previousWarmup = this.db.read(warmupKey)
+      if (earlier.length < 5 && liveQuotes && (previousWarmup?.day !== day || (previousWarmup.retryAt ?? 0) <= Date.now())) {
         const stock = meta.get(code) ?? {
           code,
           name: code,
@@ -257,6 +260,7 @@ export class TailSelection {
           .catch(() => [])
         if (warmup.length) await this.repository.saveHistoricalMinutes(warmup)
         earlier = await this.repository.previousMinutes(code, day, ratioTime)
+        this.db.save(warmupKey, { day, retryAt: Date.now() + jitter(5 * 60_000) })
       }
       const volumes = earlier
         .filter((row) => (row.completeSession || complete(row.first, row.last, ratioTime)) && row.volume > 0)

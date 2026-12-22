@@ -660,6 +660,7 @@ export default {
     limitDown: '跌停',
   },
   homeDesk: {
+    cachedSnapshot: '显示缓存数据',
     connectionClosed: '已收盘',
     connectionConnecting: '正在连接',
     connectionConnected: '推送已连接',

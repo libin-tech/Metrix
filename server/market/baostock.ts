@@ -1,23 +1,28 @@
 import { createConnection } from 'node:net'
 import { crc32, inflateSync } from 'node:zlib'
 import { beginExternal } from '../external.js'
-import { date, requireValue } from '../core.js'
+import { date, Problem, requireValue } from '../core.js'
+import { jitter } from '../sourceRetry.js'
 
 let blockedUntil = 0
+let failures = 0
 export function pauseBaoStock(until: number) {
   blockedUntil = Math.max(blockedUntil, until)
 }
 export const baoStockPausedUntil = () => blockedUntil
 export const baoStockAvailable = () => Date.now() >= blockedUntil
+function checkAvailable() {
+  if (!baoStockAvailable()) throw new Problem('BaoStock 数据源暂不可用，已暂停请求', 503, blockedUntil)
+}
 
 // BaoStock frames have a fixed 21-byte header. Only history replies are compressed.
 export async function withBaoStock<T>(work: (query: (type: string, args: string[]) => Promise<string[][]>) => Promise<T>) {
-  requireValue(baoStockAvailable(), 'BaoStock 匿名访问受限，已暂停请求', 503)
+  checkAvailable()
   const socket = createConnection({ host: 'public-api.baostock.com', port: 10030, family: 4 })
   const div = '\x01',
     end = '<![CDATA[]]>\n'
   const exchange = async (type: string, args: string[]): Promise<string[][]> => {
-    requireValue(baoStockAvailable(), 'BaoStock 匿名访问受限，已暂停请求', 503)
+    checkAvailable()
     const data = args.join(div),
       message = ['00.9.30', type, data.length.toString().padStart(10, '0')].join(div) + data
     let bytes = Buffer.alloc(0)
@@ -50,8 +55,8 @@ export async function withBaoStock<T>(work: (query: (type: string, args: string[
     const fields = (compressed ? inflateSync(body, { maxOutputLength: 8000000 }) : body)
       .toString()
       .split(div)
-    if (fields[0] === '10001011') pauseBaoStock(Date.now() + 86400000)
-    requireValue(baoStockAvailable(), 'BaoStock 匿名访问受限，已暂停请求', 503)
+    if (fields[0] === '10001011') pauseBaoStock(Date.now() + 86400000 + jitter(30_000))
+    checkAvailable()
     requireValue(fields[0] === '0', 'BaoStock 查询失败', 502)
     const records = fields[kind === '99' ? 4 : 6]
     return records ? JSON.parse(records).record : []
@@ -64,6 +69,10 @@ export async function withBaoStock<T>(work: (query: (type: string, args: string[
       return data
     } catch (error) {
       finish(null, 'BaoStock 查询失败')
+      if (baoStockAvailable()) {
+        const delay = Math.min(30 * 60_000, 60_000 * 2 ** Math.min(failures++, 5))
+        pauseBaoStock(Date.now() + jitter(delay))
+      }
       throw error
     }
   }
@@ -71,6 +80,7 @@ export async function withBaoStock<T>(work: (query: (type: string, args: string[
     await query('00', ['login', 'anonymous', '123456', '0'])
     const result = await work(query)
     await query('02', ['logout', 'anonymous', new Date().toISOString().replace(/\D/g, '').slice(0, 14)]).catch(() => undefined)
+    if (baoStockAvailable()) failures = 0
     return result
   } finally {
     socket.destroy()

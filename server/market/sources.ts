@@ -3,6 +3,8 @@ import { symbol } from './fuyao.js'
 import { LRUCache } from 'lru-cache'
 import type { FreeShareholder, HolderCountClose, ResearchPriceHistory } from '../../shared/research.js'
 import { performanceYears, yearsBefore } from '../../shared/technical.js'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { jitter, retryAfter, type SourceCooldown } from '../sourceRetry.js'
 const cache = new LRUCache<string, Promise<any>>({ max: 128 })
 export function cached<T>(key: string, load: () => Promise<T>, ttl = 60000): Promise<T> {
   const old = cache.get(key)
@@ -19,7 +21,24 @@ export async function json(url: string, options?: RequestInit): Promise<Row> {
 }
 const pagedReports = new Set(['RPT_DAILYBILLBOARD_DETAILSNEW', 'RPT_SHAREBONUS_DET', 'RPT_LIFT_STAGE', 'RPT_MAIN_ORGHOLDDETAIL'])
 
-export async function report(reportName: string, params: Row, signal?: AbortSignal): Promise<Row[]> {
+async function reportPage(query: URLSearchParams, signal?: AbortSignal, cooldown?: SourceCooldown) {
+  cooldown?.check()
+  try {
+    const { result, code } = await json('https://datacenter-web.eastmoney.com/api/data/v1/get?' + query, { signal })
+    if (code === 9201 && result == null) {
+      cooldown?.success()
+      return null
+    }
+    requireValue(Array.isArray(result?.data), '东方财富未返回有效数据', 502)
+    cooldown?.success()
+    return result
+  } catch (error) {
+    signal?.throwIfAborted()
+    throw cooldown ? cooldown.fail(error) : error
+  }
+}
+
+export async function report(reportName: string, params: Row, signal?: AbortSignal, cooldown?: SourceCooldown): Promise<Row[]> {
   const rows: Row[] = []
   for (let page = 1; page <= 20; page++) {
     const query = new URLSearchParams({
@@ -32,16 +51,15 @@ export async function report(reportName: string, params: Row, signal?: AbortSign
       pageNumber: String(page),
       ...params,
     })
-    const { result, code } = await json('https://datacenter-web.eastmoney.com/api/data/v1/get?' + query, { signal })
-    if (code === 9201 && result == null) return rows
-    requireValue(Array.isArray(result?.data), '东方财富未返回有效数据', 502)
+    const result = await reportPage(query, signal, cooldown)
+    if (!result) return rows
     rows.push(...result.data)
     if (!params.filter || page >= result.pages || !pagedReports.has(reportName)) return rows
   }
   throw Error('Too many pages')
 }
 
-export async function marketReport(reportName: string, params: Row, signal: AbortSignal): Promise<Row[]> {
+export async function marketReport(reportName: string, params: Row, signal: AbortSignal, cooldown?: SourceCooldown): Promise<Row[]> {
   const rows: Row[] = []
   const load = async (page: number) => {
     const query = new URLSearchParams({
@@ -52,13 +70,12 @@ export async function marketReport(reportName: string, params: Row, signal: Abor
     for (let attempt = 0; attempt < 3; attempt++) {
       signal.throwIfAborted()
       try {
-        const data = await json('https://datacenter-web.eastmoney.com/api/data/v1/get?' + query, {signal})
-        if (data.code === 9201 && data.result == null) return {data: [], pages: 1, count: 0}
-        requireValue(Array.isArray(data.result?.data), '东方财富全市场报表获取失败', 502)
-        return data.result
+        return await reportPage(query, signal, cooldown) ?? { data: [], pages: 1, count: 0 }
       } catch (cause) {
         error = cause
-        await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)))
+        signal.throwIfAborted()
+        if (cooldown || retryAfter(cause) > Date.now() || /HTTP (?:403|429)\b|风控|限流/.test(String(cause))) throw cause
+        if (attempt < 2) await sleep(jitter(1000 * 2 ** attempt), undefined, { signal })
       }
     }
     throw error

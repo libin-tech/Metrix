@@ -53,7 +53,7 @@ const zhArticles: Record<HelpArticleId, HelpArticleContent> = {
         '查看任务详情中的失败记录、数据类型和日期范围，按需重试或补齐。缺失因子的股票不会通过相应条件，基准或分钟数据不足也会影响回测结果。历史概念仅使用已同步时点的记录。',
       ]},
       {heading: '自动同步与重试', paragraphs: [
-        '行情源已启用且历史日线已初始化后，服务启动时检查缺失的历史交易日，交易日18:00后自动同步当日数据。失败或部分完成时按5、15、30分钟间隔重试。页面顶部显示下次自动同步时间和当前状态，交易日历覆盖不足时显示预计时间。',
+        '行情源已启用且历史日线已初始化后，服务启动时检查缺失的历史交易日，交易日18:00后自动同步当日数据。数据源故障、风控或限流后按随机递增间隔自动重试，遵守数据源要求的暂停时间。页面顶部显示下次自动同步时间和当前状态，交易日历覆盖不足时显示预计时间。',
         '初始化及缺失数据仍可按需使用手动同步。自动同步默认同步日线。手动发起包含日线的任务后，使用最近一次此类配置的股票范围及非分钟数据类型执行。',
       ]},
       {heading: '扩展因子所需的历史数据', paragraphs: [
@@ -501,7 +501,7 @@ const enArticles: Record<HelpArticleId, HelpArticleContent> = {
         'Review failed records, dataset types and dates in task details, then retry or fill the gaps. Stocks with missing factors fail the corresponding conditions. Missing benchmark or minute data also affects backtests. Historical concepts use synced point-in-time records.',
       ]},
       {heading: 'Automatic synchronization and retries', paragraphs: [
-        'With an enabled market source and initialized daily prices, the service checks missing trading dates on startup and syncs after 18:00 on trading days. Failed or partial runs retry after 5, 15 and 30 minutes. The next run and status appear at the top of the page, with estimated timing if calendar coverage is incomplete.',
+        'With an enabled market source and initialized daily prices, the service checks missing trading dates on startup and syncs after 18:00 on trading days. Source failures, restrictions and rate limits trigger automatic retries with randomized backoff, respecting provider cooldowns. The next run and status appear at the top of the page, with estimated timing if calendar coverage is incomplete.',
         'Use manual synchronization for initialization and additional missing datasets. Automatic synchronization defaults to daily prices. After a manual run that includes daily prices, automatic runs use that latest instrument scope and non-minute datasets.',
       ]},
       {heading: 'History required by extended factors', paragraphs: [

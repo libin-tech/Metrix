@@ -660,6 +660,7 @@ export default {
     limitDown: 'Limit Down',
   },
   homeDesk: {
+    cachedSnapshot: 'Showing cached data',
     connectionClosed: 'Market closed',
     connectionConnecting: 'Connecting',
     connectionConnected: 'Live connection established',

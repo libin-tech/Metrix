@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { marketPeriod, remote, requireValue, Problem, id, type Row, type Route } from '../core.js'
 import type { Store } from '../store.js'
 import type { Config } from '../config.js'
+import { SourceCooldown } from '../sourceRetry.js'
 export const symbol = (code: string) => code.slice(-2).toLowerCase() + code.slice(0, 6)
 export const ticker = z
   .string()
@@ -26,10 +27,13 @@ export class Fuyao {
   private pending = new Map<string, Promise<Data>>()
   private lastRequestAt = 0
   private controller = new AbortController()
+  private cooldown: SourceCooldown
   constructor(
     private config: Config,
     private db: Store,
-  ) {}
+  ) {
+    this.cooldown = new SourceCooldown(db, 'quant-fuyao-paused', 'Fuyao')
+  }
   reset() {
     this.controller.abort()
     this.controller = new AbortController()
@@ -42,23 +46,31 @@ export class Fuyao {
   private async payload(path: string, signal: AbortSignal): Promise<Row> {
     const settings = this.config.active('market-data')
     requireValue(settings, '请先配置同花顺 Fuyao 数据源', 409)
+    this.cooldown.check()
     const gap = settings.requestGapMs ?? fuyaoDefaults.requestGapMs
     while (this.lastRequestAt + gap > Date.now())
       await sleep(this.lastRequestAt + gap - Date.now(), undefined, { signal })
     signal.throwIfAborted()
+    this.cooldown.check()
     this.lastRequestAt = Date.now()
-    const response = await remote(
-      settings.apiUrl.replace(/\/$/, '') + '/api/' + path,
-      { headers: { 'X-api-key': settings.apiKey }, signal },
-      settings.timeout,
-    )
-    const payload = (await response.json()) as Row
-    if (payload.code !== 0) throw new Problem('Fuyao 请求失败 ' + Number(payload.code), 502)
-    return payload.data as Row
+    try {
+      const response = await remote(
+        settings.apiUrl.replace(/\/$/, '') + '/api/' + path,
+        { headers: { 'X-api-key': settings.apiKey }, signal },
+        settings.timeout,
+      )
+      const payload = (await response.json()) as Row
+      if (payload.code !== 0) throw new Problem('请求失败 ' + Number(payload.code), 502)
+      this.cooldown.success()
+      return payload.data as Row
+    } catch (error) {
+      signal.throwIfAborted()
+      throw this.cooldown.fail(error)
+    }
   }
   private async request(path: string, signal: AbortSignal): Promise<Data> {
     const data = await this.payload(path, signal)
-    requireValue(Array.isArray(data?.item), 'Fuyao 响应格式错误', 502)
+    if (!Array.isArray(data?.item)) throw this.cooldown.fail(new Problem('响应格式错误', 502))
     return data as Data
   }
   async marketDump(kind: 'daily-k' | 'daily-k-10d' | 'adjustment-factors', signal: AbortSignal) {

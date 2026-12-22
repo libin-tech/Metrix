@@ -37,15 +37,18 @@ export class DailySync {
     const task = tasks.find((row) => row.id === record?.taskId)
     const retries = record?.retries ?? 0
     const delay = retryDelays[retries]
-    const retryAt = task && failed(task) && delay !== undefined
-      ? Date.parse(task.updateTime.replace(' ', 'T') + '+08:00') + delay
-      : null
-    return { day: record?.day, taskId: record?.taskId, task, retries, retryAt, busy: tasks.some(active) }
+    const legacyRetryAt = task && delay !== undefined ? Date.parse(task.updateTime.replace(' ', 'T') + '+08:00') + delay : null
+    const retryAt = task && failed(task) ? (task.retryAt === undefined ? legacyRetryAt : task.retryAt) : null
+    const running = tasks.filter(active)
+    const busy = running.length >= 5 || running.some((row) => row.id === task?.id || row.params.kinds.includes('daily'))
+    return { day: record?.day, taskId: record?.taskId, task, retries, retryAt, busy }
   }
 
   retry() {
     const { day, task, retryAt, retries, busy } = this.current()
     if (!day || !task || !retryAt || retryAt > Date.now() || busy) return
+    const ready = readySession(this.db.read('calendar'), historyCutoff(Date.now()))
+    if (ready && ready > day) return
     this.tasks.retry('sync', task.id, { day, retries: retries + 1 })
   }
 
@@ -53,7 +56,7 @@ export class DailySync {
     const cutoff = historyCutoff(now)
     if (this.checkedThrough === cutoff) return
     const current = this.current()
-    if (current.busy || current.retryAt !== null) return
+    if (current.busy || (current.retryAt !== null && current.day && current.day >= cutoff)) return
     if (current.taskId !== undefined && current.day && current.day >= cutoff) {
       this.checkedThrough = cutoff
       return
@@ -76,7 +79,7 @@ export class DailySync {
 
   private schedule(day: string, previous: string, today: string) {
     const current = this.current()
-    if (current.busy || current.retryAt !== null) return false
+    if (current.busy || (current.retryAt !== null && current.day && current.day >= day)) return false
     if (current.day && current.day >= day && (current.taskId !== undefined || previous >= day)) return true
     const configured = this.db.read('quant-daily-sync')
     const latest = syncedThrough(previous, current.day)
@@ -98,8 +101,6 @@ export class DailySync {
     if (!configured || !latest)
       return { state: configured ? 'uninitialized' : 'unconfigured', nextAt: null, estimated: false }
     const current = this.current()
-    if (current.retryAt !== null)
-      return { state: 'retry', nextAt: stamp(current.retryAt), estimated: false }
 
     const calendar = this.db.read('calendar')
     const through = calendarThrough(calendar)
@@ -115,6 +116,8 @@ export class DailySync {
     while (weekend(day) || (through && day <= through && !trading.has(day)))
       day = nextDay(day)
     const nextAt = day + ' 18:00:00'
+    if (current.retryAt !== null && stamp(current.retryAt) <= nextAt)
+      return { state: 'retry', nextAt: stamp(current.retryAt), estimated: false }
     const state = active(current.task) ? 'running' : nextAt <= stamp(now) ? 'waiting' : 'scheduled'
     return { state, nextAt, estimated: !through || day > through }
   }

@@ -18,7 +18,7 @@
       <div v-else class="index-chart-plot index-chart-placeholder">
         <a-skeleton v-if="loading" active :title="false" :paragraph="{rows: 3}" />
         <p v-else>{{ t('homeDesk.noIndexHistory') }}</p>
-        <a-button v-if="index === 0 && !loading && !hasHistory" size="small" @click="loadHistory">
+        <a-button v-if="enabled && index === 0 && !loading && !hasHistory" size="small" @click="loadHistory">
           {{ t('homeDesk.retryIndexHistory') }}
         </a-button>
       </div>
@@ -30,7 +30,7 @@
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {useI18n} from 'vue-i18n'
 import {getMarketIndexHistory} from '../api'
-import {loadIndexHistory} from '../composables/homeCache'
+import {loadIndexHistory, readIndexHistory} from '../composables/homeCache'
 import {withDailyChanges} from '../composables/dailyCandles'
 import DailyCandlestickChart from './DailyCandlestickChart.vue'
 
@@ -44,48 +44,65 @@ const indexNames = {
 const periods = [5, 20, 60]
 const props = defineProps({
   visibleSessions: {type: Number, default: 63},
-  closeDay: {type: String, default: ''}
+  closeDay: {type: String, default: ''},
+  enabled: {type: Boolean, default: true}
 })
 const {t} = useI18n()
-const history = ref({})
+const toChartHistory = data => Object.fromEntries(Object.entries(data)
+  .filter(([symbol, rows]) => Object.hasOwn(indexNames, symbol) && Array.isArray(rows))
+  .map(([symbol, rows]) => [symbol, withDailyChanges(rows)]))
+const history = ref(toChartHistory(readIndexHistory()))
 const rangeStarts = ref({})
 const loading = ref(true)
-const request = new AbortController()
+let request: AbortController | undefined
 const charts = computed(() => Object.entries(indexNames).map(([symbol, name]) => {
   const bars = history.value[symbol] ?? []
   return {symbol, name: t(`homeDesk.${name}`), bars, latest: bars.at(-1)}
 }))
 const hasHistory = computed(() => charts.value.some(chart => chart.bars.length))
 
-watch([history, () => props.visibleSessions], ([histories, sessions]) => {
+watch([history, () => props.visibleSessions], ([histories, sessions], [previous, previousSessions]) => {
   rangeStarts.value = Object.fromEntries(
-    Object.entries(histories).map(([symbol, rows]) => [symbol, Math.max(0, rows.length - sessions)])
+    Object.entries(histories).map(([symbol, rows]) => {
+      const lastStart = Math.max(0, rows.length - sessions)
+      const oldRows = previous?.[symbol]
+      const start = rangeStarts.value[symbol]
+      const followLatest = previousSessions !== sessions || !oldRows?.length || start == null ||
+        start >= Math.max(0, oldRows.length - sessions)
+      return [symbol, followLatest ? lastStart : Math.min(start, lastStart)]
+    })
   )
-}, {flush: 'sync'})
+}, {flush: 'sync', immediate: true})
 
 async function loadHistory() {
+  request?.abort()
+  if (!props.enabled) {
+    history.value = {}
+    loading.value = false
+    return
+  }
+  const controller = new AbortController()
+  request = controller
   loading.value = true
   try {
-    const data = await loadIndexHistory(props.closeDay, Object.keys(indexNames), async () => {
-      const response = await getMarketIndexHistory(request.signal)
-      request.signal.throwIfAborted()
+    const data = await loadIndexHistory(props.closeDay ?? '', Object.keys(indexNames), async () => {
+      const response = await getMarketIndexHistory(controller.signal)
+      controller.signal.throwIfAborted()
       return response.data ?? {}
     })
-    const entries = Object.entries(data)
-      .filter(([symbol, rows]) => Object.hasOwn(indexNames, symbol) && Array.isArray(rows))
-      .map(([symbol, rows]) => [symbol, withDailyChanges(rows)])
-    history.value = Object.fromEntries(entries)
+    if (!controller.signal.aborted) history.value = {...history.value, ...toChartHistory(data)}
   } catch {
-    history.value = {}
+    // Keep any charts already displayed while the data source is unavailable.
   } finally {
-    loading.value = false
+    if (request === controller) loading.value = false
   }
 }
 
-onMounted(() => {
-  if (props.closeDay !== null) loadHistory()
+onMounted(loadHistory)
+watch([() => props.closeDay, () => props.enabled], ([day, enabled], [previousDay, previousEnabled]) => {
+  if ((day || '') !== (previousDay || '') || enabled !== previousEnabled) loadHistory()
 })
-onBeforeUnmount(() => request.abort())
+onBeforeUnmount(() => request?.abort())
 </script>
 
 <style scoped>

@@ -261,10 +261,10 @@ export class Market {
     const period = marketPeriod()
     const rotation = closing ? this.rotation.closingSnapshot(day) : this.rotation.snapshot()
     const [dragonTiger, popularityRank, entries, funds, data] = await Promise.all([
-      cached('leaders:' + day + period, () => leaders(day), 600000).catch(() => []),
-      cached('rank' + period, popularity).catch(() => []),
+      cached('leaders:' + day + period, () => leaders(day), 600000).catch(() => null),
+      cached('rank' + period, popularity).catch(() => null),
       Promise.all(
-        (Object.keys(pools) as (keyof typeof pools)[]).map(async (k) => [k, (await this.pool(k, day)) ?? []]),
+        (Object.keys(pools) as (keyof typeof pools)[]).map(async (k) => [k, await this.pool(k, day)] as const),
       ),
       this.fu.configured() && day === date()
         ? this.rotation.funds().catch(() => undefined)
@@ -295,14 +295,22 @@ export class Market {
         changePct: r.changeratio * 100,
         sector: industry[r.symbol.slice(2) + '.' + r.symbol.slice(0, 2).toUpperCase()]?.name,
       }))
+    const unavailable = [
+      ...(!dragonTiger ? ['dragonTiger'] : []),
+      ...(!popularityRank ? ['popularityRank'] : []),
+      ...(!data.sectors?.length ? ['industrySectors'] : []),
+      ...(funds?.day !== day ? ['fundFlow'] : []),
+      ...entries.filter(([, rows]) => rows === null).map(([key]) => key),
+    ]
     return {
-      dragonTiger: dragonTiger.slice(0, 100),
-      popularityRank,
-      limitPools: Object.fromEntries(entries),
+      dragonTiger: dragonTiger?.slice(0, 100) ?? [],
+      popularityRank: popularityRank ?? [],
+      limitPools: Object.fromEntries(entries.map(([key, rows]) => [key, rows ?? []])),
       industrySectors,
       fundFlow,
       asOf: data.asOf,
-      stale: data.stale,
+      stale: data.stale || (data.asOf && data.asOf.slice(0, 10) !== day),
+      unavailable,
     }
   }
   async dashboard() {
@@ -338,18 +346,25 @@ export class Market {
     app.get('/api/ws/market-dashboard', { websocket: true }, (socket, request) => {
       this.db.logs.request(request, 101)
       let timer: NodeJS.Timeout
+      let initial = true
       const refresh = async () => {
         const configured = this.fu.configured()
         const close = configured ? await this.home.session() : null
         if (socket.readyState !== 1) return
         const now = Date.now()
         const deadline = configured ? closeTime(date(now)) : Infinity
-        const next = close?.resumeAt ?? Math.min(now + 60000, deadline)
         const jobs = [
           ['overview', () => this.dashboard()],
           ['insights', () => this.insights(close?.day, !!close)],
         ] as const
-        await Promise.all(
+        if (initial && configured) {
+          for (const [type] of jobs) {
+            const data = this.home.preview(type, close)
+            if (data) socket.send(JSON.stringify({ type, data, preview: true }))
+          }
+        }
+        initial = false
+        const results = await Promise.all(
           jobs.map(async ([type, fetch]) => {
             const result = configured
               ? await this.home.load(type, close, fetch).catch((error) => {
@@ -358,9 +373,12 @@ export class Market {
                 })
               : { data: { configurationRequired: true }, cacheable: false }
             if (socket.readyState === 1) socket.send(JSON.stringify({ type, close, ...result }))
+            return result
           }),
         )
         if (socket.readyState !== 1) return
+        const retryAt = Math.min(Date.now() + 60000, close?.resumeAt ?? deadline)
+        const next = close && results.every((result) => result.cacheable) ? close.resumeAt : retryAt
         timer = setTimeout(refresh, Math.max(0, next - Date.now()))
       }
       void this.db.logs.track('dashboard', refresh)

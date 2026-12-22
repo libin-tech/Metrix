@@ -1,4 +1,4 @@
-import { date, remote, requireValue, stamp, type Row } from '../core.js'
+import { date, remote, requireValue, stamp, Problem, retryAfterHeader, type Row } from '../core.js'
 import type { Store } from '../store.js'
 import type { Market } from '../market/market.js'
 import {
@@ -42,6 +42,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { jitter, SourceCooldown } from '../sourceRetry.js'
 
 const parseNumber = (value: unknown) =>
   value == null || value === '' || typeof value === 'boolean' ? null : numeric(Number(value))
@@ -158,15 +159,25 @@ export class QuantSources {
   private lastMinuteRequest = 0
   private lastTencentRequest = 0
   private lastSinaRequest = 0
-  private quoteFailures = 0
-  private tencentFailures = new Map<string, number>()
-  private sinaFailures = 0
+  private eastmoneyCooldown: SourceCooldown
+  private reportCooldown: SourceCooldown
+  private dumpCooldown: SourceCooldown
+  private tencentCooldowns: Record<'daily' | 'minutes', SourceCooldown>
+  private sinaCooldown: SourceCooldown
   constructor(
     private market: Market,
     private db: Store,
     private repository: QuantRepository,
   ) {
     pauseBaoStock(Number(this.db.read('quant-baostock-paused')?.until ?? 0))
+    this.eastmoneyCooldown = new SourceCooldown(db, 'quant-eastmoney-kline-paused', '东方财富')
+    this.reportCooldown = new SourceCooldown(db, 'quant-eastmoney-report-paused', '东方财富报表')
+    this.dumpCooldown = new SourceCooldown(db, 'quant-fuyao-dump-paused', 'Fuyao 数据包')
+    this.tencentCooldowns = {
+      daily: new SourceCooldown(db, 'quant-tencent-daily-paused', '腾讯'),
+      minutes: new SourceCooldown(db, 'quant-tencent-minutes-paused', '腾讯'),
+    }
+    this.sinaCooldown = new SourceCooldown(db, 'quant-sina-kline-paused', '新浪')
   }
   get baoAvailable() {
     const until = baoStockPausedUntil()
@@ -176,6 +187,24 @@ export class QuantSources {
   }
   get configured() {
     return this.market.fu.configured()
+  }
+  private report(name: string, params: Row, signal?: AbortSignal) {
+    return report(name, params, signal, this.reportCooldown)
+  }
+  private marketReport(name: string, params: Row, signal: AbortSignal) {
+    return marketReport(name, params, signal, this.reportCooldown)
+  }
+  retryAt(messages: readonly string[]) {
+    const text = messages.join('\n')
+    if (/BaoStock/i.test(text)) this.baoAvailable
+    const pauses = [
+      /BaoStock/i.test(text) ? baoStockPausedUntil() : 0,
+      /Fuyao/i.test(text) ? Math.max(Number(this.db.read('quant-fuyao-paused')?.until ?? 0), this.dumpCooldown.until) : 0,
+      /东方财富/.test(text) ? Math.max(this.eastmoneyCooldown.until, this.reportCooldown.until) : 0,
+      /腾讯/.test(text) ? Math.max(this.tencentCooldowns.daily.until, this.tencentCooldowns.minutes.until) : 0,
+      /新浪/.test(text) ? this.sinaCooldown.until : 0,
+    ]
+    return Math.max(0, ...pauses.filter((until) => until > Date.now()))
   }
   async instruments() {
     if (!this.market.fu.basics().length && this.configured) await this.market.fu.sync().catch(() => undefined)
@@ -226,7 +255,7 @@ export class QuantSources {
     return rows
   }
   async companyNatures(stocks: StockMeta[], signal: AbortSignal) {
-    const records = await marketReport('RPT_F10_ORG_BASICINFO', {
+    const records = await this.marketReport('RPT_F10_ORG_BASICINFO', {
       columns: 'SECUCODE,ORG_FORM,LISTING_DATE',
       sortColumns: 'SECUCODE', sortTypes: '1', pageSize: 500,
       filter: '(SECURITY_TYPE="A股")', source: 'HSF10', client: 'PC',
@@ -426,17 +455,25 @@ export class QuantSources {
     file: string,
     signal: AbortSignal,
   ) {
+    this.dumpCooldown.check()
     const link = await this.market.fu.marketDump(kind, signal)
-    const response = await fetch(link, {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(600000)]),
-      redirect: 'error',
-    })
-    requireValue(response.ok && response.body, '数据包下载失败', 502)
-    await pipeline(
-      Readable.fromWeb(response.body as any),
-      createWriteStream(file, { flags: 'wx', mode: 0o600 }),
-      { signal },
-    )
+    try {
+      const response = await fetch(link, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(600000)]),
+        redirect: 'error',
+      })
+      if (!response.ok) throw new Problem('数据包下载失败 HTTP ' + response.status, 502, retryAfterHeader(response.headers))
+      requireValue(response.body, '数据包下载失败', 502)
+      await pipeline(
+        Readable.fromWeb(response.body as any),
+        createWriteStream(file, { flags: 'wx', mode: 0o600 }),
+        { signal },
+      )
+      this.dumpCooldown.success()
+    } catch (error) {
+      signal.throwIfAborted()
+      throw this.dumpCooldown.fail(error)
+    }
   }
   async corporateActions(end: string, signal: AbortSignal) {
     if ((await this.repository.coverage('corporate-actions', 'all', end, end)).length) return
@@ -619,7 +656,7 @@ export class QuantSources {
   }
   async latestValuations(day: string, signal: AbortSignal) {
     if (!(await this.repository.coverage('market-valuation-day', 'all', day, day)).length) {
-      const rows = await marketReport(
+      const rows = await this.marketReport(
         'RPT_VALUEANALYSIS_DET',
         {
           filter: `(TRADE_DATE='${day}')`,
@@ -743,7 +780,7 @@ export class QuantSources {
     const codes = new Set(stocks.map((stock) => stock.code))
     const confirmed = new Set<string>()
     try {
-      const rows = await marketReport('RPT_CUSTOM_SUSPEND_DATA_INTERFACE', {
+      const rows = await this.marketReport('RPT_CUSTOM_SUSPEND_DATA_INTERFACE', {
         filter: `(MARKET="全部")(DATETIME='${end}')`,
         sortColumns: 'SUSPEND_START_DATE,SECURITY_CODE', sortTypes: '-1,1', pageSize: 500,
       }, signal)
@@ -770,7 +807,7 @@ export class QuantSources {
       const batch = candidates.slice(offset, offset + 100)
       const codes = new Set(batch.map((stock) => stock.code))
       try {
-        const rows = await marketReport('RPTA_APP_IPOAPPLY', {
+        const rows = await this.marketReport('RPTA_APP_IPOAPPLY', {
           columns: 'SECUCODE,SECURITY_CODE,APPLY_DATE,LISTING_DATE,SELECT_LISTING_DATE,OPEN_DATE,UP_DATE',
           filter: `(SECURITY_CODE in (${batch.map((stock) => `"${stock.code.slice(0, 6)}"`).join(',')}))`,
           sortColumns: 'APPLY_DATE,SECURITY_CODE', sortTypes: '-1,1', pageSize: 500,
@@ -803,7 +840,7 @@ export class QuantSources {
       return true
     if (stock.listed && stock.listed > end) return true
     try {
-      const rows = await report(
+      const rows = await this.report(
         'RPT_F10_ORG_BASICINFO',
         {
           filter: `(SECUCODE="${stock.code}")`,
@@ -866,7 +903,7 @@ export class QuantSources {
     end: string,
     signal: AbortSignal,
   ) {
-    const rows = await marketReport(
+    const rows = await this.marketReport(
       'RPT_VALUEANALYSIS_DET',
       {
         columns:
@@ -881,7 +918,7 @@ export class QuantSources {
     return this.marketValuations(rows, stock.code)
   }
   private async historicalCapital(stock: StockMeta, signal: AbortSignal): Promise<CapitalHistory[]> {
-    const rows = await marketReport(
+    const rows = await this.marketReport(
       'RPT_F10_EH_EQUITY',
       {
         filter: `(SECUCODE="${stock.code}")`,
@@ -993,21 +1030,13 @@ export class QuantSources {
     adjust: '0' | '2',
     signal: AbortSignal,
   ) {
-    requireValue(
-      Date.now() >= Number(this.db.read('quant-eastmoney-kline-paused')?.until ?? 0),
-      '东方财富历史行情连接暂不可用',
-      503,
-    )
+    this.eastmoneyCooldown.check()
     while (Date.now() < this.lastMinuteRequest + 250)
       await new Promise((resolve) =>
         setTimeout(resolve, Math.max(1, this.lastMinuteRequest + 250 - Date.now())),
       )
     signal.throwIfAborted()
-    requireValue(
-      Date.now() >= Number(this.db.read('quant-eastmoney-kline-paused')?.until ?? 0),
-      '东方财富历史行情连接暂不可用',
-      503,
-    )
+    this.eastmoneyCooldown.check()
     this.lastMinuteRequest = Date.now()
     const secid = (code.endsWith('.SH') ? '1.' : '0.') + code.slice(0, 6)
     const params = new URLSearchParams({
@@ -1023,37 +1052,34 @@ export class QuantSources {
     let response: Row
     try {
       response = await json('https://push2his.eastmoney.com/api/qt/stock/kline/get?' + params, { signal })
-      this.quoteFailures = 0
+      requireValue(response.rc === 0, '行情请求失败 ' + response.rc, 502)
+      this.eastmoneyCooldown.success()
     } catch (error) {
       signal.throwIfAborted()
-      if (++this.quoteFailures >= 3)
-        this.db.save('quant-eastmoney-kline-paused', { until: Date.now() + 300000 })
-      throw error
+      throw this.eastmoneyCooldown.fail(error)
     }
     requireValue(response.rc === 0 && Array.isArray(response.data?.klines), '东方财富行情缺失', 502)
     return response.data.klines as string[]
   }
   private async tencentQuote(path: string, signal: AbortSignal) {
     const dataset = path.startsWith('fqkline') ? 'daily' : 'minutes'
-    const pauseKey = 'quant-tencent-' + dataset + '-paused'
-    requireValue(Date.now() >= Number(this.db.read(pauseKey)?.until ?? 0), '腾讯历史行情连接暂不可用', 503)
+    const cooldown = this.tencentCooldowns[dataset]
+    cooldown.check()
     while (Date.now() < this.lastTencentRequest + 300)
       await new Promise((resolve) =>
         setTimeout(resolve, Math.max(1, this.lastTencentRequest + 300 - Date.now())),
       )
     signal.throwIfAborted()
-    requireValue(Date.now() >= Number(this.db.read(pauseKey)?.until ?? 0), '腾讯历史行情连接暂不可用', 503)
+    cooldown.check()
     this.lastTencentRequest = Date.now()
     try {
       const data = await json('https://ifzq.gtimg.cn/appstock/app/' + path, { signal })
-      this.tencentFailures.delete(dataset)
+      requireValue(data.code == null || Number(data.code) === 0, '行情请求失败 ' + data.code, 502)
+      cooldown.success()
       return data
     } catch (error) {
       signal.throwIfAborted()
-      const failures = (this.tencentFailures.get(dataset) ?? 0) + 1
-      this.tencentFailures.set(dataset, failures)
-      if (failures >= 5) this.db.save(pauseKey, { until: Date.now() + 300000 })
-      throw error
+      throw cooldown.fail(error)
     }
   }
   private async tencentDailyRows(
@@ -1153,31 +1179,22 @@ export class QuantSources {
     })
   }
   private async sinaRequest<T>(url: string, signal: AbortSignal, parse: (body: string) => T) {
-    requireValue(
-      Date.now() >= Number(this.db.read('quant-sina-kline-paused')?.until ?? 0),
-      '新浪历史行情连接暂不可用',
-      503,
-    )
+    this.sinaCooldown.check()
     while (Date.now() < this.lastSinaRequest + 350)
       await new Promise((resolve) =>
         setTimeout(resolve, Math.max(1, this.lastSinaRequest + 350 - Date.now())),
       )
     signal.throwIfAborted()
-    requireValue(
-      Date.now() >= Number(this.db.read('quant-sina-kline-paused')?.until ?? 0),
-      '新浪历史行情连接暂不可用',
-      503,
-    )
+    this.sinaCooldown.check()
     this.lastSinaRequest = Date.now()
     try {
       const response = await remote(url, { signal })
       const result = parse(await response.text())
-      this.sinaFailures = 0
+      this.sinaCooldown.success()
       return result
     } catch (error) {
       signal.throwIfAborted()
-      if (++this.sinaFailures >= 5) this.db.save('quant-sina-kline-paused', { until: Date.now() + 300000 })
-      throw error
+      throw this.sinaCooldown.fail(error)
     }
   }
   private async sinaKlines(code: string, period: '5' | '240', length: string, signal: AbortSignal) {
@@ -1824,7 +1841,7 @@ export class QuantSources {
         error instanceof Error && /timeout|connection closed/i.test(error.message)
       if (error) consecutiveFailures++
       if (transport) transportFailures++
-      if (transportFailures >= 3 || consecutiveFailures >= 8) pauseBaoStock(Date.now() + 300000)
+      if (transportFailures >= 3 || consecutiveFailures >= 8) pauseBaoStock(Date.now() + jitter(300000))
       if (!this.baoAvailable) paused = new TailMinuteSourcePaused(baoStockPausedUntil())
       return !!paused
     }
@@ -2040,9 +2057,9 @@ export class QuantSources {
             pageSize: 500,
           })
           const [earnings, income, balance] = await Promise.all([
-            marketReport('RPT_LICO_FN_CPD', query('REPORTDATE'), signal),
-            marketReport('RPT_DMSK_FN_INCOME', query('REPORT_DATE'), signal),
-            marketReport('RPT_DMSK_FN_BALANCE', query('REPORT_DATE'), signal),
+            this.marketReport('RPT_LICO_FN_CPD', query('REPORTDATE'), signal),
+            this.marketReport('RPT_DMSK_FN_INCOME', query('REPORT_DATE'), signal),
+            this.marketReport('RPT_DMSK_FN_BALANCE', query('REPORT_DATE'), signal),
           ])
           const byCode = (rows: Row[]) =>
             new Map(rows.filter((row) => universe.has(row.SECUCODE)).map((row) => [row.SECUCODE, row]))
@@ -2096,7 +2113,7 @@ export class QuantSources {
       }
       try {
         if (!(await this.repository.coverage('cashflow-quarter', 'all', period, period)).length) {
-          const cashReports = await marketReport(
+          const cashReports = await this.marketReport(
             'RPT_DMSK_FN_CASHFLOW',
             {
               filter: `(REPORT_DATE='${period}')`,
@@ -2182,7 +2199,7 @@ export class QuantSources {
             client: 'PC',
           }
           const [owners, counts] = await Promise.all([
-            marketReport(
+            this.marketReport(
               'RPT_F10_EH_FREEHOLDERS',
               {
                 ...common,
@@ -2192,7 +2209,7 @@ export class QuantSources {
               },
               signal,
             ),
-            marketReport(
+            this.marketReport(
               'RPT_HOLDERNUM_DET',
               {
                 ...common,
@@ -2349,7 +2366,7 @@ export class QuantSources {
       await this.repository.saveOwners(stock.code, period, disclosed, rows)
       previous = rows
     }
-    const counts = await report(
+    const counts = await this.report(
       'RPT_HOLDERNUM_DET',
       {
         filter: '(SECURITY_CODE="' + stock.code.slice(0, 6) + '")',
@@ -2418,8 +2435,9 @@ export class QuantSources {
   async snapshot() {
     const data = await this.market.fu.stocks()
     const time = stamp(data.timestamp)
+    const closed = time.slice(11, 16) >= '15:00' && data.timestamp <= Date.now()
     requireValue(
-      time.startsWith(date()) && Math.abs(Date.now() - data.timestamp) < 10 * 60 * 1000,
+      time.startsWith(date()) && (closed || Math.abs(Date.now() - data.timestamp) < 10 * 60 * 1000),
       '行情未更新至当前交易时段',
       502,
     )
@@ -2458,7 +2476,7 @@ export class QuantSources {
     return this.market.insights()
   }
   calendar() {
-    return this.market.calendar()
+    return this.market.calendar().finally(() => { this.baoAvailable })
   }
   async auction(codes: string[]) {
     const rows: Row[] = []

@@ -32,6 +32,7 @@ import { defaultShortSettings, ShortTerm } from './shortTerm.js'
 import { PriceSpread } from './priceSpread.js'
 import { capitalFlows } from './capitalFlows.js'
 import { researchStrategies, analysisStrategies } from '../../shared/researchStrategies.js'
+import { jitter, retryAfter } from '../sourceRetry.js'
 
 const day = z.iso.date()
 const range = (start: string, end: string) => start <= end && end <= date() && start >= '1990-01-01'
@@ -194,7 +195,7 @@ export class Quant {
     this.sources = new QuantSources(market, db, this.repository)
     this.tail = new TailSelection(this.repository, this.sources, db)
     this.tailHistory = new TailHistory(this.repository, this.sources, this.tail, db)
-    this.tasks = new QuantTasks(db, this.repository, this.sources, new Backtest(this.repository, this.tail))
+    this.tasks = new QuantTasks(db, this.repository, this.sources, new Backtest(this.repository, this.tail), () => this.refreshTailHistory())
     this.dailySync = new DailySync(db, this.repository, this.tasks)
     this.holders = new Holders(this.repository)
     this.short = new ShortTerm(db, this.repository, this.sources, models, portfolio)
@@ -335,32 +336,69 @@ export class Quant {
   private isTradingDay() {
     const now = date()
     if (this.calendar?.day === now) return Promise.resolve(this.calendar.trading)
+    const cached = this.db.read('calendar')
+    if (cached && (cached.through ?? cached.day) >= now && Array.isArray(cached.trading)
+      && (cached.day >= now || Array.isArray(cached.futureTrading))) {
+      const trading = [...cached.trading, ...(cached.futureTrading ?? [])].includes(now)
+      this.calendar = { day: now, trading }
+      return Promise.resolve(trading)
+    }
     return this.sources.calendar().then((calendar) => {
       const trading = calendar.trading?.includes(now) === true
       this.calendar = { day: now, trading }
       return trading
     })
   }
+  private refreshTailHistory() {
+    void this.tailHistory.refresh().catch((error) => this.db.logs.background('quant-tail-history', error))
+  }
   private async tick() {
-    if (this.closed || !this.sources.configured) return
+    if (this.closed) return
+    if (!this.sources.configured) {
+      this.tasks.retryDue()
+      return
+    }
     this.dailySync.retry()
-    await this.dailySync.check(Date.now(), () => this.sources.calendar())
+    const checks = await Promise.allSettled([
+      this.dailySync.check(Date.now(), () => this.sources.calendar()).finally(() => this.tasks.retryDue()),
+      this.marketTick(),
+    ])
+    const failure = checks.find((result) => result.status === 'rejected')
+    if (failure?.status === 'rejected') throw failure.reason
+  }
+  private async marketTick() {
     const now = stamp(),
       time = now.slice(11, 16),
       day = now.slice(0, 10)
     const weekday = new Date(day).getUTCDay()
     if ([0, 6].includes(weekday) || time < '09:30' || (time > '11:30' && time < '13:00')) return
-    if (time > '15:10') return
+    if (time >= '15:00' && this.db.read('quant-close-day')?.day === day) return
+    const retry = this.db.read('quant-market-retry')
+    if (retry?.day === day && retry.retryAt > Date.now()) return
+    try {
+      await this.captureMarket(day, time)
+    } catch (error) {
+      this.db.save('quant-market-retry', { day, retryAt: Math.max(Date.now() + jitter(30_000), retryAfter(error)) })
+      throw error
+    }
+  }
+  private async captureMarket(day: string, time: string) {
     if (!(await this.isTradingDay())) return
     const settings = this.tail.settings()
-    if (time >= '15:00' && this.db.read('quant-close-day')?.day === day) return
     const last = this.db.read('quant-quote-snapshot')
     if (last?.date === day && last.time === time && time < '15:00') return
-    const snapshot = await this.tail.capture()
-    if (settings.enabled && time >= '14:30' && snapshot.time >= '14:30') {
-      if (time < '15:00' || snapshot.time >= '15:00') await this.tail.run(time >= '15:00', snapshot)
+    const savedClose = time >= '15:00' && last?.date === day && last.time >= '15:00' && Array.isArray(last.rows)
+    const snapshot = savedClose ? { day, time: last.time, rows: last.rows } : await this.tail.capture()
+    const closing = time >= '15:00' && snapshot.day === day && snapshot.time >= '15:00'
+    if (closing && !savedClose) this.refreshTailHistory()
+    let result: TailResult | undefined
+    if (settings.enabled && time >= '14:30' && snapshot.time >= '14:30' && (time < '15:00' || closing))
+      result = await this.tail.run(time >= '15:00', snapshot)
+    if (closing) {
+      const complete = !settings.enabled || (result && result.coverage > 0 && result.evaluated >= result.candidates && result.marketFilter?.status !== 'unavailable')
+      if (complete) this.db.save('quant-close-day', { day })
+      else this.db.save('quant-market-retry', { day, retryAt: Date.now() + jitter(5 * 60_000) })
     }
-    if (time >= '15:00' && snapshot.time >= '15:00') this.db.save('quant-close-day', { day })
     this.db.save('quant-scheduler-error', { time: null, error: null })
   }
   start() {

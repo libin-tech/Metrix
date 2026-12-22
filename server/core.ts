@@ -6,6 +6,7 @@ export class Problem extends Error {
   constructor(
     message: string,
     readonly status = 400,
+    readonly retryAt?: number,
   ) {
     super(message)
   }
@@ -55,6 +56,11 @@ export type Route = ReturnType<typeof routes>
 export function reason(e: unknown) {
   return e instanceof Problem ? e.message : '服务暂不可用，请检查配置或稍后重试'
 }
+export function retryAfterHeader(headers: Headers) {
+  const retry = headers.get('Retry-After')
+  const until = retry == null ? 0 : /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry)
+  return Number.isFinite(until) && until > Date.now() ? until : undefined
+}
 export async function remote(url: string, opts: RequestInit = {}, deadline: number | AbortSignal = 15) {
   const timeout = typeof deadline === 'number' ? AbortSignal.timeout(deadline * 1000) : deadline
   const signal = opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout
@@ -70,6 +76,6 @@ export async function remote(url: string, opts: RequestInit = {}, deadline: numb
   }
   const message = '上游服务返回 HTTP ' + response.status
   finish(response.status, response.ok ? null : message)
-  requireValue(response.ok, message, 502)
+  if (!response.ok) throw new Problem(message, 502, retryAfterHeader(response.headers))
   return response
 }

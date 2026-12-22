@@ -1,9 +1,7 @@
-export {hasMarketInsightsData} from '../../shared/home.ts'
+export {hasMarketInsightsData, unwrapMarketTurnover, getLatestTurnoverItem, getUpdatedMarketTurnover} from '../../shared/home.ts'
 
 export const MARKET_TURNOVER_THRESHOLD = 2_000_000_000_000
 
-type DailyTurnover = {date: string, amount: number}
-type Turnover = {history?: DailyTurnover[], data?: {history: DailyTurnover[]}} | null
 const exchangeByCode: [RegExp,string][] = [[/^6/, 'SH'], [/^[03]/, 'SZ'], [/^(?:[48]|92)/, 'BJ']]
 
 export function normalizeAStockCode(value: unknown) {
@@ -29,23 +27,6 @@ export function groupLimitUpStreaks<T extends {code:string,detail:string}>(items
     tiers.set(streak, stocks)
   }
   return [...tiers.entries()].sort(([left], [right]) => right - left)
-}
-
-export const unwrapMarketTurnover = (turnover: Turnover) => {
-  if (!turnover || typeof turnover !== 'object') return null
-  return Array.isArray(turnover.history) ? turnover : turnover.data
-}
-
-export const getLatestTurnoverItem = (turnover: Turnover) => {
-  const history = unwrapMarketTurnover(turnover)?.history
-  return Array.isArray(history) && history.length ? history[history.length - 1] : null
-}
-
-export const getUpdatedMarketTurnover = (current:Turnover, incoming:Turnover) => {
-  const latestIncoming = getLatestTurnoverItem(incoming)
-  const latestCurrent = getLatestTurnoverItem(current)
-  if (!latestIncoming?.date || latestCurrent?.date && latestIncoming.date < latestCurrent.date) return current
-  return unwrapMarketTurnover(incoming)
 }
 
 export const calculateMarketTurnoverAverage = (history: {amount: number | null}[], period = 60) => {

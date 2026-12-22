@@ -35,6 +35,8 @@ import { TailMinuteSourcePaused } from '../server/quant/sources.js'
 import { evaluateTailMarket } from '../server/quant/tailMarket.js'
 import { calculateSpread, summarizeSpread } from '../server/quant/priceSpread.js'
 import { spreadStatus } from '../shared/priceSpread.js'
+import { Problem, remote } from '../server/core.js'
+import { SourceCooldown } from '../server/sourceRetry.js'
 
 const makeDate = (day: number) => new Date(Date.UTC(2025, 0, day)).toISOString().slice(0, 10)
 function bar(code: string, day: number, close: number, volume = 10000): DailyBar {
@@ -237,9 +239,11 @@ test('daily automatic sync retries failed and partial runs with persistent backo
   const day = '2026-12-18'
   let now = Date.parse(day + 'T18:00:00+08:00')
   t.mock.method(Date, 'now', () => now)
+  t.mock.method(Math, 'random', () => 0)
   t.mock.getter(quant.sources, 'configured', () => true)
   const calendar = { day, trading: [day], through: '2026-12-31', futureTrading: ['2026-12-22'] }
   db.save('calendar', calendar)
+  db.save('quant-close-day', { day })
   t.mock.method(quant.sources, 'calendar', async () => calendar)
   await quant.repository.saveDaily([{ ...bar('000001.SZ', 2, 10), date: '2026-12-17' }])
   db.save('quant-daily-sync', { codes: ['000001.SZ'], kinds: ['daily', 'financial'] })
@@ -290,6 +294,7 @@ test('daily automatic sync carries exhausted partial ranges forward and respects
   t.mock.getter(quant.sources, 'configured', () => true)
   const calendar = { day, trading: ['2026-12-18', day] }
   db.save('calendar', calendar)
+  db.save('quant-close-day', { day })
   t.mock.method(quant.sources, 'calendar', async () => calendar)
   await quant.repository.saveDaily([{ ...bar('000001.SZ', 2, 10), date: '2026-12-18' }])
   const params: SyncParams = { start: '2026-12-17', end: '2026-12-18', codes: [], kinds: ['daily'] }
@@ -311,6 +316,26 @@ test('daily automatic sync carries exhausted partial ranges forward and respects
   assert.deepEqual((await app.inject('/api/quant/status')).json().data.dailySync, {
     state: 'scheduled', nextAt: '2026-12-22 18:00:00', estimated: true,
   })
+})
+test('a long provider cooldown does not stop the next trading day daily sync', async (t) => {
+  const { db, quant } = await fixture(t)
+  const day = '2026-12-22', priorDay = '2026-12-21'
+  const now = Date.parse(day + 'T18:00:00+08:00')
+  t.mock.method(Date, 'now', () => now)
+  t.mock.getter(quant.sources, 'configured', () => true)
+  db.save('calendar', { day, trading: [priorDay, day], through: day })
+  db.save('quant-close-day', { day })
+  const params: SyncParams = { start: priorDay, end: priorDay, codes: [], kinds: ['daily'] }
+  const previous = db.create('quant-sync', { params, status: 'partial', retryAt: now + 86_400_000 })
+  db.save('quant-daily-day', { day: priorDay, taskId: previous.id, retries: 1 })
+  await quant.repository.saveDaily([{ ...bar('000001.SZ', 2, 10), date: priorDay }])
+  const sync = t.mock.method(quant.tasks as any, 'sync', async () => ({ errors: [] }))
+  await quant['tick']()
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.equal(sync.mock.callCount(), 1)
+  assert.deepEqual(sync.mock.calls[0].arguments[0], { ...params, end: day })
+  assert.equal(db.get('quant-sync', previous.id).retryAt, null)
+  assert.equal(db.read('quant-daily-day')?.day, day)
 })
 test('daily automatic sync restores a pending retry after restart outside trading hours', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'metrix-daily-retry-'))
@@ -339,6 +364,82 @@ test('daily automatic sync restores a pending retry after restart outside tradin
   assert.equal(context.db.get('quant-sync', task.id).status, 'completed')
   assert.equal(context.db.read('quant-daily-day')?.retries, 1)
   assert.equal(context.db.list('quant-sync').length, 1)
+})
+test('source cooldown honors Retry-After and persists a randomized pause without blocking another source', async (t) => {
+  const { db } = await fixture(t)
+  let now = Date.parse('2026-12-22T16:00:00+08:00')
+  t.mock.method(Date, 'now', () => now)
+  t.mock.method(Math, 'random', () => 0.5)
+  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 429, headers: { 'Retry-After': '1200' } }))
+  const source = new SourceCooldown(db, 'test-source', 'Test')
+  const other = new SourceCooldown(db, 'test-other-source', 'Other')
+  await assert.rejects(remote('https://example.com'), (error: Problem) => {
+    assert.equal(error.retryAt, now + 20 * 60_000)
+    assert.equal(source.fail(error).retryAt, error.retryAt! + 6250)
+    return true
+  })
+  assert.throws(() => new SourceCooldown(db, 'test-source', 'Test').check(), /暂停请求/)
+  assert.doesNotThrow(() => other.check())
+  now += 20 * 60_000 + 6250
+  assert.doesNotThrow(() => source.check())
+  source.success()
+  assert.equal(source.fail(new Error('connection failed')).retryAt, now + 18_750)
+})
+
+test('manual minute sync retries after a persistent provider pause and can be cancelled', async (t) => {
+  const { db, quant } = await fixture(t)
+  const params: SyncParams = { start: '2026-12-21', end: '2026-12-21', codes: [], kinds: ['minutes'] }
+  let now = Date.parse('2026-12-22T16:00:00+08:00')
+  t.mock.method(Date, 'now', () => now)
+  t.mock.method(Math, 'random', () => 0.5)
+  const until = now + 60 * 60_000
+  db.save('quant-fuyao-paused', { until })
+  const sync = t.mock.method(quant.tasks as any, 'sync', async () => ({
+    errors: [{ code: 'ALL', kind: 'minutes', message: 'Fuyao 数据源暂不可用，已暂停请求' }],
+  }))
+  const task = quant.tasks.create('sync', params)
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  const pending = db.get('quant-sync', task.id)
+  assert.equal(pending.status, 'partial')
+  assert.equal(pending.retryAt, until + 37_500)
+  now = pending.retryAt - 1
+  await quant['tick']()
+  assert.equal(sync.mock.callCount(), 1)
+  now++
+  sync.mock.mockImplementation(async () => ({ errors: [] }))
+  await quant['tick']()
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.equal(sync.mock.callCount(), 2)
+  assert.equal(db.get('quant-sync', task.id).status, 'completed')
+  assert.equal(db.get('quant-sync', task.id).retryAt, null)
+  sync.mock.mockImplementation(async () => { throw new Problem('上游服务返回 HTTP 429', 502) })
+  const cancelled = quant.tasks.create('sync', params)
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  const retryAt = db.get('quant-sync', cancelled.id).retryAt
+  assert(retryAt > now)
+  quant.tasks.cancel('sync', cancelled.id)
+  now = retryAt + 1
+  await quant['tick']()
+  assert.equal(sync.mock.callCount(), 3)
+  assert.equal(db.get('quant-sync', cancelled.id).status, 'cancelled')
+})
+
+test('startup restores the latest interrupted legacy source sync without replaying superseded tasks', async (t) => {
+  const { db, quant } = await fixture(t)
+  const now = Date.parse('2026-12-22T16:00:00+08:00')
+  t.mock.method(Date, 'now', () => now)
+  t.mock.method(Math, 'random', () => 0.5)
+  const params: SyncParams = { start: '2026-12-21', end: '2026-12-21', codes: [], kinds: ['minutes'] }
+  const interrupted = { params, status: 'partial', result: { errors: [{ message: 'Fuyao 数据源暂不可用，已暂停请求' }] } }
+  const obsolete = db.create('quant-sync', interrupted)
+  const latest = db.create('quant-sync', interrupted)
+  db.save('quant-fuyao-paused', { until: now + 86_400_000 })
+  quant.tasks.start()
+  const retryAt = db.get('quant-sync', latest.id).retryAt
+  assert.equal(retryAt, now + 86_400_000 + 37_500)
+  assert.equal(db.get('quant-sync', obsolete.id).retryAt, undefined)
+  quant.tasks.start()
+  assert.equal(db.get('quant-sync', latest.id).retryAt, retryAt)
 })
 test('daily sync fills the missing closed sessions on startup during a weekend or holiday', async (t) => {
   for (const restart of ['2026-12-19T20:00:00+08:00', '2026-12-21T11:00:00+08:00']) {
@@ -1466,6 +1567,43 @@ test('scheduler starts closing selection at 14:30 without a page request', async
   assert(called)
 })
 
+test('scheduler recovers a delayed close and retries incomplete selections using the saved closing snapshot', async (t) => {
+  const { quant, db } = await fixture(t)
+  const day = '2026-12-22'
+  let now = Date.parse(day + 'T15:00:00+08:00')
+  t.mock.method(Date, 'now', () => now)
+  t.mock.method(Math, 'random', () => 0.5)
+  t.mock.getter(quant.sources, 'configured', () => true)
+  db.save('calendar', { day: '2026-12-21', trading: ['2026-12-21'], futureTrading: [day], through: day })
+  const calendar = t.mock.method(quant.sources, 'calendar', async () => { throw new Error('calendar source unavailable') })
+  const capture = t.mock.method(quant.tail, 'capture', async () => {
+    if (now < Date.parse(day + 'T15:20:00+08:00')) throw new Problem('HTTP 429', 502, Date.parse(day + 'T15:20:00+08:00'))
+    const snapshot = { day, time: '15:00', rows: [{ thscode: '000001.SZ' }] }
+    db.save('quant-quote-snapshot', { date: day, time: snapshot.time, rows: snapshot.rows })
+    return snapshot
+  })
+  let evaluated = 0
+  const run = t.mock.method(quant.tail, 'run', async () => ({
+    date: day, time: '15:00', final: true, universe: 1, candidates: 1, evaluated,
+    rows: [], coverage: 1, source: 'fixture',
+  }))
+  await assert.rejects(quant['tick'](), /HTTP 429/)
+  now += 19 * 60_000
+  await quant['tick']()
+  assert.equal(capture.mock.callCount(), 1)
+  now += 60_000
+  await quant['tick']()
+  assert.equal(run.mock.callCount(), 1)
+  assert.equal(db.read('quant-close-day'), undefined)
+  now = db.read('quant-market-retry')!.retryAt
+  evaluated = 1
+  await quant['tick']()
+  assert.equal(capture.mock.callCount(), 2)
+  assert.equal(run.mock.callCount(), 2)
+  assert.equal(db.read('quant-close-day')?.day, day)
+  assert.equal(calendar.mock.callCount(), 0)
+})
+
 test('natural-language strategies are validated and only persisted after explicit save', async (t) => {
   const { app, models } = await fixture(t)
   const strategy = {
@@ -1617,6 +1755,12 @@ test('tail performance includes verified closing snapshots until the daily close
   const snapshot = { date: end, time: '15:00', rows: [{ thscode: code, last_price: 7.5, prev_price: 7, volume: 10000 }] }
   const baseline = await performance()
   assert.deepEqual(baseline.map((metric: { samples: number }) => metric.samples), [2, 1, 0])
+  const selections = await quant.repository.tailResultsBetween('2024-05-12', end)
+  const { enabled, ...settings } = quant.tail.settings()
+  db.save('quant-tail-performance-history', {
+    key: JSON.stringify({ version: 4, end, signalEnd: makeDate(131), settings }), selections,
+    report: { status: 'completed', ...await tailPerformance(quant.repository, selections, end, [end]) },
+  })
   db.save('quant-quote-snapshot', { ...snapshot, time: '14:59' })
   assert.deepEqual(await performance(), baseline)
   db.save('quant-quote-snapshot', { ...snapshot, date: makeDate(131) })
@@ -1624,6 +1768,10 @@ test('tail performance includes verified closing snapshots until the daily close
   db.save('quant-quote-snapshot', snapshot)
   const withSnapshot = await performance()
   assert.deepEqual(withSnapshot.map((metric: { samples: number }) => metric.samples), [3, 2, 1])
+  const refreshed = (await app.inject('/api/quant/tail/performance')).json().data
+  assert.equal(refreshed.status, 'completed')
+  assert.deepEqual(refreshed.periods[0].metrics, withSnapshot)
+  assert.deepEqual(refreshed.topOnePeriods[0].metrics, withSnapshot)
   assert.equal(withSnapshot[2].winRate, 100)
   assert(Math.abs(withSnapshot[2].averageReturn! - 50) < 1e-8)
   await quant.repository.saveDaily([{ ...bar(code, 132, 7.25), adjusted: 145 }])
@@ -1790,6 +1938,7 @@ test('historical tail performance replays closing selections, fills missing minu
   const code = '000001.SZ', day = 30, end = makeDate(36)
   let now = Date.parse(end + 'T08:00:00Z')
   t.mock.method(Date, 'now', () => now)
+  t.mock.method(Math, 'random', () => 0)
   let previous = 9
   const bars = Array.from({ length: 36 }, (_, index) => {
     const n = index + 1

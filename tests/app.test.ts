@@ -828,6 +828,7 @@ test('home shares post-close snapshots across sockets, HTTP requests and the wee
   const insights = t.mock.method(market, 'insights', async () => ({ fundFlow: [{ code: '600000' }] }))
   const history = t.mock.method(market, 'history', async () => ({ sh000001: [{ date: day }] }))
   await app.ready()
+  const previews: string[] = []
   const connect = async () => {
     const messages: { close: { day: string; resumeAt: number } | null; cacheable: boolean }[] = []
     const ready = Promise.withResolvers<void>()
@@ -837,7 +838,9 @@ test('home shares post-close snapshots across sockets, HTTP requests and the wee
       {
         onInit: (ws) =>
           ws.on('message', (raw) => {
-            messages.push(JSON.parse(raw.toString()))
+            const message = JSON.parse(raw.toString())
+            if (message.preview) previews.push(message.type)
+            else messages.push(message)
             if (messages.length === 2) ready.resolve()
           }),
       },
@@ -867,7 +870,9 @@ test('home shares post-close snapshots across sockets, HTTP requests and the wee
   assert.equal(external.records[0].source, 'dashboard')
   now = Date.parse('2026-12-21T09:30:00+08:00')
   db.save('calendar', { day: '2026-12-21', trading: [day, '2026-12-21'] })
+  previews.length = 0
   assert((await connect()).every((message) => !message.close))
+  assert.deepEqual(previews, ['overview', 'insights'])
   await getHistory()
   for (const request of [dashboard, insights, history]) assert.equal(request.mock.callCount(), 3)
 })
@@ -905,11 +910,21 @@ test('home skips failed, empty and stale closing data and shares one in-flight f
     const result = await home.load('insights', session, async () => data)
     assert.equal(result.cacheable, false)
   }
+  assert.deepEqual(home.preview('insights', session)?.fundFlow, fundFlow)
+  const partial = await home.load('insights', session, async () => ({
+    fundFlow: [], popularityRank: [{ code: '000001' }], unavailable: ['fundFlow'], asOf: day + ' 15:00:00',
+  }))
+  assert.equal(partial.cacheable, false)
+  assert.deepEqual(home.preview('insights', session)?.fundFlow, fundFlow)
+  assert.deepEqual(home.preview('insights', session)?.popularityRank, [{ code: '000001' }])
   const load = t.mock.fn(async () => ({ fundFlow, asOf: day + ' 15:00:00' }))
   const get = () => home.load('insights', session, load)
   await Promise.all([get(), get()])
   assert.equal((await get()).cacheable, true)
   assert.equal(load.mock.callCount(), 1)
+  const live = t.mock.fn(async () => ({ fundFlow }))
+  await Promise.all([home.load('insights', null, live), home.load('insights', null, live)])
+  assert.equal(live.mock.callCount(), 1)
 })
 
 test('closing quotes bypass the live Fuyao cache even within its request interval', async (t) => {

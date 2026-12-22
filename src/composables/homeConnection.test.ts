@@ -2,10 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { computed, ref } from 'vue'
-import { readDashboard, saveDashboard, clearHomeCache, loadIndexHistory } from './homeCache.ts'
-import { getUpdatedMarketTurnover } from './marketData.ts'
+import { computed, effectScope, ref, watch } from 'vue'
+import ts from 'typescript'
+import { readHomeSection, saveHomeSection, readClosingSession, readKnownClosingSession, clearHomeCache, loadIndexHistory, readIndexHistory } from './homeCache.ts'
+import { mergeHomeSection } from '../../shared/home.ts'
 import { useTheme } from './useTheme.ts'
+import { withDailyChanges } from './dailyCandles.ts'
 
 // Execute Home's real setup/lifecycle with only browser and rendering boundaries stubbed.
 const homeScript = readFileSync(new URL('../views/Home.vue', import.meta.url), 'utf8')
@@ -34,9 +36,12 @@ const mountHome = () => {
   }
   const context = vm.createContext({
     Date,
-    readDashboard,
-    saveDashboard,
-    getUpdatedMarketTurnover,
+    readHomeSection,
+    saveHomeSection,
+    readClosingSession,
+    readKnownClosingSession,
+    clearHomeCache,
+    mergeHomeSection,
     useTheme,
     computed,
     ref,
@@ -78,6 +83,9 @@ const mountHome = () => {
       callback()
     },
     closeDay: () => vm.runInContext('closeDay.value', context),
+    insights: () => vm.runInContext('marketInsights.value', context),
+    loadingFund: () => vm.runInContext("isLoadingInsight('fundFlow')", context),
+    loadingPool: () => vm.runInContext("isLoadingInsight('limitUp')", context),
     up: () => vm.runInContext('marketActivity.value?.up', context),
     state: () => vm.runInContext('marketDashboardConnectionState.value', context),
   }
@@ -125,9 +133,35 @@ test('Home waits for both closing messages, restores on reload and reconnects at
     socket.onmessage({ data: JSON.stringify({ type, data, close, cacheable: !!close }) })
   send('overview', { marketActivity: { up: 10 } }, null)
   assert.equal(home.closeDay(), '')
+  const liveReload = mountHome()
+  assert.equal(liveReload.up(), 10, 'live overview is visible before a new WebSocket message')
+  assert.equal(liveReload.sockets.length, 1)
+  liveReload.unmount()
+  send('overview', { marketActivity: { up: 11 } }, null)
+  assert.equal(home.up(), 11)
+  assert.equal(readHomeSection('overview')?.data.marketActivity.up, 11)
+  assert.equal(socket.closed, false)
   now += 60000
+  socket.onmessage({ data: JSON.stringify({ type: 'insights', data: { fundFlow: [{ code: '600000' }], limitPools: { limitUp: [] } }, close: { day, resumeAt }, cacheable: false }) })
+  const partialReload = mountHome()
+  assert.equal(partialReload.up(), 11)
+  assert.equal(partialReload.insights().fundFlow[0].code, '600000')
+  assert.equal(partialReload.loadingFund(), false)
+  assert.equal(partialReload.loadingPool(), false)
+  const partialSocket = partialReload.sockets[0]
+  const update = (data: object, preview = false) => partialSocket.onmessage({ data: JSON.stringify({ type: 'insights', data, preview }) })
+  update({ fundFlow: [{ code: 'old' }], popularityRank: [{ code: 'new' }] }, true)
+  assert.equal(partialReload.insights().fundFlow[0].code, '600000')
+  assert.equal(partialReload.insights().popularityRank[0].code, 'new')
+  update({ fundFlow: [], limitPools: { limitUp: [{ code: 'new' }] }, unavailable: ['fundFlow'] })
+  assert.equal(partialReload.insights().fundFlow[0].code, '600000')
+  assert.equal(partialReload.insights().limitPools.limitUp[0].code, 'new')
+  update({ fundFlow: [] })
+  assert.equal(partialReload.insights().fundFlow.length, 0)
+  assert.equal(partialSocket.closed, false)
+  partialReload.unmount()
   send('insights', { fundFlow: [{ code: '600000' }] }, { day, resumeAt })
-  assert.equal(readDashboard(), null)
+  assert.equal(readClosingSession(), null)
   assert.equal(socket.closed, false)
   send('overview', { marketActivity: { up: 20 } }, { day, resumeAt })
   assert.equal(socket.closed, true)
@@ -142,17 +176,73 @@ test('Home waits for both closing messages, restores on reload and reconnects at
   const bars = { sh000001: [{ date: day }] }
   const request = t.mock.fn(async () => bars)
   await loadIndexHistory(day, ['sh000001', 'sz399001'], request)
+  assert.deepEqual(readIndexHistory(), bars)
   await loadIndexHistory(day, ['sh000001'], request)
   assert.equal(request.mock.callCount(), 2)
   assert.deepEqual(await loadIndexHistory(day, ['sh000001'], request), bars)
   assert.equal(request.mock.callCount(), 2)
   await loadIndexHistory('', ['sh000001'], request)
   assert.equal(request.mock.callCount(), 3)
+  assert.deepEqual(readIndexHistory(), bars)
+  assert.deepEqual(await loadIndexHistory('', ['sh000001'], async () => ({})), bars)
+  const chartScript = readFileSync(new URL('../components/HomeIndexCharts.vue', import.meta.url), 'utf8')
+    .match(/<script setup lang="ts">([\s\S]*?)<\/script>/)![1]
+    .replace(/^import .*$/gm, '')
+  const chartsMounted: (() => Promise<void>)[] = []
+  const chartTimers = new Map<number, { callback: () => Promise<void>; delay: number }>()
+  let chartTimerId = 0
+  let chartAttempts = 0
+  const getMarketIndexHistory = t.mock.fn(async () => {
+    if (++chartAttempts === 1) throw new Error('offline')
+    return { data: { sh000001: [{ date: day, close: 3210 }] } }
+  })
+  const chartContext = vm.createContext({
+    AbortController, computed, ref, watch, loadIndexHistory, readIndexHistory, withDailyChanges, getMarketIndexHistory,
+    defineProps: () => ({ closeDay: null, visibleSessions: 63, enabled: true }),
+    useI18n: () => ({ t: (key: string) => key }),
+    onMounted: (callback: () => Promise<void>) => chartsMounted.push(callback),
+    onBeforeUnmount: () => {},
+    setTimeout: (callback: () => Promise<void>, delay: number) => {
+      chartTimers.set(++chartTimerId, { callback, delay })
+      return chartTimerId
+    },
+    clearTimeout: (id: number) => chartTimers.delete(id),
+  })
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  scope.run(() => vm.runInContext(ts.transpileModule(chartScript, {
+    compilerOptions: { target: ts.ScriptTarget.ES2023 },
+  }).outputText, chartContext))
+  assert.equal(vm.runInContext('charts.value[0].bars.length', chartContext), 1)
+  await chartsMounted[0]()
+  assert.equal(getMarketIndexHistory.mock.callCount(), 1, 'index history refreshes independently of the dashboard socket')
+  assert.equal(vm.runInContext('charts.value[0].bars.length', chartContext), 1)
+  assert.equal(vm.runInContext('loading.value', chartContext), false)
+  assert.equal(chartTimers.size, 1, 'live charts schedule a background refresh')
+  const [chartTimer, scheduled] = chartTimers.entries().next().value!
+  assert.equal(scheduled.delay, 600000)
+  chartTimers.delete(chartTimer)
+  await scheduled.callback()
+  assert.equal(vm.runInContext('charts.value[0].latest.close', chartContext), 3210)
+  assert.equal((readIndexHistory().sh000001[0] as { close?: number }).close, 3210)
   now = resumeAt
   reload.reconnect()
   assert.equal(reload.sockets.length, 1)
-  assert.equal(readDashboard(), null)
+  assert.equal(readClosingSession(), null)
+  const reopened = mountHome()
+  assert.equal(reopened.up(), 20)
+  assert.equal(reopened.loadingFund(), false)
+  reopened.unmount()
   reload.unmount()
   clearHomeCache()
   assert.equal(storage.size, 0)
+  storage.set('metrix:home:dashboard', JSON.stringify({
+    day, resumeAt, overview: { marketActivity: { up: 12 } }, insights: { fundFlow: [] },
+  }))
+  const legacy = mountHome()
+  assert.equal(legacy.up(), 12)
+  assert.equal(legacy.loadingFund(), false)
+  assert.equal(legacy.sockets.length, 1)
+  legacy.unmount()
+  clearHomeCache()
 })

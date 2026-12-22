@@ -4,6 +4,7 @@ import { isAShare, type QuantSources } from './sources.js'
 import type { QuantRepository } from './repository.js'
 import type { Backtest } from './backtest.js'
 import type { SyncParams, BacktestParams, StockMeta } from '../../shared/quant.js'
+import { nextSyncRetry, retryAfter, transientSourceFailure } from '../sourceRetry.js'
 
 const syncKind = 'quant-sync',
   backtestKind = 'quant-backtest'
@@ -20,12 +21,14 @@ export class QuantTasks {
     private repo: QuantRepository,
     private sources: QuantSources,
     private backtest: Backtest,
+    private historicalDataChanged?: () => void,
   ) {}
   list(kind: 'sync' | 'backtest') {
     return this.db.list(kind === 'sync' ? syncKind : backtestKind).map(({ result, ...row }) => ({
       ...row,
       params: row.params,
       status: row.status,
+      retryAt: row.retryAt,
       metrics: row.metrics ?? result?.metrics,
       coverage: row.coverage ?? result?.coverage,
     }))
@@ -52,6 +55,10 @@ export class QuantTasks {
     const record = daily
       ? this.db.transaction(() => {
           const task = write()
+          const previous = this.db.read(dailySyncKey)?.taskId
+          const unfinished = previous !== undefined && previous !== task.id
+            ? this.db.list(syncKind).find((row) => row.id === previous) : undefined
+          if (unfinished?.retryAt) this.db.update(syncKind, unfinished.id, { retryAt: null })
           this.db.save(dailySyncKey, { ...daily, taskId: task.id })
           return task
         })
@@ -62,9 +69,9 @@ export class QuantTasks {
   cancel(kind: 'sync' | 'backtest', key: unknown) {
     const table = kind === 'sync' ? syncKind : backtestKind,
       row = this.db.get(table, key)
-    if (!['queued', 'running'].includes(row.status)) return row
+    if (!['queued', 'running'].includes(row.status) && !row.retryAt) return row
     this.active.get(row.id)?.controller.abort()
-    return this.db.update(table, row.id, { status: 'cancelled' })
+    return this.db.update(table, row.id, { status: 'cancelled', retryAt: null })
   }
   retry(kind: 'sync' | 'backtest', key: unknown, daily?: DailySyncAttempt) {
     const table = kind === 'sync' ? syncKind : backtestKind,
@@ -79,9 +86,40 @@ export class QuantTasks {
         result: null,
         metrics: null,
         coverage: null,
+        retryAt: null,
+        retryCount: (row.retryCount ?? 0) + 1,
+        dailyReady: false,
       }),
       daily,
     )
+  }
+  retryDue() {
+    const dailyTaskId = this.db.read(dailySyncKey)?.taskId
+    const tasks = this.db.list(syncKind)
+    const active = tasks.filter((row) => ['queued', 'running'].includes(row.status))
+    const used = new Set(active.flatMap((row) => row.params.kinds))
+    for (const row of tasks.filter((row) => row.id !== dailyTaskId && row.retryAt && row.retryAt <= Date.now()
+      && ['failed', 'partial'].includes(row.status)).sort((a, b) => a.retryAt - b.retryAt)) {
+      if (active.length >= 5) break
+      if (row.params.kinds.some((kind: string) => used.has(kind))) continue
+      active.push(this.retry('sync', row.id))
+      row.params.kinds.forEach((kind: string) => used.add(kind))
+    }
+  }
+
+  private syncRetryAt(row: Entity, messages: string[], earliest = 0) {
+    const daily = this.db.read(dailySyncKey)
+    const attempt = row.retryCount ?? (daily?.taskId === row.id ? daily.retries ?? 0 : 0)
+    const transient = messages.some(transientSourceFailure)
+    if (!transient && (daily?.taskId !== row.id || attempt >= 3)) return null
+    return nextSyncRetry(attempt, Math.max(earliest, this.sources.retryAt(messages)))
+  }
+
+  private notifyHistory(params: SyncParams) {
+    if (!params.kinds.some((kind) => ['daily', 'minutes', 'metadata'].includes(kind))) return
+    const revision = Number(this.db.read('quant-history-revision')?.revision ?? 0) + 1
+    this.db.save('quant-history-revision', { revision })
+    this.historicalDataChanged?.()
   }
   resumeDailyClose(day: string, configured?: SyncParams) {
     const waiting = this.db.list(syncKind).find((row) => row.status === 'partial' &&
@@ -102,7 +140,14 @@ export class QuantTasks {
   }
   start() {
     for (const kind of [syncKind, backtestKind])
-      for (const row of this.db.byStatus(kind, 'running')) this.db.update(kind, row.id, { status: 'queued' })
+      for (const row of this.db.byStatus(kind, 'running')) this.db.update(kind, row.id, { status: 'queued', dailyReady: false })
+    const latest = this.db.list(syncKind)[0]
+    if (latest && latest.id !== this.db.read(dailySyncKey)?.taskId && latest.retryAt === undefined
+      && ['partial', 'failed'].includes(latest.status)) {
+      const messages: string[] = latest.result?.errors?.map((error: { message: string }) => error.message) ?? [latest.error ?? '']
+      const retryAt = this.syncRetryAt(latest, messages)
+      if (retryAt) this.db.update(syncKind, latest.id, { retryAt })
+    }
     this.dispatch()
   }
   private dispatch() {
@@ -133,12 +178,21 @@ export class QuantTasks {
         if (!signal.aborted) this.db.update(kind, row.id, { progress: done, total, stage })
       }
       if (kind === syncKind) {
-        const result = await this.sync(row.params, signal, progress)
-        if (!signal.aborted)
+        const dailyReady = () => {
+          if (signal.aborted) return
+          this.db.update(kind, row.id, { dailyReady: true })
+          if (row.params.kinds.some((item: string) => item !== 'daily')) this.notifyHistory(row.params)
+        }
+        const result = await this.sync(row.params, signal, progress, dailyReady)
+        if (!signal.aborted) {
+          const retryAt = result.errors.length ? this.syncRetryAt(row, result.errors.map((error) => error.message)) : null
           this.db.update(kind, row.id, {
             status: result.errors.length ? 'partial' : 'completed',
             result,
+            retryAt,
           })
+          this.notifyHistory(row.params)
+        }
       } else {
         const p = row.params as BacktestParams
         const benchmark = await this.repo.benchmark(p.benchmark, p.start, p.end)
@@ -160,13 +214,17 @@ export class QuantTasks {
     } catch (error) {
       if (signal.aborted) return
       this.db.logs.background(kind, error)
-      this.db.update(kind, row.id, { status: 'failed', error: reason(error) })
+      const message = error instanceof Error ? error.message : reason(error)
+      const retryAt = kind === syncKind ? this.syncRetryAt(row, [message], retryAfter(error)) : null
+      this.db.update(kind, row.id, { status: 'failed', error: reason(error), retryAt })
+      if (kind === syncKind) this.notifyHistory(row.params)
     }
   }
   private async sync(
     requested: SyncParams,
     signal: AbortSignal,
     progress: (done: number, total: number, stage?: string) => void,
+    dailyReady: () => void = () => undefined,
   ) {
     const errors: { code: string; kind: string; message: string }[] = []
     let params = requested
@@ -377,6 +435,7 @@ export class QuantTasks {
           errors.push(...result)
         }
         count += stocks.length
+        if (kind === 'daily') dailyReady()
         continue
       }
       for (const stock of stocks) {
@@ -402,6 +461,7 @@ export class QuantTasks {
         }
         progress(++count, total, kind)
       }
+      if (kind === 'daily') dailyReady()
     }
     return { stocks: stocks.length, errors, total, waitingForDailyClose }
   }

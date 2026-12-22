@@ -160,6 +160,7 @@ export class Rotation {
     await this.pending
     const cached = this.db.read('rotation')
     if (day !== date() || cached?.asOf >= day + ' 15:00:00') return cached ?? {}
+    if (Date.now() < this.retryAt) return cached ?? {}
     this.start()
     await this.pending
     return this.db.read('rotation') ?? {}
