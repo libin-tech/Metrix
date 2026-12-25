@@ -46,10 +46,9 @@ import { initializeTheme } from './composables/useTheme'
 import i18n from './i18n'
 import 'markstream-vue/index.css'
 
-router.afterEach((to, from) => {
-  if (to.name === 'SectorRotation' || from.name === 'SectorRotation') {
-    initializeTheme(to.name === 'SectorRotation' ? 'dark' : 'light')
-  }
+router.afterEach((to, from, failure) => {
+  if (failure || to.meta.defaultTheme === from.meta.defaultTheme) return
+  initializeTheme(to.meta.defaultTheme === 'dark' ? 'dark' : 'light')
 })
 initializeTheme()
 watch(

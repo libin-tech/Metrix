@@ -1,5 +1,5 @@
 import {computed, readonly, ref} from 'vue'
-import {brandLogos} from '../data/brandLogos'
+import {brandIcons} from '../data/brandLogos'
 
 const themeStorageKey = 'metrix-theme'
 export const normalizeTheme = (value: unknown) => value === 'dark' ? 'dark' : 'light'
@@ -14,7 +14,7 @@ const applyTheme = (value: unknown) => {
   document.querySelector?.('meta[name="theme-color"]')?.setAttribute(
     'content', theme === 'dark' ? '#181f2b' : '#fcfdff'
   )
-  document.querySelector?.('link[rel="icon"]')?.setAttribute('href', brandLogos.vertical[theme].src)
+  document.querySelector?.('link[rel="icon"]')?.setAttribute('href', brandIcons[theme])
 }
 
 export const setTheme = (value: unknown) => {

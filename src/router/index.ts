@@ -9,7 +9,7 @@ const routes: RouteRecordRaw[] = [
     path: '/about',
     name: 'Landing',
     component: () => import('../views/Landing.vue'),
-    meta: { publicSite: true }
+    meta: { publicSite: true, defaultTheme: 'dark' }
   },
   {
     path: '/help/:articleId?',
@@ -67,7 +67,7 @@ const routes: RouteRecordRaw[] = [
     path: '/sector-rotation',
     name: 'SectorRotation',
     component: () => import('../views/SectorRotation.vue'),
-    meta: { titleKey: 'menu.sectorRotation' }
+    meta: { titleKey: 'menu.sectorRotation', defaultTheme: 'dark' }
   },
   {
     path: '/market-workbench',
@@ -129,7 +129,10 @@ const router = createRouter({
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition
     const target = to.hash && document.getElementById(to.hash.slice(1))
-    if (target) return {el: target, top: parseFloat(getComputedStyle(target).scrollMarginTop) || 0}
+    if (target) {
+      const smooth = to.name === 'Landing' && to.path === from.path && matchMedia('(prefers-reduced-motion: no-preference)').matches
+      return {el: target, top: parseFloat(getComputedStyle(target).scrollMarginTop) || 0, behavior: smooth ? 'smooth' : 'auto'}
+    }
     if (to.path !== from.path) return {top: 0}
   }
 })

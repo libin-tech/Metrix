@@ -1,5 +1,5 @@
 <template>
-  <RouterLink class="metrix-brand" :class="{ 'brand-vertical': layout === 'vertical', 'brand-dark': isDark }" :to="to">
+  <RouterLink class="metrix-brand" :class="{ 'brand-vertical': layout === 'vertical' }" :to="to">
     <img class="brand-logo" :src="logo.src" alt="Metrix" :width="logo.width" :height="logo.height" />
   </RouterLink>
 </template>
@@ -24,8 +24,9 @@ const logo = computed(() => brandLogos[props.layout][isDark.value ? 'dark' : 'li
   align-items: center;
   justify-self: start;
   flex: none;
-  width: 132px;
-  height: 40px;
+  width: 150px;
+  max-width: 100%;
+  height: 46px;
   overflow: hidden;
   text-decoration: none;
 }
@@ -37,20 +38,24 @@ const logo = computed(() => brandLogos[props.layout][isDark.value ? 'dark' : 'li
 
 .brand-logo {
   position: absolute;
-  inset: 50% auto auto calc(50% - 3px);
-  transform: translate(-50%, -50%);
+  inset: 50% auto auto 50%;
+  transform: translate(-52.25%, -51%);
   display: block;
-  width: 156px;
+  width: 120%;
   max-width: none;
   height: auto;
-  mix-blend-mode: darken;
 }
 
 .brand-vertical .brand-logo {
   inset: calc(50% - 2px) auto auto calc(50% - 8px);
+  transform: translate(-50%, -50%);
+  width: 156px;
 }
 
-.brand-dark .brand-logo {
-  mix-blend-mode: lighten;
+@media (max-width: 550px) {
+  .public-header .metrix-brand {
+    flex: 1 0 80px;
+    max-width: 150px;
+  }
 }
 </style>
