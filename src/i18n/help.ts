@@ -1,8 +1,11 @@
 import type {HelpArticleId} from '../data/helpArticles'
+import type {PreviewImage} from '../data/productPreviews'
 import {enTopics, zhTopics} from './helpTopics'
+import {enMainPlayerIntent, zhMainPlayerIntent} from './mainPlayerIntent'
 
-export interface HelpSection {
+export interface HelpBlock {
   heading: string
+  figure?: PreviewImage
   paragraphs?: string[]
   steps?: string[]
   bullets?: string[]
@@ -12,6 +15,9 @@ export interface HelpSection {
     rows: string[][]
   }
 }
+export interface HelpSection extends HelpBlock {
+  subsections?: HelpBlock[]
+}
 export interface HelpArticleContent {
   title: string
   summary: string
@@ -20,6 +26,7 @@ export interface HelpArticleContent {
 
 const zhArticles: Record<HelpArticleId, HelpArticleContent> = {
   ...zhTopics,
+  'main-player-intent': zhMainPlayerIntent,
   'getting-started': {
     title: '第一次使用 Metrix',
     summary: '配置行情数据和 AI 模型，完成首次同步，开始你的 A 股研究。',
@@ -474,6 +481,7 @@ const zhArticles: Record<HelpArticleId, HelpArticleContent> = {
 
 const enArticles: Record<HelpArticleId, HelpArticleContent> = {
   ...enTopics,
+  'main-player-intent': enMainPlayerIntent,
   'getting-started': {
     title: 'Get started with Metrix',
     summary: 'Configure quotes and AI models, sync your first datasets, and start researching A-shares.',

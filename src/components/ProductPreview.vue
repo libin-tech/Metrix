@@ -18,23 +18,23 @@
           decoding="async"
         />
       </span>
-      <span class="preview-expand" aria-hidden="true"><ExpandOutlined /> {{ t('landing.preview.viewLarger') }}</span>
+      <span class="preview-expand" :class="{ 'below-image': illustration }" aria-hidden="true"><ExpandOutlined /> {{ t('landing.preview.viewLarger') }}</span>
     </button>
     <figcaption v-if="showCaption">
       <span v-if="detailedCaption" class="preview-description">{{ description }}</span>
-      <span>{{ t('landing.preview.sample') }}</span>
+      <span v-if="!illustration">{{ t('landing.preview.sample') }}</span>
     </figcaption>
     <a-modal
       v-model:open="expanded"
-      :title="description"
       :width="dialogWidth"
       :footer="null"
       :centered="true"
       destroy-on-close
       @after-close="trigger?.focus()"
     >
+      <template #title><div class="preview-title">{{ description }}</div></template>
       <div class="preview-toolbar">
-        <a-button-group>
+        <a-button-group v-if="!illustration">
           <a-button size="small" :type="fullImage ? 'default' : 'primary'" :aria-pressed="!fullImage" @click="setView(false)">{{ t('landing.preview.focused') }}</a-button>
           <a-button size="small" :type="fullImage ? 'primary' : 'default'" :aria-pressed="fullImage" @click="setView(true)">{{ t('landing.preview.fullScreenshot') }}</a-button>
         </a-button-group>
@@ -53,7 +53,7 @@
         </div>
       </div>
       <div class="preview-dialog-footer">
-        <span>{{ t('landing.preview.sample') }}</span>
+        <span v-if="!illustration">{{ t('landing.preview.sample') }}</span>
         <div class="preview-dialog-actions">
           <a :href="source" target="_blank" rel="noopener noreferrer">{{ t('landing.preview.openOriginal') }} <ExportOutlined aria-hidden="true" /></a>
         </div>
@@ -67,23 +67,25 @@ import {computed, nextTick, ref} from 'vue'
 import {useI18n} from 'vue-i18n'
 import {ExpandOutlined, ExportOutlined, MinusOutlined, PlusOutlined} from '@ant-design/icons-vue'
 import {useTheme} from '../composables/useTheme'
-import {getPreviewBounds, productPreviewSizes, type PreviewBounds, type ProductPreviewId, type PreviewVariant} from '../data/productPreviews'
+import {getPreviewBounds, productPreviewSizes, type PreviewBounds, type PreviewImage, type ProductPreviewId, type PreviewVariant} from '../data/productPreviews'
 
 const props = withDefaults(defineProps<{
   view?: ProductPreviewId
+  illustration?: PreviewImage
   eager?: boolean
   showCaption?: boolean
   detailedCaption?: boolean
   compact?: boolean
 }>(), {
   view: 'market',
+  illustration: undefined,
   eager: false,
   showCaption: true,
   detailedCaption: false,
   compact: false
 })
 
-const {t, locale} = useI18n()
+const {t, rt, locale} = useI18n()
 const {currentTheme} = useTheme()
 const expanded = ref(false)
 const actualSize = ref(false)
@@ -96,13 +98,14 @@ const variant = computed<PreviewVariant>(() => {
   const theme = currentTheme.value === 'dark' ? 'dark' : 'light'
   return language + '-' + theme as PreviewVariant
 })
-const size = computed(() => productPreviewSizes[props.view][variant.value])
-const focus = computed(() => getPreviewBounds(props.view, variant.value))
-const thumbnail = computed(() => getPreviewBounds(props.view, variant.value, props.compact))
+const size = computed(() => props.illustration?.size ?? productPreviewSizes[props.view][variant.value])
+const bounds = computed<PreviewBounds>(() => [0, 0, ...size.value])
+const focus = computed(() => props.illustration ? bounds.value : getPreviewBounds(props.view, variant.value))
+const thumbnail = computed(() => props.compact && !props.illustration ? getPreviewBounds(props.view, variant.value, true) : focus.value)
 const focusWidth = computed(() => focus.value[2] - focus.value[0])
-const dialogBounds = computed<PreviewBounds>(() => fullImage.value ? [0, 0, ...size.value] : focus.value)
-const source = computed(() => import.meta.env.BASE_URL + 'previews/' + variant.value + '-' + props.view + '.webp')
-const description = computed(() => t('landing.preview.screens.' + props.view))
+const dialogBounds = computed(() => fullImage.value ? bounds.value : focus.value)
+const source = computed(() => import.meta.env.BASE_URL + (props.illustration?.src ?? 'previews/' + variant.value + '-' + props.view + '.webp'))
+const description = computed(() => props.illustration ? rt(props.illustration.caption) : t('landing.preview.screens.' + props.view))
 
 function frameStyle([left, top, right, bottom]: PreviewBounds) {
   const width = right - left
@@ -194,11 +197,13 @@ function openPreview() {
   transition: background-color var(--workspace-response), color var(--workspace-response);
 }
 .preview-expand .anticon { font-size: 15px; }
+.preview-expand.below-image { position: static; display: flex; justify-content: center; border: 0; border-radius: 0; box-shadow: none; }
 .preview-trigger:is(:hover, :focus-visible) .preview-expand { color: var(--workspace-on-primary); background: var(--workspace-primary); border-color: var(--workspace-primary); }
 figcaption { margin: 10px 0 0; color: var(--workspace-muted); font-size: 12px; line-height: 1.55; text-align: center; }
 .detailed-caption { width: 100%; margin-inline: auto; }
 .detailed-caption figcaption { display: grid; gap: 3px; }
 .preview-description { color: var(--workspace-ink); font-size: 13px; font-weight: 570; }
+.preview-title { padding-inline-end: 32px; }
 .preview-toolbar { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .preview-dialog-image { max-height: calc(100dvh - 230px); overflow: auto; border: 1px solid var(--workspace-line); border-radius: 8px; background: var(--workspace-canvas); }
 .dialog-frame { margin-inline: auto; border-radius: 0; }

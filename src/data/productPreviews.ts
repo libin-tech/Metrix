@@ -1,5 +1,11 @@
 export type PreviewVariant = 'zh-CN-light' | 'zh-CN-dark' | 'en-light' | 'en-dark'
 
+export interface PreviewImage {
+  src: string
+  size: readonly [number, number]
+  caption: string
+}
+
 // Intrinsic dimensions of the captured interface images keep the layout stable while loading.
 export const productPreviewSizes = {
   'ai-settings': {'zh-CN-light': [1440, 820], 'zh-CN-dark': [1440, 820], 'en-light': [1440, 820], 'en-dark': [1440, 820]},

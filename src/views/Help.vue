@@ -78,29 +78,33 @@
         </details>
         <div class="article-sections">
           <section v-for="(section, index) in sections" :id="'section-' + index" :key="index">
-            <h2>{{ rt(section.heading) }}</h2>
-            <div v-if="section.formulas?.length" class="article-formulas">
-              <p v-for="(formula, formulaIndex) in section.formulas" :key="formulaIndex">{{ rt(formula) }}</p>
-            </div>
-            <p v-for="(paragraph, paragraphIndex) in section.paragraphs" :key="paragraphIndex">{{ rt(paragraph) }}</p>
-            <ul v-if="section.bullets">
-              <li v-for="(bullet, bulletIndex) in section.bullets" :key="bulletIndex">{{ rt(bullet) }}</li>
-            </ul>
-            <div v-if="section.table" class="article-table-wrap" tabindex="0" role="region" :aria-label="rt(section.heading)">
-              <table class="article-table">
-                <thead>
-                  <tr><th v-for="(heading, columnIndex) in section.table.headers" :key="columnIndex" scope="col">{{ rt(heading) }}</th></tr>
-                </thead>
-                <tbody>
-                  <tr v-for="(row, rowIndex) in section.table.rows" :key="rowIndex">
-                    <td v-for="(cell, columnIndex) in row" :key="columnIndex">{{ rt(cell) }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <ol v-if="section.steps">
-              <li v-for="(step, stepIndex) in section.steps" :key="stepIndex">{{ rt(step) }}</li>
-            </ol>
+            <template v-for="(block, blockIndex) in sectionBlocks(section)" :key="blockIndex">
+              <h3 v-if="blockIndex">{{ rt(block.heading) }}</h3>
+              <h2 v-else>{{ rt(block.heading) }}</h2>
+              <div v-if="block.formulas?.length" class="article-formulas">
+                <p v-for="(formula, formulaIndex) in block.formulas" :key="formulaIndex">{{ rt(formula) }}</p>
+              </div>
+              <p v-for="(paragraph, paragraphIndex) in block.paragraphs" :key="paragraphIndex">{{ rt(paragraph) }}</p>
+              <ul v-if="block.bullets">
+                <li v-for="(bullet, bulletIndex) in block.bullets" :key="bulletIndex">{{ rt(bullet) }}</li>
+              </ul>
+              <div v-if="block.table" class="article-table-wrap" tabindex="0" role="region" :aria-label="rt(block.heading)">
+                <table class="article-table">
+                  <thead>
+                    <tr><th v-for="(heading, columnIndex) in block.table.headers" :key="columnIndex" scope="col">{{ rt(heading) }}</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="(row, rowIndex) in block.table.rows" :key="rowIndex">
+                      <td v-for="(cell, columnIndex) in row" :key="columnIndex">{{ rt(cell) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <ol v-if="block.steps">
+                <li v-for="(step, stepIndex) in block.steps" :key="stepIndex">{{ rt(step) }}</li>
+              </ol>
+              <ProductPreview v-if="block.figure" class="article-figure" :illustration="block.figure" detailed-caption />
+            </template>
             <div v-if="helpSectionPreviews[article.id]?.[index]?.length" class="section-previews">
               <ProductPreview
                 v-for="view in helpSectionPreviews[article.id]?.[index]"
@@ -152,7 +156,7 @@ import PublicSiteHeader from '../components/PublicSiteHeader.vue'
 import MetrixBrand from '../components/MetrixBrand.vue'
 import ProductPreview from '../components/ProductPreview.vue'
 import {helpArticleAliases, helpArticles, helpCategories, helpRelatedArticles, helpSectionPreviews, type HelpCategory, type HelpArticleId} from '../data/helpArticles'
-import type {HelpArticleContent} from '../i18n/help'
+import type {HelpArticleContent, HelpSection} from '../i18n/help'
 
 const {t, tm, rt} = useI18n()
 const route = useRoute()
@@ -165,6 +169,7 @@ const title = (id: HelpArticleId) => t('help.articles.' + id + '.title')
 const summary = (id: HelpArticleId) => t('help.articles.' + id + '.summary')
 const content = (id: HelpArticleId) => tm('help.articles.' + id) as HelpArticleContent
 const sections = computed(() => article.value ? content(article.value.id).sections : [])
+const sectionBlocks = (section: HelpSection) => [section, ...(section.subsections ?? [])]
 const articlesByCategory = Object.fromEntries(helpCategories.map(category => [
   category, helpArticles.filter(item => item.category === category)
 ])) as Record<HelpCategory, (typeof helpArticles[number])[]>
@@ -173,8 +178,9 @@ const filteredArticles = computed(() => {
   return helpArticles.filter(item => {
     if (activeCategory.value !== 'all' && item.category !== activeCategory.value) return false
     if (!terms.length) return true
-    const body = content(item.id).sections.flatMap(section => [
-      section.heading, ...(section.paragraphs ?? []), ...(section.steps ?? []), ...(section.bullets ?? []),
+    const body = content(item.id).sections.flatMap(sectionBlocks).flatMap(section => [
+      section.heading, ...(section.figure ? [section.figure.caption] : []),
+      ...(section.paragraphs ?? []), ...(section.steps ?? []), ...(section.bullets ?? []),
       ...(section.formulas ?? []), ...(section.table?.headers ?? []), ...(section.table?.rows.flat() ?? []),
     ]).map(text => rt(text))
     const searchable = [title(item.id), summary(item.id), t('help.categories.' + item.category), ...body].join(' ').toLocaleLowerCase()
@@ -249,6 +255,8 @@ function clearFilters() {
 .article-sections { margin-top: 28px; border-top: 1px solid var(--workspace-line); }
 .article-sections section { margin-top: 28px; scroll-margin-top: 118px; }
 .article-sections h2 { font-size: 1.35rem; font-weight: 680; margin: 0 0 10px; }
+.article-sections h3 { font-size: 1.08rem; font-weight: 650; margin: 22px 0 10px; }
+.article-figure { margin-block: 16px 26px; }
 .article-sections p, .article-sections li { font-size: 15px; line-height: 1.85; margin: 0 0 12px; }
 .article-formulas { background: var(--workspace-raised); border: 1px solid var(--workspace-line); border-radius: 10px; padding: 14px 16px; margin: 14px 0 18px; }
 .article-formulas p { font-weight: 620; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; margin: 0; }
