@@ -1,3 +1,6 @@
+import type { Journal, Observation, Revision } from '../../shared/briefReview'
+import type { Assumptions } from '../../shared/researchModels'
+import type { BriefContext, Perspective, SavedBrief } from '../../shared/researchBrief'
 import type { WyckoffQuery, WyckoffResult } from '../../shared/wyckoff'
 import type { CapitalFlowQuery, CapitalFlowResult } from '../../shared/capitalFlows'
 import type { ResearchCacheMode, ResearchData, ResearchFeed, ResearchSnapshot, ResearchSnapshotFeed, ResearchStock } from '../../shared/research.ts'
@@ -151,8 +154,24 @@ export interface FinancialRecord {
 const financialPath = '/financial-analysis'
 export const getStockFinancialReport = (stockCode: string, signal: AbortSignal) =>
   service.get<FinancialRecord | null>(`${financialPath}/stock/${encodeURIComponent(stockCode)}`, { signal, silent: true })
-export const startFinancialAnalysis = (keyword: string, regenerate: boolean, signal: AbortSignal) =>
-  service.post<FinancialRecord>(financialPath, { keyword, regenerate, runAnalysis: true }, { signal })
+export const getDiagnosis = (code:string,full:boolean,refresh:boolean,signal:AbortSignal) =>
+  service.get<BriefContext>('/research-diagnosis/'+code, {params:{full:Number(full),refresh:Number(refresh)},signal,timeout:95000,silent:true})
+const researchPath = (code:string) => '/research-brief/'+code
+export const getBrief = (code:string,perspective:Perspective,locale:string,signal:AbortSignal,version?:number) =>
+  service.get<SavedBrief|null>(researchPath(code),{params:{perspective,locale,version},signal,silent:true})
+export const listBriefs = (code:string,perspective:Perspective,locale:string,signal:AbortSignal) =>
+  service.get<Revision[]>(researchPath(code)+'/history',{params:{perspective,locale},signal,silent:true})
+export const generateBrief = (code:string,perspective:Perspective,locale:string,signal:AbortSignal,revision?:string,assumptions?:Assumptions) =>
+  service.post<SavedBrief>(researchPath(code),{perspective,locale,revision,assumptions},{signal,timeout:1060000,silent:true})
+export function briefJournal(code:string,brief:SavedBrief,locale:string,signal:AbortSignal){
+  const path=researchPath(code)+'/'+brief.version
+  const params={perspective:brief.perspective,locale}
+  return {
+    get:()=>service.get<Journal>(path+'/journal',{params,signal,silent:true}),
+    track:(index:number,item:Observation)=>service.put<Journal>(path+'/tracking',{...params,index,state:item.state,note:item.note},{signal}),
+    ask:(question:string)=>service.post<Journal>(path+'/questions',{...params,question},{signal,timeout:690000}),
+  }
+}
 
 export const quantApi = {
   status: (silent = false) => service.get('/quant/status', { silent }),

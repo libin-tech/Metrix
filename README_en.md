@@ -16,7 +16,7 @@ docker compose up -d --build
 
 1. Open [Metrix](http://127.0.0.1:8088). Under **Settings → Market data**, add a Fuyao API key, enable the source, and save.
 2. Check the sync under **Instruments**, then search for a stock in **Market Workbench**. To track positions, create a brokerage account and add holdings under **My Portfolio**.
-3. Enable a model under **AI models** to use Ask Me or Financial Analysis. Metrix supports OpenAI Chat Completions and Anthropic Messages.
+3. Enable a model under **AI models** to use Ask Me, AI filing interpretation or AI Research. Metrix supports OpenAI Chat Completions and Anthropic Messages.
 4. Before using quantitative analysis, open **Quant data management**, choose data types and a date range, initialize all-market or selected instrument history, and inspect sync coverage. After initial daily-price synchronization, the service catches up on missing history at startup and syncs after 18:00 on trading days.
 
 **Access** — The workspace has no sign-in. Everyone who can reach it shares the same data and settings. Keep the default loopback binding. See the [deployment guide](./docs/deployment_en.md) for remote access and backups.
@@ -34,7 +34,7 @@ docker compose up -d --build
 | Short-term Trading and Closing Selection | Track market sentiment and trade plans, screen and archive closing candidates from 14:30 on trading days, and review one year of historical win rates and T+1, T+3 and T+5 returns. |
 | Quant Data Management | Sync historical prices, valuation, financial reports, shareholders, classifications and minute bars, review coverage, gaps, automatic sync status and the next scheduled run, and retry sync jobs. |
 | My Portfolio | Add positions in batches, filter by account, refresh prices, check P&L and unusual moves, and set take-profit plans. |
-| Deep Research | Find A-share stocks and review company profiles, executives, shareholder transactions, events, valuation percentiles, and financial dashboards. Open Financial Analysis from the same page. |
+| Deep Research | Find A-share stocks and review company profiles, executives, shareholder transactions, events, valuation percentiles, and financial dashboards. Financial diagnostics support YTD, quarter and TTM without AI. AI Research offers four perspectives with citations. |
 | Ask Me | Ask follow-up questions, read streaming answers, stop or regenerate responses, and revisit conversations. |
 
 ![Closing selection results and subsequent performance with sample data](./public/previews/en-light-tail-selection.webp)

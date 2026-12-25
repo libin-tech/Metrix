@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "start": "node dist/server/main.js",
     "test": "node --import tsx --test tests/*.test.ts src/composables/*.test.ts",
+    "research:benchmark": "node --import tsx tests/researchBenchmark.ts",
     "check": "tsc --noEmit && tsc -p tsconfig.web.json"
   },
   "dependencies": {
@@ -19,6 +20,7 @@
     "lru-cache": "^11",
     "marked": "^18.0.3",
     "parse5": "^8.1.1",
+    "pdfjs-dist": "6.5.438",
     "ws": "^8",
     "zod": "^4"
   },

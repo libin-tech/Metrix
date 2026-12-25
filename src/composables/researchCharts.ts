@@ -1,6 +1,9 @@
+import { financialFields, difference, ratio, growth } from '../../shared/financialDiagnosis'
 import type { FinancialReport, ResearchSeriesPoint } from '../../shared/research'
 import { financialQuarter, offsetFinancialPeriod } from '../../shared/financialPeriods'
 import type { TooltipComponentOption } from 'echarts/components'
+
+export { financialFields, difference, ratio, growth }
 
 export type ResearchTooltipFormatter = Exclude<NonNullable<TooltipComponentOption['formatter']>, string>
 
@@ -42,20 +45,11 @@ export function percentiles(values: number[]) {
 
 export const financialPeriodNames: Record<string, string> = { '03-31': 'q1', '06-30': 'half', '09-30': 'q3', '12-31': 'annual' }
 
-export const financialFields = {
-  revenue: '营业收入', operatingCost: '营业成本', salesFee: '销售费用', managementFee: '管理费用',
-  researchFee: '研发费用', interest: '利息支出', operatingProfit: '营业利润', totalProfit: '利润总额',
-  incomeTax: '所得税费用', netProfit: '净利润', profit: '归母净利润', cashFlow: '经营现金流净额',
-  assets: '资产总计', currentAssets: '流动资产合计', nonCurrentAssets: '非流动资产合计',
-  debt: '负债合计', equity: '所有者权益合计',
-} as const
 export type FinancialField = keyof typeof financialFields
 export const operatingFees = ['salesFee', 'managementFee', 'researchFee'] as const
 
 export const financialValue = (report: FinancialReport | undefined, field: FinancialField) =>
   report?.values[financialFields[field]] ?? null
-
-export const difference = (a: number | null, b: number | null) => a == null || b == null ? null : a - b
 
 export function singleQuarterStatements(points: readonly ResearchSeriesPoint[]): ResearchSeriesPoint[] {
   const byDate = new Map(points.map((point) => [point.date, point]))
@@ -68,9 +62,6 @@ export function singleQuarterStatements(points: readonly ResearchSeriesPoint[]):
     return { ...point, values }
   })
 }
-
-export const ratio = (a: number | null, b: number | null) => a == null || b == null || b <= 0 ? null : a / b * 100
-export const growth = (a: number | null, b: number | null) => ratio(difference(a, b), b)
 
 export function financialFlow(report: FinancialReport | undefined, balance: boolean) {
   const value = (field: FinancialField) => financialValue(report, field)

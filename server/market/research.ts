@@ -1,3 +1,5 @@
+import type { FilingIssue } from '../../shared/researchBrief.js'
+import { scheduledDisclosure, industryIndicators, filingEvidence, quarterReport } from './filings.js'
 import { z } from 'zod'
 import { date, requireValue, type Route, type Row } from '../core.js'
 import { symbol, ticker } from './fuyao.js'
@@ -214,7 +216,7 @@ async function announcements(code: string): Promise<ResearchEvent[]> {
     stock_list: code.slice(0, 6), f_node: '0', s_node: '0',
   })
   const data = await json('https://np-anotice-stock.eastmoney.com/api/security/ann?' + query)
-  return items(data.data?.list).filter((row) => /^AN\d+$/.test(text(row.art_code))).map((row) => ({
+  return items(data.data?.list).filter((row) => /^AN\d+$/.test(text(row.art_code)) && (!row.codes || items(row.codes).some(item=>item.stock_code===code.slice(0,6)))).map((row) => ({
     id: row.art_code,
     title: text(row.title),
     date: day(row.notice_date),
@@ -302,7 +304,7 @@ async function recentNews(code: string): Promise<ResearchEvent[]> {
 export function registerResearch(route: Route, market: Market, db: Store) {
   const { fu } = market
   const cache = new ResearchCache(db.sql)
-  const snapshotVersions: Partial<Record<ResearchFeed, number>> = { holderCounts: 2, holderCountPrices: 3 }
+  const snapshotVersions: Partial<Record<ResearchFeed, number>> = { holderCounts: 2, holderCountPrices: 3, assetStructure: 3, profitabilityHistory: 4, cashFlows: 2 }
   const dailyKey = (feed: ResearchFeed, code: string) => {
     const version = snapshotVersions[feed]
     return version ? `${feed}:${code}:${version}` : `${feed}:${code}`
@@ -416,8 +418,36 @@ export function registerResearch(route: Route, market: Market, db: Store) {
     }
     return feeds[feed](code, period)
   })
-  return () => {
-    cache.invalidate('financials')
-    cache.invalidate('quote')
+  const quarter = async (code:string,period:string,refresh=false) => {
+    const events=await feeds.announcements(code,'').catch(()=>[])
+    const key='quarterReport:2:'+code+':'+period+':'+(events[0]?.id??'')
+    if(refresh)cache.evict(key)
+    return cache.load(key,()=>quarterReport(code,events,period),{accept:r=>!!r.items.length || !!r.table})
+  }
+  return {
+    quarter,
+    feeds,
+    schedule: (code: string, period: string) =>
+      cache.load('scheduledDisclosure:' + code + ':' + period + ':' + date(), () => scheduledDisclosure(code, period)),
+    indicators:(code:string,refresh:boolean)=>{
+      const key='industryIndicators:2:'+code
+      if(refresh)cache.evict(key)
+      return cache.load(key,()=>industryIndicators(code))
+    },
+    documents:async(code:string,period:string)=>{
+      const events=await feeds.announcements(code,'').catch(()=>[])
+      const key='filingEvidence:3:'+code+':'+period+':'+(events[0]?.id??'')
+      return cache.load(key,async()=>{
+        const issues:FilingIssue[]=[]
+        const current=period.endsWith('-09-30')?await quarter(code,period):undefined
+        const items=await filingEvidence(code,events,period,issues,current)
+        return {items,issues}
+      },{accept:({items,issues})=>!issues.length && items.some(item=>item.source==='filingExcerpt')&&items.some(item=>item.source==='announcementBody')})
+    },
+    evict: (feed: ResearchFeed, code: string) => cache.evict(dailyKey(feed, code)),
+    reset: () => {
+      cache.invalidate('financials')
+      cache.invalidate('quote')
+    },
   }
 }

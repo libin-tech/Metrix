@@ -18,12 +18,23 @@ const cashFields = {
   capitalExpenditure: 'CONSTRUCT_LONG_ASSET',
 }
 
+const borrowingFields = {
+  shortBorrowing: 'SHORT_LOAN',
+  longBorrowing: 'LONG_LOAN',
+  bondsPayable: 'BOND_PAYABLE',
+  shortBondsPayable: 'SHORT_BOND_PAYABLE',
+  leaseLiabilities: 'LEASE_LIAB',
+  currentNoncurrentDebt: 'NONCURRENT_LIAB_1YEAR',
+}
+
 const assetFields = {
+  ...borrowingFields,
   cashAssets: ['MONETARYFUNDS', 'CASH_DEPOSIT_PBC'],
   tradingAssets: ['TRADE_FINASSET', 'TRADE_FINASSET_NOTFVTPL'],
   receivables: ['ACCOUNTS_RECE', 'RECEIVABLES'],
   otherReceivables: 'TOTAL_OTHER_RECE',
   inventory: 'INVENTORY',
+  contractLiabilities: 'CONTRACT_LIAB',
   fixedAssets: 'FIXED_ASSET',
   constructionAssets: 'CIP',
   equityInvestments: 'LONG_EQUITY_INVEST',
@@ -33,6 +44,8 @@ const assetFields = {
   assets: 'TOTAL_ASSETS',
   currentAssets: 'TOTAL_CURRENT_ASSETS',
   nonCurrentAssets: 'TOTAL_NONCURRENT_ASSETS',
+  currentLiabilities: 'TOTAL_CURRENT_LIAB',
+  payables: 'ACCOUNTS_PAYABLE',
   debt: 'TOTAL_LIABILITIES',
   equity: 'TOTAL_EQUITY',
 }
@@ -47,8 +60,13 @@ const incomeFields = {
   researchFee: 'RESEARCH_EXPENSE',
   netProfit: 'NETPROFIT',
   profit: 'PARENT_NETPROFIT',
+  financeFee: 'FINANCE_EXPENSE',
+  totalProfit: 'TOTAL_PROFIT',
+  incomeTax: 'INCOME_TAX',
   operatingProfit: 'OPERATE_PROFIT',
   adjustedProfit: 'DEDUCT_PARENT_NETPROFIT',
+  netInterestIncome: 'INTEREST_NI',
+  creditLoss: 'CREDIT_IMPAIRMENT_LOSS',
 }
 
 const expenseFields = {
@@ -57,17 +75,8 @@ const expenseFields = {
   salesFee: incomeFields.salesFee,
   managementFee: incomeFields.managementFee,
   researchFee: incomeFields.researchFee,
-  financeFee: 'FINANCE_EXPENSE',
+  financeFee: incomeFields.financeFee,
   interestExpense: incomeFields.interestExpense,
-}
-
-const borrowingFields = {
-  shortBorrowing: 'SHORT_LOAN',
-  longBorrowing: 'LONG_LOAN',
-  bondsPayable: 'BOND_PAYABLE',
-  shortBondsPayable: 'SHORT_BOND_PAYABLE',
-  leaseLiabilities: 'LEASE_LIAB',
-  currentNoncurrentDebt: 'NONCURRENT_LIAB_1YEAR',
 }
 
 async function statementRows(name: string, code: string) {
@@ -98,9 +107,12 @@ async function statement(name: string, fields: Record<string, string | string[]>
     const values = Object.fromEntries(Object.entries(fields).map(([key, column]) => [
       key, fieldValue(row, column),
     ]))
+    // Some bank rows in GINCOME carry the two legs but omit the net line.
+    if (fields === incomeFields && values.netInterestIncome == null && Number.isFinite(row.INTEREST_INCOME) && Number.isFinite(row.INTEREST_EXPENSE))
+      values.netInterestIncome = row.INTEREST_INCOME - row.INTEREST_EXPENSE
     if (Object.values(values).every((value) => value == null)) continue
     seen.add(period)
-    results.push({ date: period, values })
+    results.push({ date: period, disclosed, values })
   }
   return results.sort((a, b) => a.date.localeCompare(b.date))
 }

@@ -105,3 +105,10 @@ GET /api/quant/holders/watch
 POST /api/quant/holders/watch
 DELETE /api/quant/holders/watch/:id
 GET /api/quant/short/news
+GET /api/research-diagnosis/:code
+GET /api/research-brief/:code
+POST /api/research-brief/:code
+GET /api/research-brief/:code/history
+GET /api/research-brief/:code/:version/journal
+PUT /api/research-brief/:code/:version/tracking
+POST /api/research-brief/:code/:version/questions
