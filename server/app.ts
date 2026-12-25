@@ -12,6 +12,7 @@ import { Market } from './market/market.js'
 import { registerResearch } from './market/research.js'
 import { Portfolio } from './portfolio.js'
 import { Models } from './ai/model.js'
+import { registerBrief } from './ai/researchBrief.js'
 import { Jobs } from './ai/jobs.js'
 import { Chat } from './ai/chat.js'
 import { Quant } from './quant/index.js'
@@ -61,10 +62,11 @@ export async function makeApp(dir = process.env.DATA_DIR || 'data', run = true) 
     db.sql.prepare('SELECT 1').get()
     return { status: 'ready', marketConfigured: fu.configured() }
   })
-  const resetResearchMarketData = registerResearch(route, market, db)
+  const research = registerResearch(route, market, db)
+  registerBrief(route, research, db, models)
   config.register(route, () => {
     market.reset()
-    resetResearchMarketData()
+    research.reset()
   })
   portfolio.register(route)
   market.register(app, route)

@@ -1,8 +1,10 @@
+import { zh as brief } from './researchBrief'
 import { zh as quant } from './quant'
 
 import { zhHelp as help } from './help'
 
 export default {
+  brief,
   quant,
   help,
   landing: {
@@ -41,7 +43,7 @@ export default {
       tailPerformance: '按当前保存策略回溯近一年收盘选股，对比全部入选股和最高分股票，查看不同统计区间下 T+1、T+3、T+5 的上涨概率、平均收益与有效样本数。',
       short: '观察涨跌家数、连板高度、炸板率、热点题材和短线候选，记录入场、止损、止盈与仓位。结合交易日志与风险纪律进行复盘。',
       deepResearch: '查询公司概况、主营构成、行业地位、股东和机构研报，结合个股 K 线、估值分位、成长性、盈利能力和现金流，形成对公司的整体认识。',
-      financialAnalysis: '分析近五年的利润表、资产负债表和现金流量表，按同期财报比较经营变化。配置 AI 模型后生成财报分析报告，支持回看与重新分析。',
+      financialAnalysis: '对照近五年累计、单季度与滚动十二个月数据，排查经营异常。结合行业、估值与公告生成可核对依据的 AI 研判。',
     },
     tools: {
       marketWorkbench: '查看个股分时、前复权日 K、历史估值区间、均线及最大回撤。',
@@ -77,7 +79,7 @@ export default {
         "factor-editor": "自定义选股条件，设置估值区间、排序方式及因子权重",
         "factor-filter": "多因子选股界面，运行精选策略并查看入围股票和综合得分",
         "factor-score": "综合得分明细，查看因子值、排名得分、权重和加权贡献",
-        "financial-analysis": "深度研判中的财报分析报告与财务指标对比",
+        "financial-analysis": "深度研判中的财务诊断、异常筛查和指标趋势",
         "holders-ranking": "聪明钱动向，按披露股东变化查看加减持和新进排行",
         "holders": "主力持仓查询，按报告期和股东类型查看十大流通股东汇总",
         "market-settings": "同花顺 Fuyao 行情配置，填写 API Key 并启用数据服务",
@@ -252,7 +254,6 @@ export default {
     "dashboard": "财务看板",
     "financialAnalysis": "财报分析",
     "ai": "AI 研判",
-    "aiEmpty": "AI 研判暂未开放",
     "companyInfo": "基础信息",
     "name": "名称",
     "industry": "行业",
@@ -776,15 +777,6 @@ export default {
     },
     services: '服务连接',
     management: '数据与账户',
-  },
-  financialAnalysis: {
-    start: '开始分析',
-    regenerate: '重新分析',
-    empty: '当前标的暂无财报分析。',
-    fetching: '正在查询近五年财报…',
-    analyzing: '正在分析财报…',
-    analysisFailed: '财报分析失败，请重试。',
-    refreshFailed: '暂时无法读取财报分析，请重试。',
   },
   stockBasic: {
     sync: '同步',

@@ -1,8 +1,10 @@
+import { en as brief } from './researchBrief'
 import { en as quant } from './quant'
 
 import { enHelp as help } from './help'
 
 export default {
+  brief,
   quant,
   help,
   landing: {
@@ -41,7 +43,7 @@ export default {
       tailPerformance: 'Replay the past year of closing selections with the saved strategy, compare all candidates with the highest-scoring stock, and review T+1, T+3 and T+5 win rates, average returns and valid samples across historical periods.',
       short: 'Review market breadth, limit-up ladders, failed breakouts, hot themes and candidates. Record entry prices, stop losses, take-profit targets and positions, then review trading journals and risk controls.',
       deepResearch: 'Explore company profiles, business composition, industry position, holders and institutional reports. Combine candles and valuation percentiles with growth, earnings quality and cash flow.',
-      financialAnalysis: 'Analyze five years of income statements, balance sheets and cash flows, comparing equivalent reporting periods. Enable an AI model to generate financial reports, revisit them or run a new analysis.',
+      financialAnalysis: 'Compare YTD, quarterly and trailing figures across five years. Investigate flags and generate AI research with industry, valuation and disclosure evidence.',
     },
     tools: {
       marketWorkbench: 'Review intraday prices, forward-adjusted candles, historical valuation ranges, averages and drawdown.',
@@ -77,7 +79,7 @@ export default {
         "factor-editor": "Custom selection conditions with valuation ranges, sorting and factor weights",
         "factor-filter": "Multi-factor screening with a selected preset, matching stocks and combined scores",
         "factor-score": "Combined score detail with factor values, rank scores, weights and weighted contributions",
-        "financial-analysis": "Financial analysis report and financial indicator comparisons in Deep Research",
+        "financial-analysis": "Financial diagnostics, flags and trends in Deep Research",
         "holders-ranking": "Smart Money rankings for increasing, new and decreasing disclosed holdings",
         "holders": "Major holder lookup with reporting period, holder type and free-float holder summaries",
         "market-settings": "THS Fuyao market data configuration with API key and activation switch",
@@ -252,7 +254,6 @@ export default {
     "dashboard": "Financial Dashboard",
     "financialAnalysis": "Financial Analysis",
     "ai": "AI Research",
-    "aiEmpty": "AI research is reserved for a future update",
     "companyInfo": "Company Profile",
     "name": "Name",
     "industry": "Industry",
@@ -776,15 +777,6 @@ export default {
     },
     services: 'Connections',
     management: 'Data and accounts',
-  },
-  financialAnalysis: {
-    start: 'Analyze financials',
-    regenerate: 'Analyze again',
-    empty: 'No financial analysis is available for this stock yet.',
-    fetching: 'Retrieving five years of reports…',
-    analyzing: 'Analyzing financial statements…',
-    analysisFailed: 'Could not analyze the financial statements. Please retry.',
-    refreshFailed: 'Could not load the financial analysis. Please retry.',
   },
   stockBasic: {
     sync: 'Sync',

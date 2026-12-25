@@ -8,12 +8,14 @@ interface CacheOptions<T> {
 
 export class ResearchCache {
   private readonly pending = new Map<string, Promise<unknown>>()
+  private readonly deleteKey: StatementSync
   private readonly read: StatementSync
   private readonly write: StatementSync
   private readonly removeExpired: StatementSync
   private readonly removeFeed: StatementSync
 
   constructor(db: DatabaseSync) {
+    this.deleteKey = db.prepare('DELETE FROM research_cache WHERE key=?')
     this.read = db.prepare('SELECT value, expires_at FROM research_cache WHERE key=? AND expires_at>?')
     this.write = db.prepare(`
       INSERT INTO research_cache(key,value,expires_at) VALUES(?,?,?)
@@ -47,6 +49,11 @@ export class ResearchCache {
     })
     this.pending.set(key, request)
     return request
+  }
+
+  evict(key: string) {
+    this.pending.delete(key)
+    this.deleteKey.run(key)
   }
 
   invalidate(feed: string) {

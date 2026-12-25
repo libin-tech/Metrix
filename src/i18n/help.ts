@@ -27,7 +27,7 @@ const zhArticles: Record<HelpArticleId, HelpArticleContent> = {
       {heading: '首次配置', steps: [
         '进入设置 → 行情数据，添加同花顺 Fuyao API Key，启用并保存。',
         '打开标的数据，确认 A 股列表已完成同步。进入行情工作台，搜索股票代码或公司名称。',
-        '如果需要问一问或财报分析，在 AI 模型设置中添加并启用兼容 OpenAI Chat Completions 或 Anthropic Messages 的模型。',
+        '如果需要问一问、AI 财报解读或 AI 研判，在 AI 模型设置中添加并启用兼容 OpenAI Chat Completions 或 Anthropic Messages 的模型。',
         '使用量化分析前，进入量化数据管理，按照策略需要同步历史数据并检查覆盖区间。启用自动日线同步前先完成日线初始化。',
       ]},
       {heading: '选择适合的研究入口', paragraphs: [
@@ -334,9 +334,15 @@ const zhArticles: Record<HelpArticleId, HelpArticleContent> = {
         '从左侧目录查看公司概览、主营构成、行业地位、股东变动和估值分位。',
         '切换到财务分析，比较收入、利润、费用、现金流和资产结构的同期数据。',
       ]},
+      {heading: '估值与版本复盘', paragraphs: [
+        '展开情景估值，调整增长、利润率和倍数。默认在本地计算，勾选纳入研判后，生成时会将本次假设与测算一并提交模型。',
+        '五维研判区分趋势、质量、估值、风险和研究优先级，独立展示证据置信度。跟踪条件按到期报告期与去年同期核验。相同报告期优先显示变化，可展开完整研判。模型耗时和用量包括自动重试。',
+        '每次成功生成都会建立新版本。切换研判历史，查看当时的财务快照和结论。在跟踪清单中记录验证结果，备注不会发给模型。',
+        '基于本版报告追问会发送该版证据、问题和最近五轮对话。若需了解新披露，请返回最新版本、更新数据并重新生成。',
+      ]},
       {heading: '生成与复查报告', paragraphs: [
-        '启用行情数据与 AI 模型后，进入财报分析，点击开始分析。系统获取近五年的合并财务报表。已生成报告会保留，可重新分析更新。',
-        '将报告中的结论与原始财务指标、最新公告核对，重点关注利润与现金流是否一致、负债变化以及非经常性因素。',
+        '财报分析无需模型。切换累计、单季度或滚动十二个月，展开异常查看触发值，在底部核对报表来源。在经营增长、盈利质量和资本回报中查看变动归因。解读最新财报始终以最新一期为准。',
+        '在 AI 研判中选择综合、价值、成长或风险视角。更新数据只刷新资料，点击生成才会调用已启用的模型。展开章节依据，查看行业指标、公告正文节选及定期报告摘录。研报仅提供标题。主要数据按口径自动填入。综合视角会复核与财务证据明显相悖的初判。初稿纠错和独立复核各最多追加一次请求。重点研究可同时伴随高风险，待复核报告不计入已确认的重点研究。按跟踪项所列基线、方向和报告期复核。',
       ]},
     ],
   },
@@ -475,7 +481,7 @@ const enArticles: Record<HelpArticleId, HelpArticleContent> = {
       {heading: 'Initial configuration', steps: [
         'Open Settings → Market data. Add your THS Fuyao API key, enable the provider and save.',
         'Check that the instrument list has synced. Open the Market Workbench and search for a stock code or company name.',
-        'To use Ask Me or financial analysis, enable a model compatible with OpenAI Chat Completions or Anthropic Messages in AI model settings.',
+        'To use Ask Me, AI filing interpretation or AI Research, enable a model compatible with OpenAI Chat Completions or Anthropic Messages in AI model settings.',
         'Before quantitative research, open Quant data management, sync the necessary history, and check coverage.',
       ]},
       {heading: 'Choose a research tool', paragraphs: [
@@ -782,9 +788,15 @@ const enArticles: Record<HelpArticleId, HelpArticleContent> = {
         'Use the sidebar to explore company overview, business composition, industry position, shareholder changes and valuation percentiles.',
         'Open Financial Analysis to compare revenue, profits, expenses, cash flow and asset structure across matching reporting periods.',
       ]},
+      {heading: 'Valuation and review', paragraphs: [
+        'Adjust growth, margins and multiples in Scenario valuation. Calculations run locally. Select Include assumptions to send them to the active model with your next report.',
+        'The screen separates trend, quality, valuation, risk, research priority and evidence confidence. High risk can coexist with high priority. Reports pending review are excluded from confirmed priorities. Checkpoints use year-ago comparisons at the review date. Same-period reports show changes first. Expand for the full report. Model time and usage include retries.',
+        'Each successful report creates a version. Inspect the financial snapshot in Report history. Record verification outcomes in the checklist. Notes stay local.',
+        'Follow-ups use the selected version, its evidence, your question and up to five earlier turns. Return to the latest version and regenerate to incorporate new disclosures.',
+      ]},
       {heading: 'Generate and revisit reports', paragraphs: [
-        'After configuring market data and an AI model, open Financial Statement Analysis and start a report. The system retrieves consolidated statements for the past five years. Saved reports can be regenerated.',
-        'Check report conclusions against underlying metrics and recent disclosures. Examine whether profits and cash flow are consistent, changes in leverage and non-recurring items.',
+        'Financial Analysis works without a model. Switch between YTD, quarter and TTM. Expand flags and inspect statement sources. Inspect the drivers of earnings, cash flow and ROE changes. AI interpretation always uses the latest filing.',
+        'Select a lens in AI Research. Refresh data reloads sources. Generate calls the active model. Expand evidence to inspect industry metrics, disclosure excerpts and research headlines. Checks use frozen baselines and review periods. Overview can recheck a judgment that conflicts with financial evidence. Correction and independent review each allow one additional call.',
       ]},
     ],
   },

@@ -1,3 +1,4 @@
+import type { GenerationStats } from '../shared/researchBrief.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { DatabaseSync } from 'node:sqlite'
 import { z, ZodError } from 'zod'
@@ -37,6 +38,12 @@ function logLevel(status: number | null, message?: string | null): LogLevel {
 }
 
 export class Logs {
+  private generations = new WeakMap<FastifyRequest, GenerationStats>()
+  generation(request: FastifyRequest) {
+    const stats: GenerationStats = { attempts: 0, inputChars: 0, tokens: 0, elapsedMs: 0, failures: [] }
+    this.generations.set(request, stats)
+    return stats
+  }
   private failures = new WeakMap<FastifyRequest, string>()
   private readonly insert
   private readonly prune
@@ -92,7 +99,9 @@ export class Logs {
 
   request(request: FastifyRequest, status: number, elapsedMs: number | null = null) {
     if (!request.url.startsWith('/api/') || request.routeOptions.url === '/api/logs') return
-    const message = this.failures.get(request)
+    const model = this.generations.get(request)
+    const usage = model && model.attempts ? JSON.stringify(model) : undefined
+    const message = [this.failures.get(request), usage].filter(Boolean).join(' · ') || undefined
     const level = logLevel(status, message)
     const route = request.routeOptions.url
     this.write({

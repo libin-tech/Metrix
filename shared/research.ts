@@ -197,6 +197,7 @@ export interface ResearchSnapshot<T> {
 }
 
 export interface ResearchSeriesPoint {
+  disclosed?: string
   date: string
   values: Record<string, number | null>
   caption?: string

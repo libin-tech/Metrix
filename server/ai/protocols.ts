@@ -5,6 +5,7 @@ import type { ModelConfig } from '../config.js'
 export type Message = { role: 'user' | 'assistant' | 'system'; content: string }
 export type Generation = {
   reasoningEffort?: 'low'
+  research?: boolean
   model?: ModelConfig
   signal?: AbortSignal
   delta?: (text: string) => void
@@ -128,7 +129,9 @@ export async function generate(model: ModelConfig, messages: Message[], options:
     model: model.modelName,
     reasoning_effort:
       model.modelType === 'OPENAI' &&
-      /^doubao-seed-2-2-turbo-/.test(model.modelName) &&
+      (/^doubao-seed-2-2-turbo-/.test(model.modelName) ||
+        (options.research &&
+          ['deepseek-v4-flash-ga-260731', 'deepseek-v4-1-flash-economy-261214'].includes(model.modelName))) &&
       new URL(endpoint).hostname === 'ark.cn-beijing.volces.com'
         ? options.reasoningEffort
         : undefined,
@@ -139,11 +142,15 @@ export async function generate(model: ModelConfig, messages: Message[], options:
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
   let result: Result
   try {
-    const response = await remote(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...adapter.headers(model) },
-      body,
-    }, signal)
+    const response = await remote(
+      endpoint,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...adapter.headers(model) },
+        body,
+      },
+      signal,
+    )
     requireValue(response.body, '模型响应为空', 502)
     result = options.delta
       ? await readStream(response.body, model.modelType, options.delta)

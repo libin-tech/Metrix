@@ -56,7 +56,7 @@
     </section>
 
     <div v-if="stock" class="research-layout">
-      <nav class="directory" :aria-label="t('deepResearch.directory')">
+      <nav ref="directory" class="directory" :aria-label="t('deepResearch.directory')">
         <RouterLink v-for="item in sections" :key="item"
           :to="{ query: { ...route.query, section: item === 'overview' ? undefined : item } }" custom
           v-slot="{ href, navigate }">
@@ -75,8 +75,7 @@
         </header>
         <div ref="sectionBody" class="workspace-viewport-scroll" role="region"
           aria-labelledby="research-section-title" tabindex="0">
-          <div v-if="section === 'ai'" class="start-state">{{ t('deepResearch.aiEmpty') }}</div>
-          <FinancialAnalysis v-else-if="section === 'financialAnalysis'" :key="code" :stock-code="code" />
+          <FinancialAnalysis v-if="section === 'financialAnalysis' || section === 'ai'" :key="section + code" :stock-code="code" :full="section === 'ai'" />
           <ResearchFinancialBreakdown v-else-if="section === 'cashFlows' || section === 'assetStructure'"
             :key="section + code" :mode="section === 'cashFlows' ? 'cash' : 'assets'" :code="code" />
           <component v-else :is="panelBySection[section]" :key="section + code" :code="code" />
@@ -166,6 +165,8 @@ watch(recent, () => {
 const stock = ref<ResearchStock>()
 const code = computed(() => stock.value?.stockCode ?? '')
 const sectionBody = ref<HTMLDivElement>()
+const directory = ref<HTMLElement>()
+watch([directory,section],()=>directory.value?.querySelector('[aria-current="page"]')?.scrollIntoView({block:'nearest',inline:'nearest'}),{flush:'post'})
 watch([section, code], () => sectionBody.value?.scrollTo(0, 0), { flush: 'post' })
 const query = ref('')
 const searchInput = ref<{ focus(): void }>()
@@ -371,7 +372,6 @@ onUnmounted(cancelSearch)
 .research-panel .workspace-viewport-scroll { padding: clamp(12px, 2vw, 25px); }
 .instrument { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 3px; }
 .instrument strong { font-size: 1.5rem; }
-.start-state { display: grid; min-height: 200px; align-content: center; justify-items: center; gap: 10px; color: var(--workspace-muted); text-align: center; }
 @media (max-width: 48rem) {
   .research-search { grid-template-columns: minmax(0, 1fr); }
   .recent { border-inline-start: 0; padding-inline-start: 0; }

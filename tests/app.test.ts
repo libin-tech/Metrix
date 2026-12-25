@@ -35,7 +35,7 @@ const fixture = async (t: TestContext) => {
 test('all existing HTTP routes plus WebSocket and same-origin restriction', async (t) => {
   const { app } = await fixture(t)
   const paths = readFileSync('tests/endpoints.txt', 'utf8').trim().split('\n')
-  assert.equal(new Set(paths).size, 107)
+  assert.equal(new Set(paths).size, 114)
   for (const entry of paths) {
     const [method, url] = entry.split(' ')
     assert(app.hasRoute({ method: method as HTTPMethods, url }), entry)
@@ -1943,4 +1943,94 @@ test('dividend ability and the events timeline reuse the full SQLite dividend hi
   await restart()
   assert.deepEqual((await feed('dividendHistory', 'only')).data, history)
   assert.equal(fetches.mock.callCount(), 2)
+})
+
+test('diagnosis works without AI, generated briefs retain valid evidence by stock, language and lens after failure', async t => {
+  const {call,db,models,market,restart}=await fixture(t)
+  const code=exampleStock.tsCode
+  const period='2025-12-31'
+  t.mock.method(Date,'now',()=>midnight('2026-12-17'))
+  const source=t.mock.method(market.fu,'statement',async()=>({item:[{...statement(period,'2026-03-01'),operating_income:1000}]}))
+  const upstream=t.mock.method(globalThis,'fetch',async()=>{throw Error('Unavailable')})
+  db.save('industry',{[code]:{name:'银行'}})
+  const diagnosis='research-diagnosis/'+code
+  const path='research-brief/'+code
+  const params={perspective:'balanced',locale:'zh-CN'}
+  const lookup=()=>call('GET',path+'?perspective=balanced&locale=zh-CN')
+  const read=await call('GET',diagnosis)
+  assert.equal(read.data.diagnosis.sector,'financial')
+  assert.equal(read.data.diagnosis.periods[0].values.revenue,1000)
+  assert.ok(read.data.diagnosis.missing.includes('cashFlows'))
+  assert.equal(source.mock.callCount(),3)
+  assert.equal((await call('GET',diagnosis+'?refresh=1')).code,200)
+  assert.equal(source.mock.callCount(),6)
+  assert.ok(upstream.mock.callCount()>0)
+  assert.equal((await call('POST',path,params)).code,409)
+  t.mock.method(models,'current',()=>({modelName:'fixture'}))
+  const chapters=['summary','business','competition','financial','valuation','scenarios','risks','tracking']
+  const content=JSON.stringify({conclusion:'insufficient',sections:chapters.map(chapter=>({chapter,text:'缺少行业数据',refs:['cumulative'+period]}))})
+  const model=t.mock.method(models,'run',async()=>({content}))
+  const report=await call('POST',path,params)
+  assert.equal(report.code,200)
+  assert.equal(report.data.evidence[0].values.revenue,1000)
+  assert.equal(report.data.model,'fixture')
+  assert.equal((await call('GET',path+'?perspective=balanced&locale=en')).data,null)
+  assert.equal((await call('GET',path+'?perspective=risk&locale=zh-CN')).data,null)
+  model.mock.mockImplementationOnce(async()=>({content:'{}'}))
+  assert.equal((await call('POST',path,params)).code,502)
+  assert.deepEqual((await lookup()).data,report.data)
+  assert.equal((await call('POST',path,{...params,perspective:'fake'})).code,400)
+  await restart()
+  assert.deepEqual((await lookup()).data,report.data)
+})
+
+test('report history survives restarts, isolates versions and answers from the selected snapshot',async t=>{
+  const {db,call,restart}=await fixture(t)
+  t.mock.method(Date,'now',()=>midnight('2026-12-17'))
+  const code=exampleStock.tsCode
+  const path='research-brief/'+code
+  const query='?locale=zh-CN&perspective=balanced'
+  const params={locale:'zh-CN',perspective:'balanced'}
+  const period='2025-12-31'
+  const evidenceId='cumulative'+period
+  const chapters=['summary','business','competition','financial','valuation','scenarios','risks','tracking']
+  const result={conclusion:'monitor',sections:chapters.map(chapter=>({chapter,text:chapter==='tracking'?'A\nB':'original',refs:[evidenceId]}))}
+  db.save('research-brief:'+code+':zh-CN:balanced',{...result,created:'2026-04-01',model:'old',sources:[{date:period,values:{revenue:200}}],context:{valuations:[]},period,perspective:'balanced',evidence:[{id:evidenceId,source:'cumulative',date:period,values:{revenue:200}}]})
+  const ctx=await restart()
+  t.mock.method(globalThis,'fetch',async()=>{throw Error('offline')})
+  t.mock.method(ctx.market.fu,'statement',async()=>({item:[{...statement(period,'2026-03-19'),operating_income:300}]}))
+  t.mock.method(ctx.models,'current',()=>({modelName:'fixture'}))
+  let asked=''
+  t.mock.method(ctx.models,'run',async(messages:{content:string}[])=>{
+    const input=JSON.parse(messages[1].content)
+    if(input.question){
+      asked=messages[1].content
+      return {content:JSON.stringify({answer:'from old version',refs:[input.question==='bad'?'invalid':evidenceId]})}
+    }
+    assert.equal(input.review.previous.values.revenue,200)
+    assert.equal(input.review.current.values.revenue,300)
+    return {content:JSON.stringify({...result,changes:'restatement'})}
+  })
+  const old=(await call('GET',path+query)).data
+  assert.ok(old.version)
+  const submitted=(await call('POST',path,params)).data
+  assert.ok(submitted.version>old.version)
+  assert.equal(submitted.review.changes,'restatement')
+  const history=await call('GET',path+'/history'+query)
+  assert.deepEqual(history.data.map((item:{version:number})=>item.version),[submitted.version,old.version])
+  const oldPath=path+'/'+old.version
+  assert.equal((await call('GET',path+query+'&version='+old.version)).data.model,'old')
+  assert.equal((await call('GET',oldPath+'/journal'+query.replace('balanced','risk'))).code,404)
+  assert.equal((await call('GET',oldPath.replace(code,'000001.SZ')+'/journal'+query)).code,404)
+  const edit=await call('PUT',oldPath+'/tracking',{...params,index:1,state:'confirmed',note:'verified'})
+  assert.equal(edit.data.tasks[1].state,'confirmed')
+  assert.equal((await call('POST',oldPath+'/questions',{...params,question:'bad'})).code,502)
+  const question=await call('POST',oldPath+'/questions',{...params,question:'why?'})
+  assert.equal(question.data.questions.length,1)
+  assert.equal(JSON.parse(asked).evidence[0].values.revenue,200)
+  assert.ok(!asked.includes('verified'))
+  assert.equal((await call('GET',path+'/'+submitted.version+'/journal'+query)).data.questions.length,0)
+  await restart()
+  assert.deepEqual((await call('GET',oldPath+'/journal'+query)).data,question.data)
+  assert.equal((await call('GET',path+'/history'+query)).data.length,2)
 })

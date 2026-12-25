@@ -64,6 +64,26 @@ async function industryMembers(board: string, signal: AbortSignal) {
   throw Error('行业成分股分页未完成')
 }
 
+// A board directory can supply membership when the quote endpoint is unavailable.
+// Keep market caps and the quote date empty, since this source provides neither.
+async function directoryMembers(board:string,level:number,signal:AbortSignal){
+ const column='BOARD_CODE_BK_'+level+'LEVEL'
+ const members=new Map<string,Row>()
+ for(let page=1;page<=20;page++){
+   const rows=await report('RPT_F10_ORG_BASICINFO',{
+    ...hsf10,columns:'SECUCODE,SECURITY_NAME_ABBR,'+column,filter:'('+column+'="'+board+'")',
+    sortColumns:'SECUCODE',sortTypes:'1',pageSize:100,pageNumber:String(page),
+   },signal)
+   for(const row of rows){
+    const code=String(row.SECUCODE)
+    if(row[column]!==board||!/^([036]\d{5}\.(SH|SZ)|[489]\d{5}\.BJ)$/.test(code))continue
+    members.set(code,{f12:code.slice(0,6),f13:code.endsWith('.SH')?1:0,f14:row.SECURITY_NAME_ABBR})
+   }
+   if(rows.length<100)return [...members.values()]
+ }
+ throw Error('行业分类目录分页未完成')
+}
+
 function disclosedPeriod(row: Row, today: string) {
   const period = day(row.REPORT_DATE)
   const notice = day(row.NOTICE_DATE)
@@ -145,7 +165,7 @@ export async function industryPosition(code: string): Promise<IndustryPosition |
   const signal = AbortSignal.timeout(60000)
   const today = date()
   const [members, latest] = await Promise.all([
-    industryMembers(industry.board, signal),
+    industryMembers(industry.board, signal).catch(()=>directoryMembers(industry.board,industry.classification.length,signal)),
     report(indicatorReport, {
       ...hsf10, columns: indicatorFields, sortColumns: 'REPORT_DATE', pageSize: 8, filter: `(SECUCODE="${code}")`,
     }, signal),
