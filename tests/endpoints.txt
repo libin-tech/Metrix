@@ -7,6 +7,12 @@ DELETE /api/ai-model/:id
 POST /api/ai-model/test
 POST /api/chat/session
 GET /api/chat/sessions
+PUT /api/chat/session/:id
+GET /api/chat/research
+POST /api/chat/research
+GET /api/chat/research/:id
+DELETE /api/chat/research/:id
+PUT /api/chat/research/:id/tracking
 DELETE /api/chat/session/:id
 POST /api/chat/sessions/delete
 GET /api/chat/session/:id/messages
@@ -74,6 +80,7 @@ GET /api/quant/price-diff
 GET /api/quant/wyckoff
 GET /api/quant/backtest
 POST /api/quant/backtest
+POST /api/quant/backtest/batch
 GET /api/quant/backtest/:id
 POST /api/quant/backtest/:id/cancel
 POST /api/quant/backtest/:id/retry

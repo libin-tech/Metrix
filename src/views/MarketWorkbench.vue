@@ -25,6 +25,7 @@
       <section v-if="overview" class="quote-overview" :aria-label="$t('marketWorkbench.quoteOverview')">
         <div class="instrument-identity">
           <h2 :title="overview.instrument.name">{{ overview.instrument.name }}</h2><span>{{ overview.instrument.thscode }}</span>
+          <AskChatButton compact :draft="{ question: t('chat.prompts.market', { stock: overview.instrument.name + ' (' + overview.instrument.thscode + ')', days: rangeCount }) }" />
           <small>{{ overview.dataTime || $t('marketWorkbench.timeUnavailable') }}</small>
         </div>
         <div class="latest-price"><span>{{ $t('marketWorkbench.latestPrice') }}</span><strong>{{ formatPrice(overview.quote.lastPrice) }}</strong><em :class="changeClass(overview.quote.changePct)">{{ signedPercent(overview.quote.changePct) }}</em></div>
@@ -129,6 +130,7 @@
 </template>
 
 <script setup lang="ts">
+import AskChatButton from '../components/AskChatButton.vue'
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {useI18n} from 'vue-i18n'
 import {useRoute} from 'vue-router'

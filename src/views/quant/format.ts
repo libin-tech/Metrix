@@ -1,3 +1,4 @@
+import { defaultStrategy, type BacktestParams } from '../../../shared/quant.ts'
 export const fmt = (value: unknown, digits = 2) =>
   value == null || value === ''
     ? '—'
@@ -29,3 +30,21 @@ export const stockCodes = (input: string) =>
     .split(/[，,\s]+/)
     .map((s) => s.trim().toUpperCase())
     .filter(Boolean)
+
+export const defaultBacktest = (strategy = defaultStrategy(), years = 1): BacktestParams => ({
+  strategy,
+  start: yearsAgo(years),
+  end: today(),
+  initialCash: 100000,
+  benchmark: '000300.SH',
+  rebalanceDays: 5,
+  holdingDays: 20,
+  maxPositions: 10,
+  allocation: 'equal',
+  commission: 0.03,
+  stampDuty: 0.05,
+  slippage: 0.1,
+  stopLoss: 0,
+  takeProfit: 0,
+  maxWeight: 20,
+})

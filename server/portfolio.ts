@@ -94,6 +94,7 @@ export class Portfolio {
         }
         return {
           ...h,
+          marketValue: price ? money(current) : null,
           stockCode: h.stockCode,
           stockName: h.stockName,
           brokerName: a.brokerName,

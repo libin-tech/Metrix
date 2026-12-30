@@ -107,7 +107,7 @@ export class Market {
     requireValue(q, '报价缺失', 502)
     const data = bars(history.item, 252)
     const stock = this.fu.basics().find((r) => r.tsCode === code)
-    const industry = this.db.read('industry')?.[code]
+    const industry = this.rotation.industry(code)
     return {
       instrument: {
         thscode: code,

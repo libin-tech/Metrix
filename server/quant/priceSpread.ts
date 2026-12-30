@@ -51,6 +51,21 @@ export function summarizeSpread(values: number[]): SpreadStatistics {
   }
 }
 
+// Use consecutive common closes so both returns span the same interval, even across suspensions.
+export function spreadCorrelation(points: readonly SpreadPoint[]) {
+  if (points.length < 4) return null
+  const returns = (key: 'priceA' | 'priceB') =>
+    points.slice(1).map((point, i) => point[key] / points[i][key] - 1)
+  const a = returns('priceA')
+  const b = returns('priceB')
+  const x = summarizeSpread(a)
+  const y = summarizeSpread(b)
+  if (!x.standardDeviation || !y.standardDeviation) return null
+  const covariance = a.reduce((sum, n, i) => sum + (n - x.mean!) * (b[i] - y.mean!), 0) / (a.length - 1)
+  const r = covariance / (x.standardDeviation * y.standardDeviation)
+  return Number.isFinite(r) ? Math.max(-1, Math.min(1, r)) : null
+}
+
 export function calculateSpread(
   barsA: readonly DailyBar[],
   barsB: readonly DailyBar[],

@@ -912,6 +912,17 @@ test('quant warehouse, strategy persistence, dated fundamentals and T+1 backtest
   ])
   assert.equal((await quant.repository.factorRows(makeDate(30)))[0].values.roe, undefined)
   assert.equal((await quant.repository.factorRows(makeDate(31)))[0].values.roe, 15)
+  const fields = ['roe', 'isSt', 'pe', 'marketCap', 'changePct', 'amount', 'close', 'industry']
+  const valuesFor = async (day: number, fields: string[], selectedOnly: boolean) =>
+    (await quant.repository.factorRows(makeDate(day), [code], fields, selectedOnly))[0].values
+  for (const day of [30, 31]) {
+    const full = await valuesFor(day, fields, false)
+    const selected = await valuesFor(day, fields, true)
+    for (const key of fields) assert.equal(selected[key], full[key], key)
+    assert.equal(selected.ma20, undefined)
+    const rolling = await valuesFor(day, [...fields, 'ma20'], true)
+    assert.equal(rolling.ma20, full.ma20)
+  }
   const strategy = {
     ...defaultStrategy(),
     name: 'Quality',
@@ -1031,6 +1042,13 @@ test('backtest credits cash dividends without creating fractional stock holdings
   assert.equal(sell.shares, buy.shares)
   assert(Number.isInteger(sell.shares))
   assert(result.equity[2].value > result.equity[1].value - 20)
+  // A new lot opens on the sale date. Include its marked P&L, as well as the dividend on the original lot.
+  const reopened=result.trades.at(-1)!
+  assert.equal(reopened.side,'buy')
+  assert.equal(result.attribution!.stocks[0].profit,Number((sell.profit! + result.holdings[0].value-reopened.price*reopened.shares-reopened.fee).toFixed(2)))
+  assert.equal(result.attribution!.stocks[0].profit,Number((result.equity.at(-1)!.value-10000).toFixed(2)))
+  assert.equal(result.attribution!.timing,null)
+  assert.equal(result.attribution!.fees,buy.fee+sell.fee+reopened.fee)
 })
 test('backtest uses the revised main-board risk warning limit on its effective date', async (t) => {
   const { quant } = await fixture(t),
@@ -1522,6 +1540,7 @@ test('asynchronous backtests persist report details outside the business record'
   }
   assert.equal(row.status, 'completed')
   assert(row.result.equity.length)
+  assert.equal(row.incompleteDays, row.result.missingDates.length)
   assert.equal(db.get('quant-backtest', id).result, undefined)
   assert.equal((await app.inject({ method: 'DELETE', url: '/api/quant/backtest/' + id })).statusCode, 200)
   assert.equal(await quant.repository.backtestResult(id), null)
@@ -2039,4 +2058,48 @@ test('historical tail performance replays closing selections, fills missing minu
   assert.equal(retained.json().data.intradayTrendMax, 0.5)
   assert.equal(retained.json().data.vwapPremiumMax, 3)
   assert.equal(supplement.mock.callCount(), 3)
+})
+
+test('daily attribution reconciles unsold losses and signal coverage without using future classifications', async t=>{
+  const {quant}=await fixture(t)
+  const code='600519.SH'
+  const bars=[10,10,11,10,9].map((close,i)=>({...bar(code,i+1,close),pe:i===3?null:12}))
+  await quant.repository.saveDaily(bars)
+  await quant.repository.saveBenchmark('000300.SH',bars.map((b,i)=>({date:b.date,close:100+i})))
+  const result=await new Backtest(quant.repository,quant.tail).run({
+    strategy:{...defaultStrategy(),name:'Open',sort:{factor:'pe',direction:'asc'},codes:[code]},
+    start:makeDate(1),end:makeDate(5),initialCash:100000,benchmark:'000300.SH',rebalanceDays:1,holdingDays:10,
+    maxPositions:1,allocation:'equal',commission:0.03,stampDuty:0.05,slippage:0.1,stopLoss:0,takeProfit:0,maxWeight:100,
+  },new AbortController().signal,()=>{})
+  const a=result.attribution!
+  assert.equal(result.holdings.length,1)
+  assert.equal(a.stocks[0].profit, Number((result.equity.at(-1)!.value-100000).toFixed(2)))
+  assert.equal(a.industries[0].code,'')
+  assert.equal(a.industries[0].profit,a.stocks[0].profit)
+  assert.equal(a.losses[0].profit, Number((result.equity[4].value-result.equity[2].value).toFixed(2)))
+  assert.ok(a.fees>0 && a.slippage>0 && a.timing!<0)
+  assert.equal(a.quality[0].execution,makeDate(2))
+  assert.equal(a.quality[3].missing.pe,1)
+  assert.equal(a.quality[3].evaluated,0)
+  assert.equal(a.quality.at(-1)!.execution,null)
+})
+
+test('batch requires explicit confirmation, exact count and valid distinct parameters before any enqueue',async t=>{
+  const {app,quant}=await fixture(t)
+  const bars=Array.from({length:6},(_,i)=>bar('600519.SH',i+1,10))
+  await quant.repository.saveDaily(bars)
+  await quant.repository.saveBenchmark('000300.SH',bars.map(b=>({date:b.date,close:100})))
+  const run={strategy:{...defaultStrategy(),name:'validated'},start:makeDate(1),end:makeDate(6),initialCash:100000,benchmark:'000300.SH',rebalanceDays:1,holdingDays:2,maxPositions:1,allocation:'equal',commission:0.03,stampDuty:0.05,slippage:0,stopLoss:0,takeProfit:0,maxWeight:100}
+  const submit=(payload:object)=>app.inject({method:'POST',url:'/api/quant/backtest/batch',payload})
+  const request={confirmed:true,count:2,runs:[run,{...run,holdingDays:3}]}
+  for(const edits of [{confirmed:false},{count:3},{runs:[run,{...run,variant:'alias'}]},{runs:[run,{...run,holdingDays:0}]}]){
+    const res=await submit({...request,...edits})
+    assert.equal(res.json().code,400)
+    assert.equal(quant.tasks.list('backtest').length,0)
+  }
+  const response=await submit(request)
+  assert.equal(response.statusCode,200,response.body)
+  assert.equal(response.json().data.length,2)
+  for(let i=0;i<150 && quant.tasks.list('backtest').some(r=>['running','queued'].includes(r.status));i++)await new Promise(resolve=>setTimeout(resolve,20))
+  assert.ok(quant.tasks.list('backtest').every(r=>r.status==='completed'))
 })

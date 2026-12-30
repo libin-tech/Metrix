@@ -1,3 +1,4 @@
+import type { ChatQuery, ChatAttachment, ChatSelection, ChatResearch, TrackAction, ResearchTracking } from '../../shared/chat'
 import type { Journal, Observation, Revision } from '../../shared/briefReview'
 import type { Assumptions } from '../../shared/researchModels'
 import type { BriefContext, Perspective, SavedBrief } from '../../shared/researchBrief'
@@ -112,6 +113,14 @@ export const refreshPortfolioPrices = () => service.post('/portfolio/holdings/re
 export const pollRefreshedPrices = (ids: number[]) => service.post('/portfolio/holdings/poll-refreshed', ids)
 
 export const createChatSession = (data: object) => service.post('/chat/session', data)
+export const listChatResearch = () => service.get<ChatResearch[]>('/chat/research')
+export const saveChatResearch = (messageId: number, revision: string) => service.post<ChatResearch>('/chat/research', {messageId, revision})
+export const getChatResearch = (id: number) => service.get('/chat/research/' + id)
+export const trackChatResearch = (id: number, action: TrackAction) =>
+  service.put<ResearchTracking>('/chat/research/' + id + '/tracking', { action }, { timeout: 130000 })
+export const deleteChatResearch = (id: number) => service.delete('/chat/research/' + id)
+export const updateChatSession = (id: number, patch: { sessionName?: string; pinned?: boolean }) =>
+  service.put('/chat/session/' + id, patch)
 export const listChatSessions = () => service.get('/chat/sessions')
 export const deleteChatSession = (id: number) => service.delete(`/chat/session/${id}`)
 export const getChatSessionMessages = (id: number) => service.get(`/chat/session/${id}/messages`)
@@ -120,10 +129,10 @@ export const deleteChatSessions = (ids: number[]) => service.post('/chat/session
 
 export const stopChatGeneration = (id: number) => service.post(`/chat/session/${id}/stop`)
 
-export const sendChatMessage = async (sessionId: number, content: string, callbacks: StreamCallbacks, signal?: AbortSignal, regenerate = false) => {
+export const sendChatMessage = async (sessionId: number, content: string, callbacks: StreamCallbacks, signal?: AbortSignal, regenerate = false, attachment?: ChatAttachment, selection?: ChatSelection, editOf?: number, query?: ChatQuery) => {
   try {
     const endpoint = regenerate ? `/chat/session/${sessionId}/regenerate` : '/chat/send'
-    const response = await service.post(endpoint, regenerate ? null : { sessionId, content }, {
+    const response = await service.post(endpoint, regenerate ? null : { sessionId, content, attachment, selection, editOf, query, locale: i18n.global.locale.value }, {
       adapter: 'fetch', responseType: 'stream', timeout: 0, signal
     })
     if (!String(response.headers['content-type']).includes('text/event-stream')) {
@@ -185,6 +194,7 @@ export const quantApi = {
     service.get<ResearchStock[]>('/quant/price-diff/stocks', { params: { keyword }, signal, timeout: 18000, silent: true }),
   priceSpread: (params: PriceSpreadQuery, signal?: AbortSignal) =>
     service.get<PriceSpreadResult>('/quant/price-diff', { params, signal, timeout: 120000, silent: true }),
+  backtestBatch: (runs: object[]) => service.post('/quant/backtest/batch', {runs,count:runs.length,confirmed:true}),
   backtest: (data: object) => service.post('/quant/backtest', data),
   tasks: (kind: 'sync' | 'backtest') => service.get('/quant/' + kind),
   task: (kind: 'sync' | 'backtest', id: number) => service.get('/quant/' + kind + '/' + id),

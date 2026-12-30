@@ -139,6 +139,9 @@ export class Rotation {
     this.retryAt = 0
     this.progress = { state: 'idle' }
   }
+  industry(code: string): { name: string; code: string; stockName: string } | undefined {
+    return this.db.read('industry')?.[code]
+  }
   snapshot() {
     if (!this.fu.configured()) return { state: 'configurationRequired' }
     const cached = this.db.read('rotation')

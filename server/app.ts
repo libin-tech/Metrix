@@ -14,6 +14,7 @@ import { Portfolio } from './portfolio.js'
 import { Models } from './ai/model.js'
 import { registerBrief } from './ai/researchBrief.js'
 import { Jobs } from './ai/jobs.js'
+import { ChatTools } from './ai/chatTools.js'
 import { Chat } from './ai/chat.js'
 import { Quant } from './quant/index.js'
 
@@ -29,7 +30,6 @@ export async function makeApp(dir = process.env.DATA_DIR || 'data', run = true) 
     portfolio = new Portfolio(db, fu)
   const market = new Market(db, fu, portfolio),
     models = new Models(config),
-    chat = new Chat(db, models, market, portfolio),
     jobs = new Jobs(db, market, models)
   const quant = new Quant(db, market, models, portfolio, dir)
   const route = routes(app)
@@ -63,10 +63,13 @@ export async function makeApp(dir = process.env.DATA_DIR || 'data', run = true) 
     return { status: 'ready', marketConfigured: fu.configured() }
   })
   const research = registerResearch(route, market, db)
+  const chatTools = new ChatTools(market, portfolio, research.feeds, quant.priceSpread)
+  const chat = new Chat(db, models, fu, chatTools, quant)
   registerBrief(route, research, db, models)
   config.register(route, () => {
     market.reset()
     research.reset()
+    chatTools.clear()
   })
   portfolio.register(route)
   market.register(app, route)
@@ -84,9 +87,9 @@ export async function makeApp(dir = process.env.DATA_DIR || 'data', run = true) 
     })
   }
   app.addHook('preClose', async () => {
+    chat.close()
     await quant.close()
     jobs.close()
-    chat.close()
     market.rotation.reset()
     fu.reset()
   })
@@ -95,7 +98,8 @@ export async function makeApp(dir = process.env.DATA_DIR || 'data', run = true) 
     market.reset()
     jobs.start()
     quant.start()
+    chat.start()
   }
-  return { app, db, market, models, portfolio, jobs, quant }
+  return { app, db, market, models, portfolio, jobs, quant, chat }
 }
 type RowError = Error & { statusCode?: number }

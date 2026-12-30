@@ -17,42 +17,12 @@
         </div>
       </header>
       <div v-show="paramsExpanded">
-        <div class="quant-form">
+        <BacktestFields :form="form">
           <label class="quant-field"
             ><span>{{ t('quant.selected') }}</span
             ><a-select v-model:value="selected" :options="strategies" @change="choose"
           /></label>
-          <label class="quant-field">
-            <span>{{ t('quant.universeFilter') }}</span>
-            <a-checkbox :checked="form.strategy.excludeSt !== false" :title="t('quant.excludeStNote')"
-              @change="form.strategy.excludeSt = $event.target.checked">{{ t('quant.excludeSt') }}</a-checkbox>
-          </label>
-          <label class="quant-field"
-            ><span>{{ t('quant.start') }}</span
-            ><a-input type="date" v-model:value="form.start"
-          /></label>
-          <label class="quant-field"
-            ><span>{{ t('quant.end') }}</span
-            ><a-input type="date" v-model:value="form.end"
-          /></label>
-          <label class="quant-field"
-            ><span>{{ t('quant.benchmark') }}</span
-            ><a-select v-model:value="form.benchmark" :options="benchmarkOptions"
-          /></label>
-          <label v-for="item in parameters" :key="item.key" class="quant-field"
-            ><span>{{ t('quant.' + item.key) }}</span
-            ><a-input-number
-              v-model:value="form[item.key]"
-              :min="item.min"
-              :max="item.max"
-              :step="item.step ?? 1"
-          /></label>
-          <label class="quant-field"
-            ><span>{{ t('quant.allocation') }}</span
-            ><a-select v-model:value="form.allocation" :options="allocationOptions"
-          /></label>
-        </div>
-        <p class="quant-muted">{{ t('quant.benchmarkMissing') }}</p>
+        </BacktestFields>
       </div>
       <div v-if="!paramsExpanded" class="quant-muted" style="margin-bottom: 12px">
         {{ strategies.find((item) => item.value === selected)?.label ?? t('quant.noStrategy') }} ·
@@ -186,7 +156,10 @@
       />
       <section class="quant-panel">
         <header>
-          <h2>{{ t('quant.equity') }}</h2>
+          <div class="quant-actions">
+            <h2>{{ t('quant.equity') }}</h2>
+            <AskChatButton compact :draft="backtestDraft" />
+          </div>
           <span class="quant-muted"
             >{{ result.coverage.start }} – {{ result.coverage.end }} · {{ result.coverage.stocks }}
             {{ t('quant.stocks') }}</span
@@ -194,6 +167,7 @@
         </header>
         <ResearchChart :options="equityChart" :label="t('quant.equity')" />
       </section>
+      <BacktestDiagnosis :key="detail.id" :detail="detail" />
       <div class="quant-two">
         <section class="quant-panel">
           <header>
@@ -267,6 +241,9 @@
   </div>
 </template>
 <script setup lang="ts">
+import {comparisonSeries} from '../../composables/backtestStudy'
+import BacktestDiagnosis from '../../components/BacktestDiagnosis.vue'
+import AskChatButton from '../../components/AskChatButton.vue'
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -275,12 +252,13 @@ import { quantApi } from '../../api'
 import ResearchChart from '../../components/ResearchChart.vue'
 import CollapseIndicator from './CollapseIndicator.vue'
 import {
-  defaultStrategy,
   type BacktestResult,
   type BacktestParams,
   type StrategyDefinition,
 } from '../../../shared/quant.ts'
-import { csv, fmt, today, yearsAgo } from './format'
+import { resultDraft, formatMetric, metricKeys } from '../../composables/chatQuant'
+import { csv, fmt, defaultBacktest } from './format'
+import BacktestFields from '../../components/BacktestFields.vue'
 const { t, locale } = useI18n(),
   route = useRoute(),
   selected = ref(''),
@@ -290,60 +268,12 @@ const { t, locale } = useI18n(),
   result = ref<BacktestResult>(),
   submitting = ref(false),
   list = ref<{ key: string; label: string; strategy: StrategyDefinition }[]>([])
-const form = reactive<BacktestParams>({
-  strategy: defaultStrategy(),
-  start: yearsAgo(1),
-  end: today(),
-  initialCash: 100000,
-  benchmark: '000300.SH',
-  rebalanceDays: 5,
-  holdingDays: 20,
-  maxPositions: 10,
-  allocation: 'equal',
-  commission: 0.03,
-  stampDuty: 0.05,
-  slippage: 0.1,
-  stopLoss: 0,
-  takeProfit: 0,
-  maxWeight: 20,
-})
-const parameters = [
-  { key: 'initialCash', min: 1000, max: 1e10, step: 10000 },
-  { key: 'holdingDays', min: 1, max: 252 },
-  { key: 'rebalanceDays', min: 1, max: 252 },
-  { key: 'maxPositions', min: 1, max: 100 },
-  { key: 'maxWeight', min: 0.1, max: 100 },
-  { key: 'commission', min: 0, max: 10, step: 0.01 },
-  { key: 'stampDuty', min: 0, max: 10, step: 0.01 },
-  { key: 'slippage', min: 0, max: 10, step: 0.01 },
-  { key: 'stopLoss', min: 0, max: 100 },
-  { key: 'takeProfit', min: 0, max: 100 },
-] as const
-const benchmarkOptions = [
-  { value: '000300.SH', label: 'CSI 300' },
-  { value: '000905.SH', label: 'CSI 500' },
-  { value: '000852.SH', label: 'CSI 1000' },
-]
-const allocationOptions = computed(() => [
-  { value: 'equal', label: t('quant.equal') },
-  { value: 'score', label: t('quant.scoreWeight') },
-])
+const form = reactive(defaultBacktest())
 const strategies = computed(() => list.value.map((r) => ({ value: r.key, label: r.label })))
 const name = (key: string) =>
   t('quant.presetLabels.' + key) === 'quant.presetLabels.' + key ? key : t('quant.presetLabels.' + key)
 const dateRange = (params: Pick<BacktestParams, 'start' | 'end'>) => `${params.start} – ${params.end}`
-const metricKeys = [
-  'totalReturn',
-  'annualReturn',
-  'excessReturn',
-  'maxDrawdown',
-  'sharpe',
-  'winRate',
-  'profitRatio',
-] as const
 const returnMetricKeys = ['totalReturn', 'annualReturn', 'excessReturn']
-const formatMetric = (key: string, value: number | null | undefined) =>
-  fmt(value) + (value != null && !['sharpe', 'profitRatio'].includes(key) ? '%' : '')
 const returnClass = (value: number | null | undefined) =>
   Number(value) > 0 ? 'quant-positive' : Number(value) < 0 ? 'quant-negative' : ''
 function metricClass(key: string, value: number | null | undefined) {
@@ -484,22 +414,7 @@ const compareTableWidth = computed(() => compareColumns.value.reduce((sum, colum
 const compareChart = computed(() => ({
   ...baseChart,
   legend: { ...baseChart.legend, type: 'scroll' },
-  xAxis: {
-    type: 'category',
-    data: [
-      ...new Set(comparison.value.flatMap((row) => row.result.equity.map((point) => point.date))),
-    ].sort(),
-  },
-  yAxis: { type: 'value', axisLabel: { formatter: '{value}%' } },
-  series: comparison.value.map((row) => ({
-    name: name(row.params.strategy.name) + ' · ' + dateRange(row.params) + ' #' + row.id,
-    type: 'line',
-    showSymbol: false,
-    data: row.result.equity.map((point) => [
-      point.date,
-      Math.round((point.value / row.params.initialCash - 1) * 10000) / 100,
-    ]),
-  })),
+  ...comparisonSeries(comparison.value, row=>name(row.params.strategy.name) + ' · ' + dateRange(row.params) + ' #' + row.id),
 }))
 async function compare() {
   comparing.value = true
@@ -536,6 +451,7 @@ async function launch() {
     submitting.value = false
   }
 }
+const backtestDraft = () => resultDraft(detail.value, t, name(detail.value.params.strategy.name))
 async function view(id: number) {
   detail.value = (await quantApi.task('backtest', id)).data
   result.value = detail.value.result
@@ -563,9 +479,11 @@ onMounted(async () => {
     ...response.saved.map((r) => ({ key: String(r.id), label: r.strategy.name, strategy: r.strategy })),
   ]
   const key = String(route.query.strategy ?? list.value[0]?.key ?? '')
-  selected.value = list.value.some((r) => r.key === key) ? key : (list.value[0]?.key ?? '')
+  selected.value = list.value.some((r) => r.key === key) ? key : ''
   choose(selected.value)
   await load()
+  const task = jobs.value.find((row) => String(row.id) === route.query.task && row.status === 'completed')
+  if (task) await view(task.id)
   timer = setInterval(() => {
     if (jobs.value.some(active)) void load()
   }, 2000)

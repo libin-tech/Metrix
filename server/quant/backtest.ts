@@ -1,3 +1,4 @@
+import { AttributionLedger } from './attribution.js'
 import { requireValue } from '../core.js'
 import { select, completeRows, requiredFactors } from './strategy.js'
 import type {
@@ -14,6 +15,8 @@ import type { TailSelection } from './tail.js'
 import { canTrade, isHistoricalStLimit, isStar, roundTradeValue as round } from './tradeExecution.js'
 
 interface Position {
+  industry: string
+  priorProfit: number
   code: string
   name: string
   shares: number
@@ -49,6 +52,7 @@ export class Backtest {
     signal: AbortSignal,
     progress: (done: number, total: number) => void,
   ): Promise<BacktestResult> {
+    const ledger = new AttributionLedger()
     const dates = (await this.repo.days(params.start, params.end)).map((r) => r.date)
     requireValue(dates.length > 1, '所选区间缺少可用历史行情，请先同步', 409)
     const benchmark = new Map(
@@ -143,6 +147,9 @@ export class Backtest {
           amount = round(execution * position.shares),
           cost = fee(amount, 'sell')
         cash = round(cash + amount - cost)
+        const profit = round(amount - cost + position.distributions - position.totalCost)
+        ledger.mark(position, index, profit)
+        ledger.fill(execution, price, position.shares, 'sell')
         trades.push({
           date: day,
           time,
@@ -153,7 +160,7 @@ export class Backtest {
           price: execution,
           fee: cost,
           reason,
-          profit: round(amount - cost + position.distributions - position.totalCost),
+          profit,
         })
         positions.delete(position.code)
       }
@@ -186,6 +193,19 @@ export class Backtest {
         )
         if (result.universe === 0 || result.coverage === 0 || result.candidates > result.evaluated)
           missingDates.push(day)
+        const coverage = result.factorCoverage
+        const missing = { ...coverage?.missing }
+        const skipped = result.candidates - result.evaluated
+        if (skipped > 0) missing.minuteHistory = skipped
+        ledger.quality.push({
+          date: day,
+          execution: day,
+          universe: result.candidates,
+          evaluated: coverage?.evaluated ?? 0,
+          missing,
+          selected: result.rows.length,
+          minuteCoverage: result.coverage,
+        })
         selected = result.universe && result.coverage > 0 ? result.rows : null
         const bars = await this.repo.minuteNext(day, '14:30', '14:40')
         for (const row of bars)
@@ -240,7 +260,10 @@ export class Backtest {
           if (shares <= 0 || round(amount + commission) > budget || round(amount + commission) > cash)
             continue
           cash = round(cash - amount - commission)
+          ledger.fill(fill, price, shares, 'buy')
           positions.set(row.code, {
+            industry: String(row.values.csrcIndustry || row.values.industry || ''),
+            priorProfit: 0,
             code: row.code,
             name: names.get(row.code) ?? row.name,
             shares,
@@ -270,6 +293,11 @@ export class Backtest {
       for (const position of positions.values()) {
         const quote = byCode.get(position.code)
         if (quote?.tradable && quote.close) position.mark = quote.close
+        ledger.mark(
+          position,
+          index,
+          round(position.mark * position.shares + position.distributions - position.totalCost),
+        )
       }
       const invested = [...positions.values()].reduce((sum, r) => sum + r.mark * r.shares, 0),
         value = cash + invested
@@ -284,12 +312,23 @@ export class Backtest {
       })
       signalRows = null
       if (params.strategy.mode === 'daily' && index % params.rebalanceDays === 0) {
-        const rows = await this.repo.factorRows(day, params.strategy.codes.length ? params.strategy.codes : undefined, requiredFactors(params.strategy))
+        const rows = await this.repo.factorRows(
+          day,
+          params.strategy.codes.length ? params.strategy.codes : undefined,
+          requiredFactors(params.strategy),
+          true,
+        )
         const coverage = completeRows(rows, params.strategy)
         if (!coverage.universe || coverage.evaluated < coverage.universe) missingDates.push(day)
         signalRows = coverage.evaluated
           ? select(rows, params.strategy).slice(0, Math.min(params.maxPositions, params.strategy.limit))
           : null
+        ledger.quality.push({
+          ...coverage,
+          date: day,
+          execution: dates[index + 1] ?? null,
+          selected: signalRows?.length ?? 0,
+        })
       }
       progress(index + 1, dates.length)
     }
@@ -305,6 +344,7 @@ export class Backtest {
     const totalReturn = (final.value / params.initialCash - 1) * 100
     return {
       equity,
+      attribution: ledger.finish(equity, trades, params.initialCash),
       trades,
       rebalances,
       holdings: [...positions.values()].map((r) => ({

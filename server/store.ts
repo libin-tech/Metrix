@@ -80,6 +80,14 @@ export class Store {
       )
       .all()
   }
+  chatResearch() {
+    return this.sql.prepare(`
+      SELECT id, createTime, json_extract(body,'$.title') AS title, json_extract(body,'$.revision') AS revision,
+      json_extract(body,'$.tracking.enabled') AS tracking, json_extract(body,'$.tracking.history[0].checked') AS checked,
+      json_extract(body,'$.tracking.history[0].failed') AS failed
+      FROM records WHERE kind='chat-research' ORDER BY id DESC
+    `).all()
+  }
   messages(key: number) {
     this.get('session', key)
     return this.sql
