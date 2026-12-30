@@ -11,5 +11,6 @@ dist/
 backups/
 /data/
 .idea/
+/.openidea/
 *.iml
 .DS_Store
