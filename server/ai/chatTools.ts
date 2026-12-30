@@ -77,18 +77,44 @@ export class ChatTools {
     private feeds: Feeds,
     private engine: PriceSpread,
   ) {}
+  private async longHistory(code: string, range: NonNullable<ChatScope['range']>, en: boolean) {
+    const primary = await this.feeds.strengthHistory(code, '').catch(() => null)
+    const eastmoney = { bars: primary?.bars ?? [], dataTime: primary?.dataTime ?? '', provider: 'Eastmoney', partial: false }
+    if (performance(eastmoney.bars, range)) return eastmoney
+
+    const end = date()
+    const start = range.unit === 'years'
+      ? yearsBefore(end, range.count)
+      : date(Date.parse(end) - range.count * 2 * 86400000)
+    // Include the trading session before a weekend or holiday anniversary.
+    const history = await this.engine.adjustedHistory({
+      code, start: date(Date.parse(start) - 31 * 86400000), end,
+    }).catch(() => null)
+    if (!history?.points.length) return eastmoney
+    if (eastmoney.bars.length && !performance(history.points, range) &&
+      eastmoney.bars[0].date <= history.points[0].date && eastmoney.bars.at(-1)!.date >= history.points.at(-1)!.date)
+      return eastmoney
+    return {
+      bars: history.points, dataTime: '',
+      provider: history.coverage.providers.join(' / ') || (en ? 'Quant price history' : '量化历史行情'),
+      partial: history.coverage.source === 'partial',
+    }
+  }
   private async quote(stock: ChatStock, scope: ChatScope, en: boolean): Promise<Snapshot> {
     const { code } = stock
     const { range } = scope
-    const long = range?.unit === 'years' || (range?.count ?? 0) >= 252
+    const long = range && (range.unit === 'years' || range.count >= 252)
+    const history = long ? await this.longHistory(code, range, en) : null
     const snapshot = long ? null : await this.feeds.quote(code, '')
-    const data = snapshot ?? (await this.feeds.strengthHistory(code, ''))
-    const { bars, dataTime } = data
+    const { bars, dataTime } = history ?? snapshot!
     const last = bars.at(-1)
-    requireValue(last, '日线缺失')
+    if (!last) return {
+      asOf: '', facts: [], warning: en ? 'No adjusted daily price history is available.' : '缺少可用的复权日线，无法计算区间收益。',
+    }
     const { ma5, ma10, ma20, ma60, macd } = metrics(bars)
     const { rsi, total } = technicalStrength(bars)
     const period = performance(bars, range)
+    const windows = (scope.returnYears ?? []).map(years => ({ years, result: annualPricePerformance(bars, years) }))
     const chart = prices(
       stock,
       dataTime || last.date,
@@ -107,12 +133,14 @@ export class ChatTools {
           format(snapshot.quote.changePct, '%')
         : '',
       [
-        long ? 'Eastmoney' : 'Fuyao',
+        history?.provider ?? 'Fuyao',
         last.date,
         (en ? 'Forward-adjusted close ' : '前复权收盘 ') + money(last.close),
         (en ? 'Volume ' : '成交量 ') + format(last.volume),
       ].join(' · '),
-      performanceFact(period, en),
+      ...(windows.length ? windows.flatMap(({ years, result }) => result
+        ? [(en ? `Trailing ${years}-year price return · ` : `近 ${years} 年历史价格表现 · `) + performanceFact(result, en)]
+        : []) : [performanceFact(period, en)]),
       'MA5 ' +
         format(ma5) +
         ' · MA10 ' +
@@ -135,11 +163,12 @@ export class ChatTools {
       asOf: chart.asOf,
       datasets: [chart],
       facts,
-      warning: !period
-        ? en
-          ? 'Insufficient daily bars for the requested window.'
-          : '日线不足，无法计算指定区间表现。'
-        : undefined,
+      warning: [
+        ...windows.filter(window => !window.result).map(({ years }) =>
+          en ? `Insufficient history for the ${years}-year return.` : `日线不足，无法计算近 ${years} 年收益。`),
+        !windows.length && !period && (en ? 'Insufficient daily bars for the requested window.' : '日线不足，无法计算指定区间表现。'),
+        history?.partial && (en ? 'Partial price history.' : '复权日线覆盖不完整。'),
+      ].filter(Boolean).join(' ') || undefined,
     }
   }
   private async valuation(stock: ChatStock, { range }: ChatScope, en: boolean): Promise<Snapshot> {
@@ -410,7 +439,8 @@ export class ChatTools {
   }
   private async rotation(scope: ChatScope, en: boolean): Promise<Snapshot> {
     const data: Row = this.market.rotation.snapshot()
-    const rows: Row[] = [...(data.sectors ?? [])].sort((a, b) => b.net - a.net)
+    const sectorsByFlow: Row[] = data.sectors ?? []
+    const rows = sectorsByFlow.filter(row => Number.isFinite(row.net)).sort((a, b) => b.net - a.net)
     const sectors = scope.stocks.map((stock) => ({
       stock,
       industry: this.market.rotation.industry(stock.code),
@@ -551,7 +581,7 @@ export class ChatTools {
         const start = Date.now()
         progress({ id: index + 1, tool, stock, asOf: '', facts: [] })
         const key =
-          stock && JSON.stringify([tool, stock.code, stock.name, scope.range, scope.mode, scope.annual, en])
+          stock && JSON.stringify([tool, stock.code, stock.name, scope.range, scope.returnYears, scope.mode, scope.annual, en])
         const cached = reuse && key ? this.snapshots.get(key) : undefined
         const data =
           cached ??

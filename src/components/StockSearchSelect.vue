@@ -21,8 +21,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { ResearchStock } from '../../../shared/research'
-import { quantApi } from '../../api'
+import type { ResearchStock } from '../../shared/research'
+import { quantApi } from '../api'
 
 const props = withDefaults(defineProps<{ label?: string }>(), { label: '' })
 const stock = defineModel<ResearchStock>()

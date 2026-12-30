@@ -184,6 +184,52 @@ test('streamed sources use actual quote computations, tolerate missing data and 
   assert.equal(run.mock.callCount(), 2)
 })
 
+test('holding outlook uses adjusted history for each requested horizon and retains available fundamentals', async (t) => {
+  const { ask, cache, db, models, quant } = await fixture(t)
+  const code = '600176.SH'
+  db.save('basics', { items: [{ tsCode: code, name: '中国巨石' }] })
+  t.mock.method(globalThis, 'fetch', async () => { throw Error('offline') })
+  cache('valuation:' + code, [{ date: '2024-12-31', peTtm: 12 }])
+  cache('financials:' + code, [
+    { periodEnd: '2024-12-31', disclosed: '2025-03-01', values: { 经营现金流净额: 120000000 } },
+  ])
+  const points = [10, 15, 20, 30].map((close, i) => ({
+    date: ['2020-06-30', '2022-06-30', '2024-06-30', '2025-06-30'][i], close, volume: 100,
+  }))
+  let bars = points
+  const fallback = t.mock.method(quant.priceSpread, 'adjustedHistory', async () => ({
+    points: bars, coverage: { source: 'warehouse', providers: ['Fuyao'] },
+  }))
+  t.mock.method(models, 'run', async () => ({ content: '历史表现见 [1]。', tokens: 1 }))
+
+  const first = await ask('中国巨石我现在亏损了，有必要长期持有吗？分析一下持有1年，3年，5年的收益')
+  assert.deepEqual(first.scope.tools, ['quote', 'valuation', 'financial'])
+  assert.deepEqual(first.scope.range, { count: 5, unit: 'years' })
+  assert.deepEqual(first.scope.returnYears, [1, 3, 5])
+  const [quote, valuation, financial] = first.sources
+  for (const [year, change] of [[1, 50], [3, 100], [5, 200]])
+    assert.ok(quote.facts.some(f => f.includes('近 ' + year + ' 年') && f.includes('涨跌幅 ' + change + '%')))
+  assert.match(quote.facts.join(), /Fuyao/)
+  assert.ok(valuation.facts.length && financial.facts.length)
+
+  const different = await ask('比较中国巨石持有3、5年的收益')
+  assert.deepEqual(different.scope.returnYears, [3, 5])
+  assert.doesNotMatch(different.sources[0].facts.join(), /近 1 年/)
+  bars = points.slice(1)
+  const partial = (await ask()).sources[0]
+  assert.match(partial.warning!, /5 年/)
+  assert.match(partial.facts.join(), /近 3 年.*涨跌幅 100%/)
+  assert.doesNotMatch(partial.facts.join(), /近 5 年/)
+  assert.equal(fallback.mock.callCount(), 3)
+
+  bars = []
+  const unavailable = await ask('刷新中国巨石长期持有1、3、5年的收益')
+  assert.equal(unavailable.sources[0].facts.length, 0)
+  assert.match(unavailable.sources[0].warning!, /缺少可用的复权日线/)
+  assert.ok(unavailable.sources[1].facts.length)
+  assert.doesNotMatch(unavailable.row.content, /本次未取得可用数据/)
+})
+
 test('persisted comparison scope drives valuation and statement feeds, then resolves a singular follow-up', async (t) => {
   const { ask, models, cache } = await fixture(t)
   for (const code of ['600519.SH', '000858.SZ']) {

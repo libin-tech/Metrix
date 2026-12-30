@@ -23,7 +23,7 @@
             >{{ stock.name }}</a-tag
           >
         </div>
-        <SpreadStockSelect v-if="stocks.length < 4" :key="stocks.length" @update:model-value="add" />
+        <StockSearchSelect v-if="stocks.length < 4" :key="stocks.length" @update:model-value="add" />
         <small v-if="error" role="alert">{{ t('chat.invalidStock') }}</small>
         <strong>{{ t('chat.dimensions') }}</strong>
         <a-checkbox-group v-model:value="tools" :options="options" />
@@ -59,7 +59,7 @@ import { useI18n } from 'vue-i18n'
 import { EditOutlined } from '@ant-design/icons-vue'
 import { researchTools, type ChatQuery, type ChatScope, type ChatStock } from '../../shared/chat'
 import type { ResearchStock } from '../../shared/research'
-import SpreadStockSelect from '../views/quant/SpreadStockSelect.vue'
+import StockSearchSelect from './StockSearchSelect.vue'
 
 const props = withDefaults(defineProps<{ scope: ChatScope }>(), {})
 const emit = defineEmits<{ run: [query: ChatQuery, text: string] }>()

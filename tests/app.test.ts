@@ -7,7 +7,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import type { HTTPMethods } from 'fastify'
 import { makeApp } from '../server/app.js'
 import { resolvePlan } from '../server/portfolio.js'
-import { aggregate, indexReturn } from '../server/market/rotation.js'
+import { aggregate, benchmarkSnapshot, indexReturn } from '../server/market/rotation.js'
 import { closingSession, HomeCache } from '../server/market/home.js'
 import { metrics } from '../server/market/market.js'
 import { intraday } from '../server/market/sources.js'
@@ -35,7 +35,7 @@ const fixture = async (t: TestContext) => {
 test('all existing HTTP routes plus WebSocket and same-origin restriction', async (t) => {
   const { app } = await fixture(t)
   const paths = readFileSync('tests/endpoints.txt', 'utf8').trim().split('\n')
-  assert.equal(new Set(paths).size, 121)
+  assert.equal(new Set(paths).size, 129)
   for (const entry of paths) {
     const [method, url] = entry.split(' ')
     assert(app.hasRoute({ method: method as HTTPMethods, url }), entry)
@@ -47,6 +47,41 @@ test('all existing HTTP routes plus WebSocket and same-origin restriction', asyn
   )
   assert.equal((await app.inject('/ready')).statusCode, 200)
 })
+test('watchlist keeps the entry quote across duplicate adds, group changes and restarts', async (t) => {
+  const { call, market, restart } = await fixture(t)
+  const input = { stockCode: '600519.SH', stockName: '贵州茅台', groupId: null }
+  const group = (await call('POST', 'watchlist/groups', { name: '观察' })).data
+  assert.equal((await call('POST', 'watchlist/groups', { name: ' 观察 ' })).code, 409)
+  let price = 20
+  t.mock.method(market.fu, 'configured', () => true)
+  t.mock.method(market.fu, 'stocks', async () => ({
+    timestamp: Date.now(), item: [{ thscode: input.stockCode, last_price: price, open_price: 19,
+      high_price: 21, low_price: 18, price_change_ratio_pct: -2 }],
+  }))
+  const adds = await Promise.all([call('POST', 'watchlist/stocks', input), call('POST', 'watchlist/stocks', input)])
+  assert.deepEqual(adds.map(r => r.data.created).sort(), [false, true])
+  const entry = adds[0].data.stock
+  assert.equal(entry.addedPrice, 20)
+  assert.equal(entry.addedOn, date())
+  price = 25
+  const quote = (await call('GET', 'watchlist/quotes')).data[input.stockCode]
+  assert.deepEqual([quote.lastPrice, quote.changePct, quote.open, quote.high, quote.low], [25, -2, 19, 21, 18])
+  const path = 'watchlist/stocks/' + entry.id
+  assert.equal((await call('PUT', path, { groupId: group.id + 100 })).code, 404)
+  assert.equal((await call('PUT', path, { groupId: group.id })).data.groupId, group.id)
+  assert.equal((await call('POST', 'watchlist/stocks', input)).data.stock.groupId, group.id)
+  await call('PUT', 'watchlist/groups/' + group.id, { name: '长期' })
+  await restart()
+  const saved = (await call('GET', 'watchlist')).data
+  assert.equal(saved.groups[0].name, '长期')
+  assert.equal(saved.stocks.length, 1)
+  assert.equal(saved.stocks[0].addedPrice, 20)
+  await call('DELETE', 'watchlist/groups/' + group.id)
+  assert.equal((await call('GET', 'watchlist')).data.stocks[0].groupId, null)
+  await call('DELETE', path)
+  assert.deepEqual((await call('GET', 'watchlist')).data, { groups: [], stocks: [] })
+})
+
 test('request and error logs filter inclusive times and levels without leaking payloads', async (t) => {
   const { call, app, db } = await fixture(t)
   let now = Date.now()
@@ -332,7 +367,7 @@ test('trailing alert remains set after a rebound', () => {
   assert.equal(hit.status, 'TRAILING_STOP_TRIGGERED')
   assert.equal(resolvePlan(hit, 26).status, hit.status)
 })
-test('industry net in 100m CNY, leader tie-break, prior five sessions, rejection on missing data', () => {
+test('industry net in 100m CNY, leader tie-break, prior five sessions and explicit gaps in constituent coverage', () => {
   const days = [8, 9, 10, 11, 14].map((d) => ({ date_ms: Date.UTC(2026, 11, d), close_price: d }))
   const members = [
     { thscode: '000001.SZ', name: 'One' },
@@ -363,8 +398,31 @@ test('industry net in 100m CNY, leader tie-break, prior five sessions, rejection
   assert.equal(sector.net, 180 / 1e8)
   assert.throws(() => indexReturn(q, days.slice(1), '2026-12-15'))
   flows.pop()
-  assert.throws(run)
+  const incomplete = run().sectors[0]
+  assert.equal(incomplete.net, null)
+  assert.equal(incomplete.leader, 'One')
+  assert.equal(incomplete.missingFlows, 1)
 })
+test('rotation accepts quoted previous closes rounded to the daily index precision', () => {
+  const daily = [8, 9, 10, 11, 14].map(d => ({ date_ms: Date.UTC(2026, 11, d), close_price: 10317.806 }))
+  const quote = { prev_price: 10317.8055, last_price: 10324.1816, price_change_ratio_pct: 0.06 }
+  assert.equal(indexReturn(quote, daily, '2026-12-15').price, 10324.1816)
+  assert.throws(() => indexReturn({ ...quote, prev_price: 10317.8 }, daily, '2026-12-15'))
+})
+
+test('market turnover and current indices survive missing benchmark histories and style quotes', () => {
+  const quotes = [
+    { thscode: '000001.SH', last_price: 3583.57, price_change_ratio_pct: 0.59, turnover: '571047230000' },
+    { thscode: '399001.SZ', last_price: 10324.1816, price_change_ratio_pct: 0.06, turnover: 679158680000 },
+  ]
+  const snapshot = benchmarkSnapshot(quotes, [], '2026-12-30', [])
+  assert.equal(snapshot.turnover, 12502.0591)
+  assert.deepEqual(snapshot.indices.map(q => q.code), ['000001', '399001'])
+  assert.equal(snapshot.indices[0].five, null)
+  assert.deepEqual(snapshot.styles, [])
+  assert.equal(benchmarkSnapshot(quotes.slice(1), [], '2026-12-30', []).turnover, null)
+})
+
 test('metrics use full windows and track peak to trough', () => {
   const m = metrics(Array.from({ length: 21 }, (_, i) => ({ close: i === 20 ? 75 : 100, amount: 50 })))
   assert.equal(m.maxDrawdown1M, -25)

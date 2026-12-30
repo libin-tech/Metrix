@@ -318,6 +318,15 @@ export class QuantRepository {
       ),
     )
   }
+  async latestDailyQuotes(codes: string[], through: string) {
+    if (!codes.length) return []
+    return this.read<Pick<DailyBar, 'code' | 'date' | 'open' | 'high' | 'low' | 'close' | 'prevClose'>>(
+      `SELECT code,date,open,high,low,close,prevClose FROM daily
+       WHERE code IN (${codes.map(() => '?').join(',')}) AND date<=? AND tradable AND close>0
+       QUALIFY row_number() OVER (PARTITION BY code ORDER BY date DESC)=1`,
+      [...codes, through],
+    )
+  }
   daily(code: string, start: string, end: string) {
     return this.read<DailyBar>(
       `SELECT ${columns.join(',')} FROM daily WHERE code=? AND date BETWEEN ? AND ? ORDER BY date`,

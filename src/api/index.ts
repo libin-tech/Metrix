@@ -6,6 +6,7 @@ import type { WyckoffQuery, WyckoffResult } from '../../shared/wyckoff'
 import type { CapitalFlowQuery, CapitalFlowResult } from '../../shared/capitalFlows'
 import type { ResearchCacheMode, ResearchData, ResearchFeed, ResearchSnapshot, ResearchSnapshotFeed, ResearchStock } from '../../shared/research.ts'
 import type { PriceSpreadQuery, PriceSpreadResult } from '../../shared/priceSpread.ts'
+import type {Watchlist, WatchQuote, WatchStock, StockValuation} from '../../shared/watchlist'
 import axios from 'axios'
 import { ref } from 'vue'
 import type {LogPage, LogQuery} from '../../shared/logs.ts'
@@ -98,10 +99,20 @@ export const getMarketIndexHistory = (signal?: AbortSignal) => service.get('/mar
 export const getMarketWorkbenchOverview = (thscode: string, signal?: AbortSignal, silent = false) => service.get('/market-workbench/overview', { params: { thscode }, signal, timeout: 90000, silent })
 export const getMarketWorkbenchIntraday = (thscode: string) => service.get('/market-workbench/intraday', { params: { thscode }, timeout: 90000 })
 export const getMarketWorkbenchValuation = (thscode: string, signal?: AbortSignal) =>
-  service.get('/market-workbench/valuation', { params: { thscode }, signal, timeout: 15000, silent: true })
+  service.get<StockValuation>('/market-workbench/valuation', { params: { thscode }, signal, timeout: 15000, silent: true })
 export const getMarketWorkbenchHoldings = () => service.get('/market-workbench/holdings')
 export const getMarketWorkbenchAnomalies = (signal?: AbortSignal) => service.get('/market-workbench/anomalies', { signal, timeout: 90000 })
 export const getBrokerAccounts = settingsApi.accounts.list
+
+export const watchlistApi = {
+  list: (options: { signal?: AbortSignal; silent?: boolean } = {}) => service.get<Watchlist>('/watchlist', options),
+  quotes: (signal: AbortSignal) => service.get<Record<string, WatchQuote>>('/watchlist/quotes', { signal, timeout: 90000 }),
+  add: (data: Pick<WatchStock, 'stockCode' | 'stockName' | 'groupId'>) =>
+    service.post<{ stock: WatchStock; created: boolean }>('/watchlist/stocks', data, { timeout: 90000 }),
+  move: (id: number, groupId: number | null) => service.put(`/watchlist/stocks/${id}`, { groupId }),
+  remove: (id: number) => service.delete(`/watchlist/stocks/${id}`),
+  groups: configApi('/watchlist/groups'),
+}
 
 export const getPortfolioHoldings = (keyword?: string, accountId?: number) => service.get('/portfolio/holdings', { params: { keyword, accountId } })
 export const createPortfolioHolding = (data: object) => service.post('/portfolio/holdings', data)

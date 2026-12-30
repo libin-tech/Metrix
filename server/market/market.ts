@@ -299,11 +299,11 @@ export class Market {
         name: r.name,
         code: r.code,
         changePct: r.change,
-        netAmount: r.net * 1e8,
+        netAmount: r.net == null ? null : r.net * 1e8,
         leadingStock: r.leader,
         leadingStockChangePct: r.leaderChange,
       }))
-      .sort((a: Row, b: Row) => b.netAmount - a.netAmount)
+      .sort((a: Row, b: Row) => (b.netAmount ?? -Infinity) - (a.netAmount ?? -Infinity))
     const money: Row[] = funds?.day === day ? funds.rows : []
     const fundFlow = money
       .filter((r) => r.r0_net != null && r.amount > 0)

@@ -37,6 +37,14 @@ GET /api/market-workbench/valuation
 GET /api/market-workbench/holdings
 GET /api/market-workbench/account-summary
 GET /api/market-workbench/anomalies
+GET /api/watchlist
+GET /api/watchlist/quotes
+POST /api/watchlist/groups
+PUT /api/watchlist/groups/:id
+DELETE /api/watchlist/groups/:id
+POST /api/watchlist/stocks
+PUT /api/watchlist/stocks/:id
+DELETE /api/watchlist/stocks/:id
 GET /api/portfolio/accounts
 POST /api/portfolio/accounts
 PUT /api/portfolio/accounts/:id

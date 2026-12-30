@@ -1,3 +1,4 @@
+import { readStoredJson as read, writeStoredJson as save } from './browserStorage.ts'
 import { hasClosingHistory, mergeHomeSection, type ClosingSession, type DashboardSection } from '../../shared/home.ts'
 
 const dashboardKey = 'metrix:home:dashboard'
@@ -6,22 +7,6 @@ const pauseKey = 'metrix:home:paused'
 const sectionKeys = { overview: 'metrix:home:overview', insights: 'metrix:home:insights' }
 type SectionSnapshot = { data: Record<string, any>; close?: ClosingSession }
 type History = Record<string, { date: string }[]>
-
-function read(key: string) {
-  try {
-    return JSON.parse(localStorage.getItem(key) ?? 'null')
-  } catch {
-    return null
-  }
-}
-
-function save(key: string, value: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    // The server still shares snapshots when browser storage is unavailable.
-  }
-}
 
 export function readHomeSection(section: DashboardSection): SectionSnapshot | null {
   const saved = read(sectionKeys[section])

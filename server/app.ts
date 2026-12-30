@@ -10,6 +10,7 @@ import { routes, Problem, requireValue, reason } from './core.js'
 import { Fuyao } from './market/fuyao.js'
 import { Market } from './market/market.js'
 import { registerResearch } from './market/research.js'
+import { registerWatchlist } from './watchlist.js'
 import { Portfolio } from './portfolio.js'
 import { Models } from './ai/model.js'
 import { registerBrief } from './ai/researchBrief.js'
@@ -71,6 +72,7 @@ export async function makeApp(dir = process.env.DATA_DIR || 'data', run = true) 
     research.reset()
     chatTools.clear()
   })
+  registerWatchlist(route, db, fu, quant.repository)
   portfolio.register(route)
   market.register(app, route)
   models.register(route)

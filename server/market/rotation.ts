@@ -21,26 +21,44 @@ export const benchmarks: Record<string, string> = {
 const root = 'a-share-index/'
 const valid = (x: unknown) => x != null && String(x).trim() !== '' && Number.isFinite(Number(x))
 const cents = (x: string) => Math.round(Number(x) * 100)
-export function indexReturn(now: Row, days: Row[], tradeDate: string) {
+function fiveSessionReturn(now: Row, days: Row[], tradeDate: string) {
   const sorted = days
     .filter((d) => date(d.date_ms) < tradeDate)
     .sort((a, b) => b.date_ms - a.date_ms)
     .slice(0, 5)
-  requireValue(
-    sorted.length === 5 &&
-      new Set(sorted.map((d) => date(d.date_ms))).size === 5 &&
-      sorted.every((d) => d.close_price > 0) &&
-      Math.abs(sorted[0].close_price - now.prev_price) < 0.0001 &&
-      now.last_price > 0 &&
-      valid(now.price_change_ratio_pct),
-    '指数日线缺失或昨收不匹配',
-    502,
-  )
+  const previous = Number(now.prev_price)
+  // Fuyao daily index closes can be rounded to three decimals while snapshots carry four.
+  const tolerance = 0.0005 + Number.EPSILON * Math.abs(previous)
+  if (sorted.length !== 5 || new Set(sorted.map(d => date(d.date_ms))).size !== 5 ||
+      !sorted.every(d => d.close_price > 0) || !(previous > 0) ||
+      Math.abs(sorted[0].close_price - previous) > tolerance) return null
+  return { five: (now.last_price / sorted[4].close_price - 1) * 100, baseDate: date(sorted[4].date_ms) }
+}
+export function indexReturn(now: Row, days: Row[], tradeDate: string) {
+  const history = fiveSessionReturn(now, days, tradeDate)
+  requireValue(history && now.last_price > 0 && valid(now.price_change_ratio_pct), '指数日线缺失或昨收不匹配', 502)
+  return { price: Number(now.last_price), change: Number(now.price_change_ratio_pct), ...history }
+}
+
+const marketCodes = Object.keys(benchmarks).slice(0, 4)
+const styleCodes = Object.keys(benchmarks).slice(4)
+export function benchmarkSnapshot(quotes: Row[], history: Row[], tradeDate: string, trends: number[][]) {
+  const prices = unique(quotes)
+  const daily = unique(history)
+  const collect = (codes: string[], lines: number[][] = []) => codes.flatMap((code, i) => {
+    const q = prices.get(code)
+    if (!q || !(q.last_price > 0) || !valid(q.price_change_ratio_pct)) return []
+    return [{
+      code: code.slice(0, 6), name: benchmarks[code], price: Number(q.last_price),
+      change: Number(q.price_change_ratio_pct), trend: lines[i] ?? [],
+      five: fiveSessionReturn(q, daily.get(code)?.item ?? [], tradeDate)?.five ?? null,
+    }]
+  })
+  const amounts = ['000001.SH', '399001.SZ'].map(code => prices.get(code)?.turnover)
   return {
-    price: now.last_price,
-    change: now.price_change_ratio_pct,
-    five: (now.last_price / sorted[4].close_price - 1) * 100,
-    baseDate: date(sorted[4].date_ms),
+    indices: collect(marketCodes, trends), styles: collect(styleCodes),
+    turnover: amounts.every(amount => valid(amount) && Number(amount) >= 0)
+      ? (Number(amounts[0]) + Number(amounts[1])) / 1e8 : null,
   }
 }
 export function aggregate(
@@ -60,43 +78,37 @@ export function aggregate(
   const sectors = catalog.map(({ thscode: code, name }) => {
     const rows = members.get(code)
     requireValue(rows?.length && daily.has(code) && index.has(code), '行业数据不完整 ' + code, 502)
-    let net = 0
+    let net = 0, missingFlows = 0, missingQuotes = 0
     const ranked: Row[] = []
     for (const member of rows) {
       const key = member.thscode,
         q = prices.get(key),
         f = money.get(symbol(key))
-      requireValue(
-        !industry[key] &&
-          q &&
-          f &&
-          [f.r0_in, f.r0_out, f.r0_net].every(valid) &&
-          Math.abs(cents(f.r0_in) - cents(f.r0_out) - cents(f.r0_net)) <= 1,
-        '资金或行情不完整 ' + key,
-        502,
-      )
+      requireValue(!industry[key], '行业成分重复 ' + key, 502)
       industry[key] = { code, name, stockName: member.name }
-      net += cents(f.r0_net)
-      if (q.volume === 0 && Number(f.amount) === 0 && Number(f.r0_net) === 0) continue
-      requireValue(
-        q.volume > 0 && q.last_price > 0 && valid(q.price_change_ratio_pct),
-        '成分股报价缺失 ' + key,
-        502,
-      )
+      const hasFlow = f && [f.r0_in, f.r0_out, f.r0_net].every(valid) &&
+        Math.abs(cents(f.r0_in) - cents(f.r0_out) - cents(f.r0_net)) <= 1
+      if (hasFlow) net += cents(f.r0_net)
+      else missingFlows++
+      if (q?.volume === 0 && (!f || (Number(f.amount) === 0 && Number(f.r0_net) === 0))) continue
+      if (!q || !(q.volume > 0 && q.last_price > 0 && valid(q.price_change_ratio_pct))) {
+        missingQuotes++
+        continue
+      }
       ranked.push({ id: key, name: member.name, change: Number(q.price_change_ratio_pct) })
     }
     ranked.sort((a, b) => b.change - a.change || a.id.localeCompare(b.id))
-    const top = ranked[0]
-    requireValue(top, '暂无可参选的成分股 ' + name, 502)
+    const top = missingQuotes ? undefined : ranked[0]
     return {
       code,
       name,
       ...indexReturn(index.get(code)!, daily.get(code)!.item, tradeDate),
-      net: net / 1e10,
-      leader: top.name,
-      leaderCode: top.id,
-      leaderChange: top.change,
-      ties: ranked.filter((r) => r.change === top.change).map((r) => r.id),
+      net: missingFlows ? null : net / 1e10,
+      missingFlows, missingQuotes,
+      leader: top?.name ?? '',
+      leaderCode: top?.id ?? '',
+      leaderChange: top?.change ?? null,
+      ties: ranked.filter(r => r.change === top?.change).map(r => r.id),
       count: rows.length,
       active: ranked.length,
     }
@@ -185,7 +197,7 @@ export class Rotation {
         if (!signal.aborted) this.pending = undefined
       })
   }
-  private async history(codes: string[], day: string, signal: AbortSignal) {
+  private async history(codes: string[], day: string, signal: AbortSignal, optional = false) {
     const end = Date.parse(day + 'T00:00:00+08:00') - 1
     const rows: Row[] = []
     for (let i = 0; i < codes.length; i += 10) {
@@ -207,12 +219,9 @@ export class Rotation {
       )
       signal.throwIfAborted()
       const byCode = unique(item)
-      requireValue(
-        batch.every((c) => byCode.get(c)?.item?.length >= 5),
-        '指数日线不全',
-        502,
-      )
-      this.db.save(key, { item, day })
+      const complete = batch.every(c => byCode.get(c)?.item?.length >= 5)
+      requireValue(optional || complete, '指数日线不全', 502)
+      if (complete) this.db.save(key, { item, day })
       rows.push(...item)
     }
     return rows
@@ -243,12 +252,13 @@ export class Rotation {
     }
     const history = await this.history(codes, day, signal)
     const bases = Object.keys(benchmarks)
-    const benchHistory = await this.history(bases, day, signal).catch(() => [])
+    const benchHistory = await this.history(bases, day, signal, true).catch(() => [])
     const [quote, stock, flow, bench, north, trends] = await Promise.all([
       this.fu.get(root + 'prices/snapshot?thscodes=' + codes.join(',')),
       this.fu.stocks(),
       this.funds(),
-      this.fu.get(root + 'prices/snapshot?thscodes=' + bases.join(',')).catch(() => null),
+      Promise.all([marketCodes, styleCodes].map(group =>
+        this.fu.get(root + 'prices/snapshot?thscodes=' + group.join(',')).catch(() => null))),
       this.north(signal),
       Promise.all(bases.slice(0, 3).map((c) => minuteTrend(symbol(c), signal).catch(() => []))),
     ])
@@ -269,25 +279,7 @@ export class Rotation {
       flow.rows,
       tradeDate,
     )
-    const daily = unique(benchHistory)
-    const indices = bases.flatMap((code, i) => {
-      const q = bench?.item.find((r) => r.thscode === code)
-      if (!q || !bench || date(bench.timestamp) !== tradeDate || !daily.has(code)) return []
-      try {
-        return [
-          {
-            code: code.slice(0, 6),
-            name: benchmarks[code],
-            ...indexReturn(q, daily.get(code)!.item, tradeDate),
-            trend: trends[i] ?? [],
-            turnover: q.turnover,
-          },
-        ]
-      } catch {
-        return []
-      }
-    })
-    const complete = indices.length === bases.length
+    const benchmarkQuotes = bench.flatMap(batch => batch && date(batch.timestamp) === tradeDate ? batch.item : [])
     const asOf = stamp(quote.timestamp)
     requireValue(asOf >= (this.db.read('rotation')?.asOf ?? ''), '快照早于已有数据', 502)
     const snapshot: RotationSnapshot & Row = {
@@ -301,9 +293,7 @@ export class Rotation {
       fundsFetchedAt: flow.at,
       fetchedAt: stamp(),
       source: 'Fuyao / 新浪',
-      indices: complete ? indices.slice(0, 4) : [],
-      styles: complete ? indices.slice(4) : [],
-      turnover: complete ? (indices[0].turnover + indices[1].turnover) / 1e8 : null,
+      ...benchmarkSnapshot(benchmarkQuotes, benchHistory, tradeDate, trends),
       north,
     }
     this.db.transaction(() => {

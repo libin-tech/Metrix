@@ -111,6 +111,7 @@ export default {
     contactTitle: '联系方式', contactDescription: '扫码关注 Metrix Lab 微信公众号，获取产品动态与研究内容。', wechatQrAlt: 'Metrix Lab 微信公众号二维码'
   },
   rotation: {
+    partialFunds: '部分成分股缺少有效资金明细，以下行业暂未计入资金排行：{names}。',
     title: 'A 股行业轮动与资金流向',
     asOf: '行情时间',
     snapshot: '行情快照',
@@ -613,6 +614,16 @@ export default {
     about: '关于 Metrix',
     navigation: '工作台导航',
     pageTitleDefault: 'Metrix · 开源金融分析台',
+  },
+  watchlist: {
+    pb: 'PB',
+    title: '自选股', add: '添加股票', follow: '加入自选', saved: '已加入自选', alreadySaved: '已在自选中，已保留原分组和自选价',
+    savedWithoutQuote: '已加入自选。加入时没有可用报价，自选价和收益留空。', group: '分组', all: '全部自选', ungrouped: '未分组',
+    newGroup: '新建分组', rename: '重命名', deleteGroup: '删除分组', groupName: '分组名称', save: '保存',
+    confirmGroup: '删除「{name}」分组？组内股票将移至未分组。', remove: '移除', confirmRemove: '从自选中移除{name}？',
+    addedOn: '自选日', addedPrice: '自选价', returnPct: '自选收益', tier: '现价估值', empty: '暂无自选股',
+    move: '调整{name}的分组', daily: '收盘价 · {date}', noQuote: '暂无报价', returnHint: '最新价相对首次加入时价格的涨跌幅。',
+    listFailed: '自选列表加载失败', quotesFailed: '行情加载失败',
   },
   marketWorkbench: {
     valuation: {

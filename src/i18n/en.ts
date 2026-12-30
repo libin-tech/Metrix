@@ -111,6 +111,7 @@ export default {
     contactTitle: 'Contact us', contactDescription: 'Scan to follow the Metrix Lab WeChat official account for product updates and research notes.', wechatQrAlt: 'Metrix Lab WeChat official account QR code'
   },
   rotation: {
+    partialFunds: 'Fund-flow rankings exclude sectors with incomplete constituent flows: {names}.',
     title: 'A-share sector rotation and fund flows',
     asOf: 'Quotes',
     snapshot: 'Snapshot',
@@ -613,6 +614,16 @@ export default {
     about: 'About Metrix',
     navigation: 'Workspace navigation',
     pageTitleDefault: 'Metrix · Open-source Financial Analysis',
+  },
+  watchlist: {
+    pb: 'PB',
+    title: 'Watchlist', add: 'Add stock', follow: 'Watch', saved: 'Added to watchlist', alreadySaved: 'Already on your watchlist. The original group and entry price were kept.',
+    savedWithoutQuote: 'Stock added. No quote was available to record an entry price or return.', group: 'Group', all: 'All stocks', ungrouped: 'Ungrouped',
+    newGroup: 'New group', rename: 'Rename', deleteGroup: 'Delete group', groupName: 'Group name', save: 'Save',
+    confirmGroup: 'Delete “{name}” and move its stocks to Ungrouped?', remove: 'Remove', confirmRemove: 'Remove {name} from your watchlist?',
+    addedOn: 'Date added', addedPrice: 'Entry price', returnPct: 'Watch return', tier: 'Valuation', empty: 'No stocks in this list',
+    move: 'Change group for {name}', daily: 'Close · {date}', noQuote: 'No quote available', returnHint: 'Price change since the stock was first added.',
+    listFailed: 'Unable to load the watchlist', quotesFailed: 'Unable to load quotes',
   },
   marketWorkbench: {
     valuation: {

@@ -13,8 +13,10 @@
     </header>
     <div class="workspace-viewport-scroll viewport-body" role="region" :aria-label="t('rotation.title')" tabindex="0">
       <a-alert v-if="progress" show-icon :type="progress.state === 'loading' ? 'info' : 'warning'"
-        :message="t('rotation.' + progress.state, progress)" />
+        :message="t('rotation.' + progress.state, progress)" :description="progress.state === 'failed' ? progress.error : undefined" />
       <a-alert v-else-if="failed" type="warning" show-icon :message="t('rotation.stale')" />
+      <a-alert v-if="data && missingFlowSectors.length" show-icon type="info"
+        :message="t('rotation.partialFunds', { names: missingFlowSectors.join('、') })" />
       <a-skeleton v-if="!data && loading" active :paragraph="{rows: 14}" />
       <template v-if="data">
         <section class="market panel" :aria-label="t('rotation.overview')">
@@ -38,7 +40,7 @@
           <div class="quote amount">
             <div>
               <span>{{ t('rotation.turnover') }}</span>
-              <strong>{{ data.turnover == null ? '—' : formatNumber(data.turnover) }} <small>{{ t('rotation.unit') }}</small></strong>
+              <strong>{{ data.turnover == null ? '—' : formatNumber(data.turnover) }} <small v-if="data.turnover != null">{{ t('rotation.unit') }}</small></strong>
               <span>{{ t('rotation.breadth') }} <b class="positive">{{ t('rotation.rising', {n: rising}) }}</b> · <b class="negative">{{ t('rotation.falling', {n: falling}) }}</b></span>
             </div>
           </div>
@@ -53,7 +55,7 @@
         </section>
 
         <div class="filters"><a-input-search v-model:value="search" allow-clear :placeholder="t('rotation.search')" />
-          <small>{{ t('rotation.coverage', {count: ranking.length, total: data.sectors.length, time: data.fundsFetchedAt || '—'}) }}</small>
+          <small>{{ t('rotation.coverage', {count: sorted.length, total: data.sectors.length, time: data.fundsFetchedAt || '—'}) }}</small>
         </div>
         <div class="columns" @focusout="hover = null">
           <section class="panel heat">
@@ -173,15 +175,16 @@ const today = computed(() => {
   const date = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Shanghai'}).format(now.value)
   return data.value.asOf.startsWith(date)
 })
-const indices = computed(() => data.value.indices.slice(0, 3).map(quote => ({
+const indices = computed(() => data.value.indices.filter(quote => ['000001', '399001', '399006'].includes(quote.code)).map(quote => ({
   ...quote, line: quote.trend?.length > 1 ? polyline(chartPoints(quote.trend, 108, 42)) : ''
 })))
+const missingFlowSectors = computed(() => data.value?.sectors.filter(item => item.net == null).map(item => item.name) ?? [])
 const analysis = computed(() => sectorSignals(data.value.sectors))
 const flowSummary = computed(() => [
   {key: 'inflows', list: analysis.value.inflows.slice(0, 2)},
   {key: 'outflows', list: analysis.value.outflows.slice(-2).reverse()}
 ])
-const peakFlow = computed(() => Math.max(...data.value.sectors.map(item => Math.abs(item.net))) || 1)
+const peakFlow = computed(() => Math.max(...analysis.value.ranking.map(item => Math.abs(item.net))) || 1)
 const rising = computed(() => data.value.sectors.filter(item => item.change > 0).length)
 const falling = computed(() => data.value.sectors.filter(item => item.change < 0).length)
 const sorted = computed(() => data.value.sectors.filter(matches).sort((a, b) => b[heatPeriod.value] - a[heatPeriod.value]))

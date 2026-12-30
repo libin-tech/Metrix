@@ -72,6 +72,25 @@ const fixture = async (t: import('node:test').TestContext) => {
   })
   return context
 }
+test('watchlist uses the last tradable raw close when a live quote is unavailable', async (t) => {
+  const { app, quant } = await fixture(t)
+  const stockCode = '000001.SZ'
+  await quant.repository.saveDaily([
+    { ...bar(stockCode, 2, 10), adjusted: 5 },
+    { ...bar(stockCode, 3, 99), tradable: false },
+  ])
+  const add = (code: string) => app.inject({ method: 'POST', url: '/api/watchlist/stocks',
+    payload: { stockCode: code, stockName: code, groupId: null } })
+  const entry = (await add(stockCode)).json().data.stock
+  assert.equal(entry.addedPrice, 10)
+  assert.equal(entry.addedPriceTime, makeDate(2))
+  assert.equal((await add('000002.SZ')).json().data.stock.addedPrice, null)
+  const rows = (await app.inject('/api/watchlist/quotes')).json().data
+  assert.equal(rows[stockCode].source, 'daily')
+  assert.equal(rows[stockCode].lastPrice, 10)
+  assert.equal(rows['000002.SZ'], undefined)
+})
+
 test('price spread aligns tradable dates, normalizes adjusted prices and preserves raw closes', () => {
   const a = [
     { ...bar('600036.SH', 2, 10), adjusted: 100 },

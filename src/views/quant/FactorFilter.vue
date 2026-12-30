@@ -64,6 +64,7 @@
         inline-score
       >
         <template #rowAction="{ row }">
+          <WatchlistAdd :watched="watchedCodes.has(row.code)" @saved="markWatched" :stock-code="row.code" :stock-name="row.name" />
           <AskChatButton v-if="!loading && /\.(SH|SZ)$/.test(row.code)" compact :draft="() => screeningDraft(row, result.strategy, t, result.key)" />
         </template>
       </FactorTable>
@@ -104,10 +105,13 @@ import {
 } from '../../../shared/quant.ts'
 import StrategyConditions from './StrategyConditions.vue'
 import StrategyTemplateTabs from './StrategyTemplateTabs.vue'
+import { useWatchedStocks } from '../../composables/useWatchedStocks'
+import WatchlistAdd from '../../components/WatchlistAdd.vue'
 import FactorTable from './FactorTable.vue'
 import CollapseIndicator from './CollapseIndicator.vue'
 import { screeningDraft } from '../../composables/chatQuant'
 import { stockCodes } from './format'
+const { watchedCodes, markWatched } = useWatchedStocks()
 const { t } = useI18n(),
   router = useRouter(),
   route = useRoute()

@@ -31,6 +31,23 @@ body {
   white-space: nowrap;
 }
 
+.page-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.page-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 9;
+  max-height: 32dvh;
+  overflow: auto;
+  background: var(--site-bg, var(--workspace-canvas));
+}
+
 .public-header {
   display: flex;
   align-items: center;

@@ -213,7 +213,7 @@ export class PriceSpread {
     }
   }
 
-  async wyckoff(query: WyckoffQuery): Promise<WyckoffResult> {
+  async adjustedHistory(query: WyckoffQuery) {
     const effectiveEnd = this.completedEnd(query.end)
     const name = (await this.stocks()).get(query.code)?.stockName ?? query.code
     const stock = { code: query.code, name, market: query.code.slice(-2) }
@@ -237,7 +237,13 @@ export class PriceSpread {
       firstDate:points[0]?.date ?? null,lastDate:points.at(-1)?.date ?? null,
       providers:[...new Set(bars.map((bar)=>bar.source).filter(Boolean))],
     }
-    return { query,coverage,adjustmentBasis:canonical ? 'corporateActions' : 'provider',points,...analyzeWyckoff(points) }
+    const adjustmentBasis = canonical ? 'corporateActions' as const : 'provider' as const
+    return { query, coverage, adjustmentBasis, points }
+  }
+
+  async wyckoff(query: WyckoffQuery): Promise<WyckoffResult> {
+    const history = await this.adjustedHistory(query)
+    return { ...history, ...analyzeWyckoff(history.points) }
   }
 
   async compare(query: PriceSpreadQuery): Promise<PriceSpreadResult> {

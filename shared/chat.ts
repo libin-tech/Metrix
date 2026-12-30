@@ -72,6 +72,7 @@ export type ChatScope = {
   stocks: ChatStock[]
   tools: ChatTool[]
   range?: { unit: 'days' | 'years'; count: number }
+  returnYears?: number[]
   metric?: string
   pending?: 'compare' | 'select'
   annual?: boolean

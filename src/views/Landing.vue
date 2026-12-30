@@ -1,5 +1,5 @@
 <template>
-  <div class="metrix-site" :class="{dark: isDark}">
+  <div class="metrix-site page-shell" :class="{dark: isDark}">
     <PublicSiteHeader />
     <main id="top" ref="main">
       <section class="opening">
@@ -81,14 +81,16 @@
         </div>
       </section>
     </main>
-    <footer class="wrap footer">
-      <div>
-        <div class="footer-brand"><MetrixBrand to="/about#top" layout="vertical" /><span>{{ t('landing.version', {version}) }}</span></div>
-        <p>{{ t('landing.disclaimer') }}</p>
-      </div>
-      <div class="contact">
-        <img src="/Mertix-lab-wx.jpg" width="86" height="86" loading="lazy" :alt="t('landing.wechatQrAlt')" />
-        <div><strong>{{ t('landing.contactTitle') }}</strong><p>{{ t('landing.contactDescription') }}</p></div>
+    <footer class="page-footer">
+      <div class="wrap footer">
+        <div>
+          <div class="footer-brand"><MetrixBrand to="/about#top" layout="vertical" /><span>{{ t('landing.version', {version}) }}</span></div>
+          <p>{{ t('landing.disclaimer') }}</p>
+        </div>
+        <div class="contact">
+          <img src="/Mertix-lab-wx.jpg" width="86" height="86" loading="lazy" :alt="t('landing.wechatQrAlt')" />
+          <div><strong>{{ t('landing.contactTitle') }}</strong><p>{{ t('landing.contactDescription') }}</p></div>
+        </div>
       </div>
     </footer>
   </div>
@@ -341,7 +343,7 @@ h3 .anticon { color: var(--site-tone); font-size: 15px; }
 .guide-layout { justify-content: space-between; flex-wrap: wrap; }
 .footer {
   display: grid; grid-template-columns: 1.8fr 1fr; gap: 30px 12%;
-  align-items: center; padding-block: 44px; font-size: 14px;
+  align-items: center; padding-block: 8px max(8px, env(safe-area-inset-bottom)); font-size: 14px;
 }
 .footer p, .footer-brand span { color: var(--site-muted); line-height: 1.75; }
 .footer p { margin-top: 12px; }
@@ -416,7 +418,7 @@ h3 .anticon { color: var(--site-tone); font-size: 15px; }
   .tool-grid, .choices { margin-top: 24px; }
   .choices { gap: 14px; }
   .choices button { font-size: 15px; }
-  .guide, .footer { padding-block: 36px; }
+  .guide { padding-block: 36px; }
 }
 @media (max-width: 370px) {
   .action { padding-inline: 8px; font-size: 13px; gap: 6px; }

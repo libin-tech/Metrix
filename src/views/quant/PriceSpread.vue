@@ -11,7 +11,7 @@
       <div class="spread-pair">
         <label class="quant-field"
           ><span>{{ s('stockA') }}</span>
-          <SpreadStockSelect v-model="stockA" :label="s('stockA')" />
+          <StockSearchSelect v-model="stockA" :label="s('stockA')" />
         </label>
         <a-button
           class="spread-swap"
@@ -24,7 +24,7 @@
         </a-button>
         <label class="quant-field"
           ><span>{{ s('stockB') }}</span>
-          <SpreadStockSelect v-model="stockB" :label="s('stockB')" />
+          <StockSearchSelect v-model="stockB" :label="s('stockB')" />
         </label>
       </div>
       <div class="spread-parameters">
@@ -200,7 +200,7 @@ import { quantApi } from '../../api'
 import ResearchChart from '../../components/ResearchChart.vue'
 import { useTheme } from '../../composables/useTheme'
 import { csv, fmt, today } from './format'
-import SpreadStockSelect from './SpreadStockSelect.vue'
+import StockSearchSelect from '../../components/StockSearchSelect.vue'
 
 const { t } = useI18n()
 const s = (key: string, values: Record<string, unknown> = {}) => t('quant.spreadAnalysis.' + key, values)

@@ -73,6 +73,16 @@ const quantity: Record<string, number> = {
   九: 9,
   十: 10,
 }
+const holdingOutlook = /长期持有|长线持有|长持|继续持有|值得持有|long[- ]term hold|hold (?:it )?(?:long[- ]term|for the long term)/i
+const priceReturns = /持有.{0,40}(?:收益|回报)|(?:历史|投资|区间)(?:收益|回报)|holding.period return|historical returns?/i
+
+function returnHorizons(text: string) {
+  const list = text.match(/(?<![\d年月日])(?:[一二两三四五六七八九十]|\d{1,2})(?:\s*(?:年|years?)?\s*(?:[,，、/]|和|及|或|and)\s*(?:[一二两三四五六七八九十]|\d{1,2}))+\s*(?:年|years?)/i)
+  if (!list) return
+  const counts = list[0].match(/\d+|[一二两三四五六七八九十]/g) ?? []
+  const years = [...new Set(counts.map(n => quantity[n] ?? Number(n)))]
+  return years.length > 1 && years.every(n => n > 0) ? years : undefined
+}
 export const screenReference = /(?:上次|之前的?|原来?的?)(?:选股|筛选)|previous screen/i
 const rankedPattern =
   /(?:前|第)\s*([一两二三四五六七八九十]|\d{1,3})\s*(?:只|家|名|个)|\b(?:top|first)\s+(\d{1,3})\b/i
@@ -212,13 +222,17 @@ export async function planChat(
   const concept = /什么是|是什么意思|怎么计算|如何计算|what is|explain the/i.test(question)
   const privateData = !concept && requestsHoldings(question)
   const pair = pairIntent.test(question)
-  const compare = pair || comparison.test(question) || (previous?.pending === 'compare' && hits.length === 1)
-  const range = rangeOf(question)
+  const holding = holdingOutlook.test(question)
+  const horizons = /收益|回报|涨跌幅|涨幅|跌幅|returns?/i.test(question) ? returnHorizons(question) : undefined
+  const compare = pair || (!horizons && comparison.test(question)) || (previous?.pending === 'compare' && hits.length === 1)
+  const range = horizons ? { unit: 'years' as const, count: Math.max(...horizons) } : rangeOf(question)
   const candidates = matchingKeys(toolRules, question)
   const explicitQuote = toolRules.quote.test(
     question.replace(/威科夫量价(?:结构)?|量价结构|价格比|price (?:spread|ratio)/gi, ''),
   )
   const tools: ChatTool[] = quick ? [quick] : candidates.filter((tool) => tool !== 'quote' || explicitQuote)
+  if (holding) tools.push('quote', 'valuation', 'financial')
+  else if (horizons || priceReturns.test(question)) tools.push('quote')
   if (pair) tools.push('spread')
   const metric = matchingKeys(metricRules, question)[0]
   const select = selectionRules.find(([pattern]) => pattern.test(question))?.[1]
@@ -320,6 +334,7 @@ export async function planChat(
     stocks,
     tools: distinct(requested),
     range: range ?? (quick && named.length && !continuing ? undefined : base?.range),
+    returnYears: horizons ?? (!range && !quick && requested.includes('quote') ? base?.returnYears : undefined),
     mode,
     annual,
     metric: metric ?? (!tools.length ? base?.metric : undefined),

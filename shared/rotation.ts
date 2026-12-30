@@ -2,15 +2,18 @@ export interface IndexQuote {
   code: string
   name: string
   change: number
-  five: number
+  five: number | null
   price: number
   trend?: number[]
 }
 export interface Sector extends IndexQuote {
-  net: number
+  five: number
+  net: number | null
+  missingFlows?: number
+  missingQuotes?: number
   leader: string
   leaderCode: string
-  leaderChange: number
+  leaderChange: number | null
   count: number
   active: number
 }
