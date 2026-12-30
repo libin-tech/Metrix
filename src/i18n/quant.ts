@@ -1,3 +1,4 @@
+import { wyckoffLabels } from '../../shared/wyckoff.ts'
 import { factors } from '../../shared/quant.ts'
 
 const zh = {
@@ -30,11 +31,11 @@ const zh = {
     description: '基于复权日线、交易区间和成交量研究吸筹、派发及趋势变化。',
     providerNote:'采用行情源复权价格，归一至最后一个有效交易日收盘价。',forwardNote:'采用统一除权除息事件复权，并归一至最后一个有效交易日收盘价。',eventVolumeRatio:'事件日量比（前20日）',
     analyze:'开始分析', failed:'行情分析失败，请重试。', insufficient:'至少需要101个有效交易日判断阶段，当前仅展示已有行情和可计算事件。',
-    stages:{ accumulation:'吸筹特征',distribution:'派发特征',reaccumulation:'再吸筹特征',redistribution:'再派发特征',undetermined:'阶段未确认',insufficient:'样本不足' },
+    stages: wyckoffLabels.zh.stages,
     support:'支撑位（元）',resistance:'阻力位（元）',position:'区间相对位置（%）',priorReturn:'区间前40日收益（%）',rangeWidth:'区间宽度（%）',volumeBalance:'近20日上涨/下跌成交量差占比（%）',volumeRatio:'最新量比（前20日）',
     method:'使用当前日前60个交易日高低点建立区间，分析此前40日趋势。区间宽度≤30%、前期趋势绝对变化≥8%，并结合近20日上涨与下跌成交量差、区间位置和事件判断阶段。信号根据前40日高低点及前20日成交量、振幅计算，价格结构变化时需重新验证。',
     chart:'复权K线、成交量与支撑阻力',eventsTitle:'威科夫事件观察',date:'交易日',event:'事件',price:'收盘价（元）',volume:'成交量（股）',
-    events:{spring:'春天（下探支撑回升）',upthrust:'上冲回落',strength:'强势突破',weakness:'弱势跌破',sellingClimax:'潜在卖出高潮',buyingClimax:'潜在买入高潮'},
+    events: wyckoffLabels.zh.events,
   },
   researchAndAnalysis: '进阶及专题策略',
   presetTemplateDescription: '精选策略的默认筛选条件，可调整参数并回测验证。',
@@ -598,11 +599,11 @@ const en = {
     description:'Study accumulation, distribution and trend changes using adjusted daily prices, trading ranges and volume.',
     providerNote:'Provider-adjusted prices are normalized to the last valid closing price.',forwardNote:'Corporate-action-adjusted prices are normalized to the last valid closing price.',eventVolumeRatio:'Event-day relative volume (20 sessions)',
     analyze:'Analyze',failed:'Could not load price analysis.',insufficient:'Phase analysis requires at least 101 valid sessions. Available prices and calculable events are shown.',
-    stages:{accumulation:'Accumulation characteristics',distribution:'Distribution characteristics',reaccumulation:'Reaccumulation characteristics',redistribution:'Redistribution characteristics',undetermined:'Phase unconfirmed',insufficient:'Insufficient samples'},
+    stages: wyckoffLabels.en.stages,
     support:'Support (CNY)',resistance:'Resistance (CNY)',position:'Range position (%)',priorReturn:'Return before range, 40 sessions (%)',rangeWidth:'Range width (%)',volumeBalance:'20-session up/down volume balance (%)',volumeRatio:'Latest relative volume (20 sessions)',
     method:'Build a range from the preceding 60 sessions and examine the preceding 40-session trend. A range width of at most 30% and absolute prior return of at least 8% are considered alongside recent volume balance, range position and observed events. Events use preceding 40-session highs/lows and preceding 20-session volume and ranges. Reassess when price structure changes.',
     chart:'Adjusted candles, volume, support and resistance',eventsTitle:'Wyckoff event observations',date:'Session',event:'Event',price:'Close (CNY)',volume:'Volume (shares)',
-    events:{spring:'Spring (support recovery)',upthrust:'Upthrust',strength:'Sign of strength',weakness:'Sign of weakness',sellingClimax:'Potential selling climax',buyingClimax:'Potential buying climax'},
+    events: wyckoffLabels.en.events,
   },
   researchAndAnalysis: 'Advanced & specialized strategies',
   presetTemplateDescription: 'Default conditions for a featured strategy, ready for parameter editing and backtesting.',

@@ -1,3 +1,4 @@
+import type { ChatQuery, ChatAttachment, ChatSelection, ChatResearch, TrackAction, ResearchTracking } from '../../shared/chat'
 import type { Journal, Observation, Revision } from '../../shared/briefReview'
 import type { Assumptions } from '../../shared/researchModels'
 import type { BriefContext, Perspective, SavedBrief } from '../../shared/researchBrief'
@@ -5,6 +6,7 @@ import type { WyckoffQuery, WyckoffResult } from '../../shared/wyckoff'
 import type { CapitalFlowQuery, CapitalFlowResult } from '../../shared/capitalFlows'
 import type { ResearchCacheMode, ResearchData, ResearchFeed, ResearchSnapshot, ResearchSnapshotFeed, ResearchStock } from '../../shared/research.ts'
 import type { PriceSpreadQuery, PriceSpreadResult } from '../../shared/priceSpread.ts'
+import type {Watchlist, WatchQuote, WatchStock, StockValuation} from '../../shared/watchlist'
 import axios from 'axios'
 import { ref } from 'vue'
 import type {LogPage, LogQuery} from '../../shared/logs.ts'
@@ -97,10 +99,20 @@ export const getMarketIndexHistory = (signal?: AbortSignal) => service.get('/mar
 export const getMarketWorkbenchOverview = (thscode: string, signal?: AbortSignal, silent = false) => service.get('/market-workbench/overview', { params: { thscode }, signal, timeout: 90000, silent })
 export const getMarketWorkbenchIntraday = (thscode: string) => service.get('/market-workbench/intraday', { params: { thscode }, timeout: 90000 })
 export const getMarketWorkbenchValuation = (thscode: string, signal?: AbortSignal) =>
-  service.get('/market-workbench/valuation', { params: { thscode }, signal, timeout: 15000, silent: true })
+  service.get<StockValuation>('/market-workbench/valuation', { params: { thscode }, signal, timeout: 15000, silent: true })
 export const getMarketWorkbenchHoldings = () => service.get('/market-workbench/holdings')
 export const getMarketWorkbenchAnomalies = (signal?: AbortSignal) => service.get('/market-workbench/anomalies', { signal, timeout: 90000 })
 export const getBrokerAccounts = settingsApi.accounts.list
+
+export const watchlistApi = {
+  list: (options: { signal?: AbortSignal; silent?: boolean } = {}) => service.get<Watchlist>('/watchlist', options),
+  quotes: (signal: AbortSignal) => service.get<Record<string, WatchQuote>>('/watchlist/quotes', { signal, timeout: 90000 }),
+  add: (data: Pick<WatchStock, 'stockCode' | 'stockName' | 'groupId'>) =>
+    service.post<{ stock: WatchStock; created: boolean }>('/watchlist/stocks', data, { timeout: 90000 }),
+  move: (id: number, groupId: number | null) => service.put(`/watchlist/stocks/${id}`, { groupId }),
+  remove: (id: number) => service.delete(`/watchlist/stocks/${id}`),
+  groups: configApi('/watchlist/groups'),
+}
 
 export const getPortfolioHoldings = (keyword?: string, accountId?: number) => service.get('/portfolio/holdings', { params: { keyword, accountId } })
 export const createPortfolioHolding = (data: object) => service.post('/portfolio/holdings', data)
@@ -112,6 +124,14 @@ export const refreshPortfolioPrices = () => service.post('/portfolio/holdings/re
 export const pollRefreshedPrices = (ids: number[]) => service.post('/portfolio/holdings/poll-refreshed', ids)
 
 export const createChatSession = (data: object) => service.post('/chat/session', data)
+export const listChatResearch = () => service.get<ChatResearch[]>('/chat/research')
+export const saveChatResearch = (messageId: number, revision: string) => service.post<ChatResearch>('/chat/research', {messageId, revision})
+export const getChatResearch = (id: number) => service.get('/chat/research/' + id)
+export const trackChatResearch = (id: number, action: TrackAction) =>
+  service.put<ResearchTracking>('/chat/research/' + id + '/tracking', { action }, { timeout: 130000 })
+export const deleteChatResearch = (id: number) => service.delete('/chat/research/' + id)
+export const updateChatSession = (id: number, patch: { sessionName?: string; pinned?: boolean }) =>
+  service.put('/chat/session/' + id, patch)
 export const listChatSessions = () => service.get('/chat/sessions')
 export const deleteChatSession = (id: number) => service.delete(`/chat/session/${id}`)
 export const getChatSessionMessages = (id: number) => service.get(`/chat/session/${id}/messages`)
@@ -120,10 +140,10 @@ export const deleteChatSessions = (ids: number[]) => service.post('/chat/session
 
 export const stopChatGeneration = (id: number) => service.post(`/chat/session/${id}/stop`)
 
-export const sendChatMessage = async (sessionId: number, content: string, callbacks: StreamCallbacks, signal?: AbortSignal, regenerate = false) => {
+export const sendChatMessage = async (sessionId: number, content: string, callbacks: StreamCallbacks, signal?: AbortSignal, regenerate = false, attachment?: ChatAttachment, selection?: ChatSelection, editOf?: number, query?: ChatQuery) => {
   try {
     const endpoint = regenerate ? `/chat/session/${sessionId}/regenerate` : '/chat/send'
-    const response = await service.post(endpoint, regenerate ? null : { sessionId, content }, {
+    const response = await service.post(endpoint, regenerate ? null : { sessionId, content, attachment, selection, editOf, query, locale: i18n.global.locale.value }, {
       adapter: 'fetch', responseType: 'stream', timeout: 0, signal
     })
     if (!String(response.headers['content-type']).includes('text/event-stream')) {
@@ -185,6 +205,7 @@ export const quantApi = {
     service.get<ResearchStock[]>('/quant/price-diff/stocks', { params: { keyword }, signal, timeout: 18000, silent: true }),
   priceSpread: (params: PriceSpreadQuery, signal?: AbortSignal) =>
     service.get<PriceSpreadResult>('/quant/price-diff', { params, signal, timeout: 120000, silent: true }),
+  backtestBatch: (runs: object[]) => service.post('/quant/backtest/batch', {runs,count:runs.length,confirmed:true}),
   backtest: (data: object) => service.post('/quant/backtest', data),
   tasks: (kind: 'sync' | 'backtest') => service.get('/quant/' + kind),
   task: (kind: 'sync' | 'backtest', id: number) => service.get('/quant/' + kind + '/' + id),

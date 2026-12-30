@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { chartPoints, isTradingTime, mergeSnapshot, sectorSignals, stylePairs } from './sectorRotation.ts'
+import { chartPoints, completeSnapshot, isTradingTime, mergeSnapshot, sectorSignals, stylePairs } from './sectorRotation.ts'
 
 const sector = (i: number) => ({
   code: String(i),
@@ -92,4 +92,17 @@ test('northbound and intraday data update independently without rolling either d
   assert.equal(mergeSnapshot(null, { state: 'loading' }).data, null)
   assert.deepEqual(current.data.north, history)
   assert.equal(mergeSnapshot(current.data, previous).data?.asOf, current.data.asOf)
+})
+
+test('partial flows keep the heatmap and never enter rankings or investment signals as zero', () => {
+  const sectors = [sector(1), { ...sector(2), net: null }, sector(-1)]
+  assert.ok(completeSnapshot({ sectors, codes: sectors.map(s => s.code), version: '1', asOf: '2026-12-30',
+    indices: [], styles: [], north: [] }))
+  const { signals, ranking } = sectorSignals(sectors)
+  assert.deepEqual(ranking.map(row => row.net), [1, -1])
+  assert.deepEqual(signals.map(signal => signal.item.net), [1, -1])
+  assert.deepEqual(sectorSignals([sectors[1]]).signals, [])
+  const indices = [{ ...sector(1), code: '000300', five: null }, { ...sector(2), code: '000852' }]
+  assert.equal(stylePairs({ indices, styles: [] }, 'five').length, 0)
+  assert.equal(stylePairs({ indices, styles: [] }, 'change').length, 1)
 })

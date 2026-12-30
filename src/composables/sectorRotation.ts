@@ -21,14 +21,15 @@ export function stylePairs(data: {indices: IndexQuote[], styles: IndexQuote[]}, 
   return [['399373', '399376'], ['399371', '399370'], ['000300', '000852']].map(([a, b]) => {
     const left = quotes.get(a)
     const right = quotes.get(b)
-    if (!left || !right) return null
-    const spread = Number((right[period] - left[period]).toFixed(2))
+    const aValue = left?.[period], bValue = right?.[period]
+    if (!left || !right || aValue == null || bValue == null) return null
+    const spread = Number((bValue - aValue).toFixed(2))
     return {left, right, spread}
   }).filter(pair => pair !== null)
 }
 
 export function sectorSignals(sectors: Sector[]) {
-  const ranking = [...sectors].sort((a, b) => b.net - a.net)
+  const ranking = sectors.filter((s): s is Sector & {net: number} => Number.isFinite(s.net)).sort((a, b) => b.net - a.net)
   const inflows = ranking.filter(item => item.net > 0)
   const outflows = ranking.filter(item => item.net < 0)
   const first = ranking[0]
@@ -37,9 +38,9 @@ export function sectorSignals(sectors: Sector[]) {
   const divergent = rest.filter(item => item.net * item.change < 0)
   const candidate = divergent[0] ?? [...rest].sort((a, b) => b.five - a.five)[0]
   const signals = [
-    {item: first, key: first.net > 0 ? 'leader' : 'weak'},
-    {item: candidate, key: divergent.length ? 'divergence' : 'momentum'},
-    {item: last, key: last.net < 0 ? 'risk' : 'laggard'}
+    ...(first ? [{item: first, key: first.net > 0 ? 'leader' : 'weak'}] : []),
+    ...(candidate ? [{item: candidate, key: divergent.length ? 'divergence' : 'momentum'}] : []),
+    ...(last && last !== first ? [{item: last, key: last.net < 0 ? 'risk' : 'laggard'}] : [])
   ]
   return {ranking, inflows, outflows, signals}
 }
@@ -57,7 +58,7 @@ export function completeSnapshot(data: Partial<RotationSnapshot> | null): data i
       ![data.indices, data.styles, data.north].every(Array.isArray)) return false
   const expected = new Set(data.codes)
   return data.sectors.every(row => !!row?.code && expected.delete(row.code) &&
-    [row.change, row.five, row.net].every(Number.isFinite)) && expected.size === 0
+    [row.change, row.five].every(Number.isFinite) && (row.net === null || Number.isFinite(row.net))) && expected.size === 0
 }
 
 export function mergeSnapshot(previous: RotationSnapshot | null, next: Partial<RotationSnapshot> & {state?: string}) {

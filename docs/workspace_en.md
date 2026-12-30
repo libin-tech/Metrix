@@ -79,7 +79,17 @@ Industry analysis uses sector-specific metrics. Banks prioritize net interest in
 
 ## Ask follow-up questions
 
-In **Ask Me**, include a stock name or code in your question. Stop an answer as it streams, copy it, or regenerate it. Select a previous conversation to continue it. Choose a trusted model service because requests may include relevant market and portfolio context.
+Choose **Strategy diagnostics** to compare up to eight completed backtests. Inspect annual and market-regime returns, drawdown dates and losses, P&L by stock and entry industry, fees, slippage and factor coverage on each signal date. Rerun legacy results to capture detailed attribution.
+
+Ask to compare holding periods of 5, 10 and 20 days. **Configure tests** lets you vary one holding period, rebalance interval or numeric threshold at a time across two to five values. Out-of-sample validation starts two independent runs around a chosen date. Check the parameters and task count before confirming. Review progress or cancel tasks on the card or in backtest history.
+
+Use **Edit scope** above the composer to change stocks, analysis tools, date range and financial statement basis. Edit the screening conditions on the original screen card, or ask to compare the first two stocks from the previous screen.
+
+Spread analysis aligns forward-adjusted closes on common trading days. It uses the past year by default and computes Pearson correlation of returns between successive common closes. Correlation is unavailable with fewer than four common closes or zero return variance. Wyckoff phase analysis requires 101 valid sessions. Main position costs are estimates. Sector momentum uses recent price moves and net flows.
+
+Select an evidence number by the model interpretation to see the source, data date and retrieval time. Retrieval can occur after publication. Check flagged figures, directions and reporting bases. The checks cannot verify all causal claims.
+
+In **Smart Research**, include a stock name or code in your question. Stop an answer as it streams, copy it, or regenerate it. Select a previous conversation to continue it. Choose a trusted model service because requests may include relevant market and portfolio context.
 
 ![Sample conversation about Kweichow Moutai’s price and trading volume](../public/previews/en-light-chat-hero.webp)
 

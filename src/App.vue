@@ -1,7 +1,7 @@
 <template>
   <a-config-provider :theme="workspaceTheme" :locale="componentLocale">
     <router-view v-if="route.meta.publicSite" />
-    <div v-else class="workspace-shell">
+    <div v-else class="workspace-shell page-shell">
       <header class="workspace-topbar">
         <div class="topbar-inner">
           <MetrixBrand class="topbar-brand" to="/workspace" />
@@ -57,15 +57,17 @@
 
       <div class="content">
         <router-view />
-        <footer class="app-footer">
+      </div>
+      <footer class="page-footer">
+        <div class="app-footer">
           <div class="footer-links">
             <RouterLink to="/about">{{ $t('layout.about') }}</RouterLink>
             <RouterLink to="/help">{{ $t('help.title') }}</RouterLink>
           </div>
           <span><ChromeOutlined /> {{ $t('common.recommendChrome') }}</span>
           <span>{{ $t('common.copyright', {year: new Date().getFullYear()}) }}</span>
-        </footer>
-      </div>
+        </div>
+      </footer>
       <SettingsDrawer v-model:open="settingsDrawerOpen" @after-open-change="restoreSettingsFocus" />
     </div>
   </a-config-provider>
@@ -80,7 +82,7 @@ import enUS from 'ant-design-vue/es/locale/en_US'
 import zhCN from 'ant-design-vue/es/locale/zh_CN'
 import {
   AppstoreOutlined, ChromeOutlined, CloudOutlined, DownOutlined, FundProjectionScreenOutlined, HomeOutlined,
-  BarChartOutlined, LineChartOutlined, MessageOutlined, QuestionCircleOutlined, SettingOutlined, WalletOutlined
+  BarChartOutlined, LineChartOutlined, MessageOutlined, QuestionCircleOutlined, SettingOutlined, StarOutlined, WalletOutlined
 } from '@ant-design/icons-vue'
 import LanguageToggle from './components/LanguageToggle.vue'
 import MetrixBrand from './components/MetrixBrand.vue'
@@ -161,6 +163,7 @@ const navigationItems = [
   {path: '/sector-rotation', label: 'menu.sectorRotation', icon: AppstoreOutlined},
   {path: '/quant', label: 'menu.quant', icon: LineChartOutlined},
   {path: '/deep-research', label: 'menu.deepResearch', icon: BarChartOutlined},
+  {path: '/watchlist', label: 'watchlist.title', icon: StarOutlined},
   {path: '/portfolio', label: 'menu.portfolio', icon: WalletOutlined},
   {path: '/chat', label: 'menu.chat', icon: MessageOutlined}
 ]
@@ -181,7 +184,12 @@ watch(() => route.path, () => {
 </script>
 
 <style scoped>
-.workspace-shell { min-height: 100dvh; }
+.workspace-shell {
+  --page-width: 108rem;
+  --page-gutter: var(--workspace-gutter);
+}
+.workspace-shell:has(> .content > :is(.research-desk, .research-page)) { --page-width: 144rem; }
+.workspace-shell:has(> .content > .research-page) { --page-gutter: clamp(12px, 1.1vw, 26px); }
 
 .workspace-topbar {
   position: sticky;
@@ -196,13 +204,15 @@ watch(() => route.path, () => {
   .workspace-topbar { background: var(--workspace-material); backdrop-filter: blur(20px) saturate(155%); }
 }
 
-.topbar-inner, .content {
-  max-width: 108rem;
+.topbar-inner, .content, .app-footer {
+  width: 100%;
+  max-width: var(--page-width);
   margin-inline: auto;
-  padding-inline: max(var(--workspace-gutter), env(safe-area-inset-left)) max(var(--workspace-gutter), env(safe-area-inset-right));
+  padding-inline: max(var(--page-gutter), env(safe-area-inset-left)) max(var(--page-gutter), env(safe-area-inset-right));
 }
 
 .topbar-inner {
+  max-width: 108rem;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas: 'brand navigation actions';
@@ -267,26 +277,19 @@ watch(() => route.path, () => {
 :is(.toolbar-icon, .mobile-navigation-trigger):active { background: var(--workspace-soft-accent); }
 .mobile-navigation { display: none; }
 .mobile-nav-link { display: flex; align-items: center; gap: 10px; color: inherit; }
-.content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--workspace-gap); align-content: start; padding-block: clamp(10px, 1.3vw, 18px) max(10px, env(safe-area-inset-bottom)); }
-.content:has(> .research-desk) { max-width: 144rem; }
-.content:has(> .research-page) {
-  max-width: 144rem;
-  padding-inline: max(clamp(12px, 1.1vw, 26px), env(safe-area-inset-left)) max(clamp(12px, 1.1vw, 26px), env(safe-area-inset-right));
-}
+.content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--workspace-gap); align-content: start; padding-block: clamp(10px, 1.3vw, 18px) var(--workspace-gap); }
 .footer-links { display: flex; gap: 16px; }
-.app-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; padding: 8px 0 0; color: var(--workspace-muted); border-top: 1px solid var(--workspace-line); font-size: .75rem; }
+.app-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; padding-block: 8px max(10px, env(safe-area-inset-bottom)); color: var(--workspace-muted); border-top: 1px solid var(--workspace-line); font-size: .75rem; }
 
 .workspace-shell:has(> .content > .workspace-viewport-page) {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100dvh;
   min-height: 32rem;
 }
 
 .content:has(> .workspace-viewport-page) {
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   align-content: stretch;
-  width: 100%;
   min-height: 0;
 }
 

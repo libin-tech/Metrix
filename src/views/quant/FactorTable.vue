@@ -6,7 +6,7 @@
       :loading="loading"
       row-key="code"
       size="small"
-      :pagination="paginated ? { defaultPageSize: 20, showSizeChanger: true } : false"
+      :pagination="paginated ? { defaultPageSize: pageSize, showSizeChanger: true } : false"
       :scroll="{ x: 'max-content' }"
     >
       <template #bodyCell="{ column, record }">
@@ -34,8 +34,9 @@
         <template v-else-if="column.key === 'action'"
           ><RouterLink :to="{ path: '/market-workbench', query: { stock: record.code } }">{{
             t('quant.workspace')
-          }}</RouterLink></template
-        >
+          }}</RouterLink>
+          <slot name="rowAction" :row="record" />
+        </template>
         <template v-else-if="column.key === 'score'">{{
           fmt(record.score ?? record.values?.tailScore)
         }}</template>
@@ -120,6 +121,7 @@ const props = withDefaults(
     fields?: string[]
     exportFields?: string[]
     loading?: boolean
+    pageSize?: number
     paginated?: boolean
     inlineScore?: boolean
     scoreMethod?: 'rank' | 'tail'
@@ -128,6 +130,7 @@ const props = withDefaults(
     fields: () => ['industry', 'close', 'changePct', 'pe', 'pb', 'floatCap', 'volumeRatio'],
     loading: false,
     paginated: true,
+    pageSize: 20,
     inlineScore: false,
     scoreMethod: 'rank',
   },

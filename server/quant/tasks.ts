@@ -51,6 +51,14 @@ export class QuantTasks {
       daily,
     )
   }
+  batch(params: BacktestParams[]) {
+    requireValue(!this.closed,'服务正在停止',503)
+    const pending=this.db.list(backtestKind).filter(row=>['queued','running'].includes(row.status)).length
+    requireValue(pending+params.length<=5,'后台任务队列容量不足，请稍后再试',429)
+    const rows=this.db.transaction(()=>params.map(p=>this.db.create(backtestKind,{params:p,status:'queued',progress:0,total:0})))
+    this.dispatch()
+    return rows
+  }
   private enqueue(write: () => Entity, daily?: DailySyncAttempt) {
     const record = daily
       ? this.db.transaction(() => {
@@ -209,6 +217,7 @@ export class QuantTasks {
             status: 'completed',
             metrics: result.metrics,
             coverage: result.coverage,
+            incompleteDays: result.missingDates.length,
           })
       }
     } catch (error) {

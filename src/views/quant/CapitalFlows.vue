@@ -16,7 +16,7 @@
         </label>
         <label class="quant-field">
           <span>{{ t('quant.flow.marginStock') }}</span>
-          <SpreadStockSelect v-model="stock" :label="t('quant.flow.marginStock')" />
+          <StockSearchSelect v-model="stock" :label="t('quant.flow.marginStock')" />
         </label>
       </div>
       <div class="quant-actions" style="margin-top: 12px">
@@ -102,7 +102,7 @@ import type { CapitalFlowResult, ConnectFlow, MarginFlow } from '../../../shared
 import type { ResearchStock } from '../../../shared/research'
 import { quantApi } from '../../api'
 import ResearchChart from '../../components/ResearchChart.vue'
-import SpreadStockSelect from './SpreadStockSelect.vue'
+import StockSearchSelect from '../../components/StockSearchSelect.vue'
 import { fmt, csv, today } from './format'
 
 const { t } = useI18n()

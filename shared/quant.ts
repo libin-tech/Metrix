@@ -163,6 +163,9 @@ export function countConditions(group: ConditionGroup): number {
 export function hasCompleteConditions(group: ConditionGroup): boolean {
   return group.conditions.length > 0 && group.conditions.every((item) => !('logic' in item) || hasCompleteConditions(item))
 }
+export function hasStrategyFields(strategy: StrategyDefinition) {
+  return !!strategy.name.trim() && !!strategy.description?.trim() && hasCompleteConditions(strategy.conditions)
+}
 export interface FactorWeight {
   factor: string
   weight: number
@@ -517,7 +520,29 @@ export interface EquityPoint {
   drawdown: number
   invested: number
 }
+export interface FactorCoverage {
+  universe: number
+  evaluated: number
+  missing: Record<string, number>
+}
+export interface SignalQuality extends FactorCoverage {
+  date: string
+  execution: string | null
+  selected: number
+  minuteCoverage?: number
+}
+export interface Contribution { name: string; code: string; profit: number }
+export interface Attribution {
+  stocks: Contribution[]
+  industries: Contribution[]
+  losses: Contribution[]
+  fees: number
+  slippage: number
+  timing: number | null
+  quality: SignalQuality[]
+}
 export interface BacktestResult {
+  attribution?: Attribution
   equity: EquityPoint[]
   trades: BacktestTrade[]
   rebalances: { date: string; codes: string[] }[]
@@ -579,6 +604,7 @@ export interface TailMarketEvaluation {
   breadthChange: number | null
 }
 export interface TailResult {
+  factorCoverage?: FactorCoverage
   date: string
   time: string
   final: boolean

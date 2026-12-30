@@ -25,6 +25,8 @@
       <section v-if="overview" class="quote-overview" :aria-label="$t('marketWorkbench.quoteOverview')">
         <div class="instrument-identity">
           <h2 :title="overview.instrument.name">{{ overview.instrument.name }}</h2><span>{{ overview.instrument.thscode }}</span>
+          <WatchlistAdd :watched="watchedCodes.has(overview.instrument.thscode)" @saved="markWatched" :stock-code="overview.instrument.thscode" :stock-name="overview.instrument.name" />
+          <AskChatButton compact :draft="{ question: t('chat.prompts.market', { stock: overview.instrument.name + ' (' + overview.instrument.thscode + ')', days: rangeCount }) }" />
           <small>{{ overview.dataTime || $t('marketWorkbench.timeUnavailable') }}</small>
         </div>
         <div class="latest-price"><span>{{ $t('marketWorkbench.latestPrice') }}</span><strong>{{ formatPrice(overview.quote.lastPrice) }}</strong><em :class="changeClass(overview.quote.changePct)">{{ signedPercent(overview.quote.changePct) }}</em></div>
@@ -129,6 +131,9 @@
 </template>
 
 <script setup lang="ts">
+import { useWatchedStocks } from '../composables/useWatchedStocks'
+import WatchlistAdd from '../components/WatchlistAdd.vue'
+import AskChatButton from '../components/AskChatButton.vue'
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {useI18n} from 'vue-i18n'
 import {useRoute} from 'vue-router'
@@ -140,6 +145,7 @@ import IntradayChart from '../components/IntradayChart.vue'
 import {changeClass, formatPercent, formatPrice, formatQuoteAmount, signedPercent, withDailyChanges} from '../composables/dailyCandles'
 import MarketWorkbenchValuation from '../components/MarketWorkbenchValuation.vue'
 
+const { watchedCodes, markWatched } = useWatchedStocks()
 const {t} = useI18n()
 const route = useRoute()
 const RECENT_SEARCHES_STORAGE_KEY = 'metrix:market-workbench:recent-searches'

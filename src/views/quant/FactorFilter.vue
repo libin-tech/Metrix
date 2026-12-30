@@ -62,7 +62,12 @@
         :loading="loading"
         :fields="displayFields"
         inline-score
-      />
+      >
+        <template #rowAction="{ row }">
+          <WatchlistAdd :watched="watchedCodes.has(row.code)" @saved="markWatched" :stock-code="row.code" :stock-name="row.name" />
+          <AskChatButton v-if="!loading && /\.(SH|SZ)$/.test(row.code)" compact :draft="() => screeningDraft(row, result.strategy, t, result.key)" />
+        </template>
+      </FactorTable>
     </section>
     <a-modal
       v-model:open="saving"
@@ -84,6 +89,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import AskChatButton from '../../components/AskChatButton.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -93,15 +99,19 @@ import {
   defaultStrategy,
   builtInStrategies,
   condition,
-  hasCompleteConditions,
+  hasStrategyFields,
   type StrategyDefinition,
   type ConditionGroup,
 } from '../../../shared/quant.ts'
 import StrategyConditions from './StrategyConditions.vue'
 import StrategyTemplateTabs from './StrategyTemplateTabs.vue'
+import { useWatchedStocks } from '../../composables/useWatchedStocks'
+import WatchlistAdd from '../../components/WatchlistAdd.vue'
 import FactorTable from './FactorTable.vue'
 import CollapseIndicator from './CollapseIndicator.vue'
+import { screeningDraft } from '../../composables/chatQuant'
 import { stockCodes } from './format'
+const { watchedCodes, markWatched } = useWatchedStocks()
 const { t } = useI18n(),
   router = useRouter(),
   route = useRoute()
@@ -150,6 +160,7 @@ async function load() {
   )
   if (record) loadSaved(record)
 }
+let initialStrategy = ''
 function apply(item: StrategyDefinition) {
   strategy.value = cloned(item)
   codes.value = item.codes.join(',')
@@ -161,16 +172,23 @@ function usePreset(item: StrategyDefinition, researchTemplate: boolean) {
   apply(item)
   strategy.value.name = t('quant.presetLabels.' + item.name)
   if (researchTemplate) strategy.value.description = t('quant.researchTemplateDescription')
-  void run()
+  runOriginal()
 }
 function loadSaved(record: { id: number; strategy: StrategyDefinition }) {
   customExpanded.value = false
   editId.value = record.id
   activePreset.value = ''
   apply(record.strategy)
+  runOriginal()
+}
+function runOriginal() {
+  initialStrategy = JSON.stringify(strategy.value)
   void run()
 }
+let runVersion = 0
 function reset() {
+  runVersion++
+  loading.value = false
   activePreset.value = ''
   editId.value = undefined
   apply({
@@ -180,13 +198,18 @@ function reset() {
   result.value = undefined
 }
 async function run() {
+  const version = ++runVersion
   customExpanded.value = false
   loading.value = true
   try {
     strategy.value.codes = stockCodes(codes.value)
-    result.value = (await quantApi.screen({ strategy: strategy.value })).data
+    const snapshot = cloned(strategy.value)
+    const origin = editId.value ? String(editId.value) : activePreset.value && 'preset:' + activePreset.value
+    const key = origin && JSON.stringify(snapshot) === initialStrategy ? origin : undefined
+    const { data } = await quantApi.screen({ strategy: snapshot })
+    if (version === runVersion) result.value = { ...data, strategy: snapshot, key }
   } finally {
-    loading.value = false
+    if (version === runVersion) loading.value = false
   }
 }
 function openSave() {
@@ -194,7 +217,7 @@ function openSave() {
 }
 async function save() {
   if (savePending.value) return
-  if (!strategy.value.name.trim() || !strategy.value.description?.trim() || !hasCompleteConditions(strategy.value.conditions)) {
+  if (!hasStrategyFields(strategy.value)) {
     message.warning(t('quant.strategyFieldsRequired'))
     return
   }
@@ -203,6 +226,7 @@ async function save() {
     strategy.value.codes = stockCodes(codes.value)
     const res = await quantApi.saveStrategy(strategy.value, editId.value)
     editId.value = res.data.id
+    initialStrategy = JSON.stringify(strategy.value)
     saving.value = false
     message.success(t('quant.saved'))
   } finally {

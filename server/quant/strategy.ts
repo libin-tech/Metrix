@@ -217,10 +217,14 @@ export function requiredFactors(strategy: StrategyDefinition) {
 export function completeRows(rows: FactorRow[], strategy: StrategyDefinition) {
   const keys = requiredFactors(strategy)
   const universe = rows.filter((row) => inUniverse(row, strategy))
-  return {
-    universe: universe.length,
-    evaluated: universe.filter((row) => keys.every((key) => row.values[key] != null)).length,
+  const missing: Record<string,number> = {}
+  let evaluated = 0
+  for (const row of universe) {
+    const gaps = keys.filter(key => row.values[key] == null)
+    if (!gaps.length) evaluated++
+    for (const key of gaps) missing[key] = (missing[key] ?? 0) + 1
   }
+  return {universe:universe.length,evaluated,missing}
 }
 export function checkName(name: string) {
   requireValue(name.trim(), '请输入策略名称')

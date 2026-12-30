@@ -102,6 +102,7 @@
           <div class="holdings-heading">
             <h2 id="holdings-title">{{ $t('portfolio.holdingsDetail') }}</h2>
             <span class="holding-total">{{ holdingCodes.size }}</span>
+            <AskChatButton v-if="holdings.length" compact :draft="portfolioDraft" />
           </div>
           <div class="holdings-actions">
             <span class="holdings-refresh-time"><ReloadOutlined /> {{ $t('portfolio.lastRefreshTime') }}：{{ summary?.refreshTime ? formatTime(summary.refreshTime) : '-' }}</span>
@@ -370,6 +371,7 @@
 </template>
 
 <script setup lang="ts">
+import AskChatButton from '../components/AskChatButton.vue'
 import {computed, nextTick, onMounted, onUnmounted, ref, watch} from 'vue'
 import {useTheme} from '../composables/useTheme'
 const {isDark} = useTheme()
@@ -454,6 +456,10 @@ const createEmptyBatchItem = () => ({
   stockOptions: []
 })
 
+const portfolioDraft = () => ({
+  question: t('chat.prompts.portfolio'),
+  attachment: { tool: 'portfolio' as const, holdingIds: holdings.value.slice(0, 60).map(row => row.id) },
+})
 const holdingCodes = computed(() => new Set(holdings.value.map(h => h.stockCode)))
 const visibleAnomalies = computed(() => anomalySnapshot.value.items.filter(item => holdingCodes.value.has(item.thscode)))
 

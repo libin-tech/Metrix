@@ -34,11 +34,11 @@ const zhArticles: Record<HelpArticleId, HelpArticleContent> = {
       {heading: '首次配置', steps: [
         '进入设置 → 行情数据，添加同花顺 Fuyao API Key，启用并保存。',
         '打开标的数据，确认 A 股列表已完成同步。进入行情工作台，搜索股票代码或公司名称。',
-        '如果需要问一问、AI 财报解读或 AI 研判，在 AI 模型设置中添加并启用兼容 OpenAI Chat Completions 或 Anthropic Messages 的模型。',
+        '如果需要智能投研、AI 财报解读或 AI 研判，在 AI 模型设置中添加并启用兼容 OpenAI Chat Completions 或 Anthropic Messages 的模型。',
         '使用量化分析前，进入量化数据管理，按照策略需要同步历史数据并检查覆盖区间。启用自动日线同步前先完成日线初始化。',
       ]},
       {heading: '选择适合的研究入口', paragraphs: [
-        '观察市场用行情工作台和行业轮动。缩小股票范围用多因子选股，在策略库保存研究条件，再通过回测验证策略。价差分析、威科夫量价分析和资金动向分别用于相对价格、量价结构与资金数据研究。深度研判用于查看公司财务和股东信息，问一问可用于继续探索研究问题。',
+        '观察市场用行情工作台和行业轮动。缩小股票范围用多因子选股，在策略库保存研究条件，再通过回测验证策略。价差分析、威科夫量价分析和资金动向分别用于相对价格、量价结构与资金数据研究。深度研判用于查看公司财务和股东信息，智能投研可用于继续探索研究问题。',
         '需要记录实际持仓时，先在券商账户中创建账户，再在我的持仓中录入股票、成本和数量。',
       ]},
     ],
@@ -369,13 +369,26 @@ const zhArticles: Record<HelpArticleId, HelpArticleContent> = {
     ],
   },
   'ai-chat': {
-    title: '如何使用问一问',
+    title: '如何使用智能投研',
     summary: '配置兼容模型，围绕股票和研究问题提问，管理历史会话及生成结果。',
     sections: [
       {heading: '开始 AI 研究', steps: [
         '在设置 → AI 模型中添加并启用模型，确认行情数据可用。',
-        '打开问一问，输入股票名称或代码和明确的问题，例如分析某公司最近 20 个交易日的走势。',
-        '生成过程中可停止，完成后可复制或重新生成。通过历史会话继续追问。',
+        '打开智能投研，输入股票名称或代码和明确的问题，例如分析某公司最近 20 个交易日的走势。',
+        '单次最多对比 4 只沪深 A 股。可以追问“再比较两家的现金流”或“改成近三年”，也可指定“前者”或“后者”。',
+        '在行情卡片下切换区间涨跌幅、收盘价和日 K 线。拖动底部滑块查看局部走势，点击对比表中的蓝色指标可切换图表。',
+        '点击回答中的编号，核对对应标的、数据日期和指标。数据依据保留本轮快照，重新生成会重新取数。',
+        '从行情工作台、深度研判、选股结果、回测详情或持仓列表点击“智能投研”，检查草稿和附带数据后发送。选股和回测使用页面快照，持仓按当前列表最多取前 60 条，发送前需确认。',
+        '点击推荐追问可编辑下一条问题。点击“保存研究”保留问题、回答、图表及数据依据。删除会话后，仍可在“已存研究”中查看和单独删除快照。',
+        '输入股票名或代码片段，使用方向键和回车补全。现价、涨跌幅和市盈率等简单查询直接展示数据。复杂问题分批显示图表。',
+        '用章节导航或全屏阅读查看长回答，点击“复制片段”选择结论、段落或表格。遇到待核对的数值时，请查看对应编号的原始数据。',
+        '按标题搜索会话和已存研究。通过会话菜单置顶或重命名。编辑旧问题会沿用原提问之前的上下文，并保留已有回答。',
+      ]},
+      {heading: '选股、回测和持续跟踪', steps: [
+        '同步量化数据后，输入“筛选市盈率在 0 到 20 倍、ROE 高于 15% 的股票，按 ROE 降序取前 10 只”。也可以点输入框的“多因子选股”，直接描述日线条件。',
+        '展开条件核对模型解析结果，点击“调整条件”重新筛选，或将策略存入策略库。智能投研展示并跟踪按策略排序的前 100 只以内，按策略的数量上限进一步缩小。',
+        '点击“策略回测”，核对日期、基准、持仓限制及费用后点击“开始回测”。核对实际覆盖日期，再查看详情或点击“解读回测”。',
+        '保存研究后，在“已存研究”打开选股或带指标的研究，点击“开启跟踪”。服务运行时，每个交易日北京时间 16 点后检查一次，对照保存时的名单或指标。可手动检查、暂停，保留最近 20 次记录。跟踪不调用模型，不接入持仓，选股使用本地最新同步的数据。',
       ]},
       {heading: '让问题更具体', paragraphs: [
         '说明研究标的、时间范围和希望比较的指标，例如近三年营收增长、ROE 与经营现金流。要求模型指出所用数据和计算依据，再核对原始数据。',
@@ -489,11 +502,11 @@ const enArticles: Record<HelpArticleId, HelpArticleContent> = {
       {heading: 'Initial configuration', steps: [
         'Open Settings → Market data. Add your THS Fuyao API key, enable the provider and save.',
         'Check that the instrument list has synced. Open the Market Workbench and search for a stock code or company name.',
-        'To use Ask Me, AI filing interpretation or AI Research, enable a model compatible with OpenAI Chat Completions or Anthropic Messages in AI model settings.',
+        'To use Smart Research, AI filing interpretation or AI Research, enable a model compatible with OpenAI Chat Completions or Anthropic Messages in AI model settings.',
         'Before quantitative research, open Quant data management, sync the necessary history, and check coverage.',
       ]},
       {heading: 'Choose a research tool', paragraphs: [
-        'Use Market Workbench and Sector Rotation to explore the market. Narrow your universe with Factor Screening, save research rules in the Strategy library and validate them with Backtesting. Price spread analysis, Wyckoff price-volume analysis and Capital flows help you study relative prices, price structures and fund data. Use Deep Research for fundamentals and Ask Me to explore follow-up questions.',
+        'Use Market Workbench and Sector Rotation to explore the market. Narrow your universe with Factor Screening, save research rules in the Strategy library and validate them with Backtesting. Price spread analysis, Wyckoff price-volume analysis and Capital flows help you study relative prices, price structures and fund data. Use Deep Research for fundamentals and Smart Research to explore follow-up questions.',
         'To track actual holdings, create a brokerage account and add stocks, cost and quantity in Portfolio.',
       ]},
     ],
@@ -824,13 +837,26 @@ const enArticles: Record<HelpArticleId, HelpArticleContent> = {
     ],
   },
   'ai-chat': {
-    title: 'How to use Ask Me',
+    title: 'How to use Smart Research',
     summary: 'Configure a compatible model, ask research questions and manage conversations and generated responses.',
     sections: [
       {heading: 'Start AI research', steps: [
         'Add and enable a model in Settings → AI models, and verify market data access.',
-        'Open Ask Me and enter a stock name or code and a specific question, such as reviewing price action over the last 20 sessions.',
-        'Stop generation when needed, or copy or regenerate completed responses. Continue from your conversation history.',
+        'Open Smart Research and enter a stock name or code and a specific question, such as reviewing price action over the last 20 sessions.',
+        'Compare up to four Shanghai or Shenzhen A-shares. Follow up with “Compare their cash flows” or “Use the past three years”.',
+        'Switch between returns, closing prices and daily candles. Drag the chart slider to zoom, or select a blue metric in the comparison table to change the chart.',
+        'Select a numbered reference to inspect the stock, dates and metrics. History preserves the snapshot. Regenerating retrieves data again.',
+        'Select Smart Research from the workbench, deep research, a screening row, backtest details or the holdings list. Review the draft before sending. Screens and backtests use snapshots. Holdings require confirmation and include up to 60 positions from the current list.',
+        'Choose a suggested question to edit it. Save research keeps the question, answer, charts and evidence in Saved. Snapshots remain after deleting a chat and can be deleted separately.',
+        'Type part of a name or code and use the arrow keys and Enter to complete it. Simple price and valuation lookups use data directly. Charts appear as data arrives.',
+        'Use section links or full screen for long answers. Copy an individual paragraph or table, and verify flagged figures against the numbered sources.',
+        'Search conversations and saved research by title. Pin or rename from the conversation menu. Editing reuses the context before the original question and preserves the original response.',
+      ]},
+      {heading: 'Screen, backtest and track', steps: [
+        'Sync quant data and ask to screen stocks by PE, ROE or other daily factors. Choose Factor screening in the composer to enter conditions directly.',
+        'Check the parsed rules, edit and run another screen, or save the strategy to the library. Smart Research shows and tracks the first 100 ranked matches or the strategy limit, whichever is lower.',
+        'Choose Backtesting, review dates, benchmark, position limits and costs, then start the simulation. Check actual coverage before opening the full report or reviewing the result with AI.',
+        'Open a saved screen or metric-based study and start tracking. While the service runs, it checks once per trading day after 16:00 Beijing time. Check manually or pause as needed. The most recent 20 checks compare with the saved baseline. Checks skip holdings and models and use locally synced screening data.',
       ]},
       {heading: 'Make questions specific', paragraphs: [
         'State the stock, time period and metrics, such as three years of revenue growth, ROE and operating cash flow. Ask for the data and calculation basis, then verify against the original figures.',

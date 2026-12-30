@@ -147,13 +147,8 @@ export function dailyPatternFactors(
   }
 }
 
-export function dailyFactors(history: DailyBar[], meta?: StockMeta): FactorRow {
-  const bar = history.at(-1)!
-  const closes = history.map((row) => row.adjusted)
-  const volumes = history.map((row) => row.volume)
-  const scale = bar.close / bar.adjusted
-  const values: FactorValues = {
-    factorCacheVersion: dailyFactorCacheVersion,
+export function sessionFactors(bar: DailyBar, meta?: StockMeta): FactorValues {
+  return {
     market: bar.code.slice(-2),
     close: bar.close,
     open: bar.open,
@@ -180,6 +175,14 @@ export function dailyFactors(history: DailyBar[], meta?: StockMeta): FactorRow {
         ? (Date.parse(bar.date) - Date.parse(meta.listed)) / 31557600000
         : null,
   }
+}
+
+export function dailyFactors(history: DailyBar[], meta?: StockMeta): FactorRow {
+  const bar = history.at(-1)!
+  const closes = history.map((row) => row.adjusted)
+  const volumes = history.map((row) => row.volume)
+  const scale = bar.close / bar.adjusted
+  const values: FactorValues = { factorCacheVersion: dailyFactorCacheVersion, ...sessionFactors(bar, meta) }
   for (const n of [1, 5, 10, 20, 60])
     values['return' + n] = history.length > n ? percent(bar.adjusted, closes.at(-1 - n)!) : null
   for (const n of [5, 10, 20, 30, 60, 90, 120, 250]) {

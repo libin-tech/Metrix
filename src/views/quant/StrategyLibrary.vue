@@ -98,15 +98,7 @@
         </div>
         <a-form v-if="formVisible" layout="vertical" :disabled="busy">
           <a-alert v-if="entryMode === 'natural'" type="success" show-icon :message="t('quant.strategyParsed')" class="parsed-alert" />
-          <a-form-item :label="t('quant.strategyName')" required>
-            <a-input v-model:value="strategy.name" :maxlength="120" />
-          </a-form-item>
-          <a-form-item :label="t('quant.strategyDescription')" required>
-            <a-textarea v-model:value="strategy.description" :maxlength="2000" :rows="2" />
-          </a-form-item>
-          <a-form-item :label="t('quant.custom')" required>
-            <StrategyConditions :key="editorKey" :strategy="strategy" v-model:codes="codes" />
-          </a-form-item>
+          <StrategyFields :key="editorKey" :strategy="strategy" v-model:codes="codes" />
         </a-form>
       </div>
     </a-modal>
@@ -120,8 +112,8 @@ import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { PlusOutlined } from '@ant-design/icons-vue'
 import { quantApi } from '../../api'
-import { condition, defaultStrategy, countConditions, hasCompleteConditions, type StrategyDefinition } from '../../../shared/quant.ts'
-import StrategyConditions from './StrategyConditions.vue'
+import { condition, defaultStrategy, countConditions, hasStrategyFields, type StrategyDefinition } from '../../../shared/quant.ts'
+import StrategyFields from '../../components/StrategyFields.vue'
 import StrategyTemplateTabs from './StrategyTemplateTabs.vue'
 import { stockCodes } from './format'
 
@@ -213,7 +205,7 @@ async function parseIdea() {
 }
 async function save() {
   if (busy.value || !formVisible.value) return
-  if (!strategy.value.name.trim() || !strategy.value.description?.trim() || !hasCompleteConditions(strategy.value.conditions)) {
+  if (!hasStrategyFields(strategy.value)) {
     message.warning(t('quant.strategyFieldsRequired'))
     return
   }

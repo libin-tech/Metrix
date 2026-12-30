@@ -18,13 +18,8 @@
       </ResearchFeedState>
     </section>
     <section class="quote">
-      <div class="quote-heading">
-        <div><h3>{{ t('marketWorkbench.priceTrend') }}</h3><small>{{ quote?.dataTime }}</small></div>
-        <div v-if="quote?.quote" class="last-price" :class="changeClass(quote.quote.changePct)">
-          <strong>{{ formatPrice(quote.quote.lastPrice) }}</strong>
-          <span>{{ signedPercent(quote.quote.changePct) }}</span>
-        </div>
-      </div>
+      <ResearchQuoteHeading :title="t('marketWorkbench.priceTrend')" :as-of="quote?.dataTime"
+        :price="quote?.quote.lastPrice" :change="quote?.quote.changePct" />
       <div class="quote-metrics">
         <div v-for="item in metrics" :key="item.label">
           <span>{{ t('deepResearch.' + item.label) }}</span><strong>{{ item.value }}</strong>
@@ -52,7 +47,8 @@ import { computed, ref, watch, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useResearchFeed } from '../composables/useResearchFeed'
 import { useResearchQuote } from '../composables/useResearchSnapshot'
-import { changeClass, formatPrice, formatQuoteAmount, signedPercent, withDailyChanges } from '../composables/dailyCandles'
+import { formatPrice, formatQuoteAmount, withDailyChanges } from '../composables/dailyCandles'
+import ResearchQuoteHeading from './ResearchQuoteHeading.vue'
 import DailyCandlestickChart from './DailyCandlestickChart.vue'
 import ResearchFeedState from './ResearchFeedState.vue'
 
@@ -91,12 +87,6 @@ dl { margin: 0 0 16px; display: grid; gap: 7px; }
 dt, small, .quote-metrics span, .quote-date { color: var(--workspace-muted); font-size: .82rem; }
 dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 p { line-height: 1.65; overflow-wrap: anywhere; }
-.quote-heading { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; justify-content: space-between; }
-.quote-heading h3 { margin-bottom: 2px; }
-.last-price { display: flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
-.last-price strong { font-size: 1.75rem; }
-.positive { color: var(--theme-red); }
-.negative { color: var(--theme-green); }
 .quote-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 6px; margin: 10px 0 5px; }
 .quote-metrics > div { border-radius: 6px; padding: 8px 10px; background: var(--workspace-raised); display: grid; }
 .quote-metrics strong { font-size: 1.12rem; font-variant-numeric: tabular-nums; }

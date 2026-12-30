@@ -150,21 +150,20 @@ export async function valuation(code: string) {
   })
   const latest = rows[0]
   requireValue(latest?.CLOSE_PRICE > 0, '估值数据不足', 502)
-  const priceCutoffs = [0.25, 0.5, 0.75].map((p) => {
-    const prices = ['PE_TTM', 'PB_MRQ']
-      .filter((k) => latest[k] > 0)
-      .map((k) => {
-        const values = rows
-          .map((r) => r[k])
-          .filter((v) => v > 0)
-          .sort((a, b) => a - b)
-        const i = (values.length - 1) * p,
-          lo = Math.floor(i)
-        return (
-          ((values[lo] + (values[Math.ceil(i)] - values[lo]) * (i - lo)) * latest.CLOSE_PRICE) / latest[k]
-        )
-      })
-    return prices.length ? prices.reduce((s, v) => s + v, 0) / prices.length : null
+  const multiples = ['PE_TTM', 'PB_MRQ']
+    .filter(key => latest[key] > 0)
+    .map(key => ({
+      scale: latest.CLOSE_PRICE / latest[key],
+      values: rows.map(row => Number(row[key])).filter(value => Number.isFinite(value) && value > 0).sort((a, b) => a - b),
+    }))
+    .filter(series => series.values.length >= 60)
+  const priceCutoffs = [0.25, 0.5, 0.75].map(percentile => {
+    const prices = multiples.map(({ scale, values }) => {
+      const index = (values.length - 1) * percentile
+      const lower = Math.floor(index)
+      return (values[lower] + (values[Math.ceil(index)] - values[lower]) * (index - lower)) * scale
+    })
+    return prices.length ? prices.reduce((sum, value) => sum + value, 0) / prices.length : null
   })
   return {
     ...valuationFields(latest),

@@ -1,8 +1,16 @@
-type Step = {title?: string, stage: string, state?: string, content?: string}
+import type { ChatStudy, ChatSource, ChatStock, ChatScreen, ChatScope } from '../../shared/chat.ts'
+export type Step = {id?: number, title?: string, stage: string, state?: string, content?: string, tool?: ChatSource['tool'], stock?: ChatStock, elapsed?: number, status?: string}
+export function updateStep(steps: Step[], step: Step) {
+  const index = steps.findIndex(item => item.status === 'running' && item.stage === step.stage && item.id === step.id)
+  if (index === -1) steps.push(step)
+  else steps[index] = step
+}
+
 export interface StreamCallbacks {
   onThinking?: (step: Step) => void
+  onSources?: (data: {sources: ChatSource[]}) => void
   onFinal?: (data: {content: string, delta?: boolean, status?: string}) => void
-  onDone?: (data: {status?: string, steps?: Step[]}) => void
+  onDone?: (data: {status?: string, steps?: Step[], citationWarning?: boolean, citationIssues?: string[], questionId?: number, scope?: ChatScope, study?: ChatStudy, messageId?: number, revision?: string, screen?: ChatScreen}) => void
   onError?: (e: unknown) => void
 }
 /** Decode SSE frames across arbitrary network chunks, including CRLF and UTF-8 boundaries. */
@@ -11,6 +19,7 @@ export async function readAgentStream(stream: ReadableStream<Uint8Array>, callba
   const decoder = new TextDecoder()
   let buffer = ''
   let completed = false
+  const evidence = new Map<number, ChatSource>()
   function dispatch(frame: string) {
     const lines = frame.split(/\r?\n/)
     const event = lines.find(line => line.startsWith('event:'))?.slice(6).trim() || 'message'
@@ -18,9 +27,15 @@ export async function readAgentStream(stream: ReadableStream<Uint8Array>, callba
     if (!data && event !== 'done') return
     const handlers: Record<string, () => void> = {
       thinking: () => callbacks.onThinking?.(JSON.parse(data)),
+      sources: () => {
+        const frame: { partial?: boolean; sources: ChatSource[] } = JSON.parse(data)
+        if (!frame.partial) evidence.clear()
+        for (const source of frame.sources) evidence.set(source.id, source)
+        callbacks.onSources?.({ sources: [...evidence.values()].sort((a,b) => a.id - b.id) })
+      },
       final: () => callbacks.onFinal?.(JSON.parse(data)),
       done: () => { completed = true; callbacks.onDone?.(data ? JSON.parse(data) : {}) },
-      error: () => { throw new Error(data || 'streamError') }
+      error: () => { throw new Error(data.startsWith('"') ? JSON.parse(data) : data || 'streamError') }
     }
     handlers[event]?.()
   }
@@ -52,7 +67,7 @@ export async function readAgentStream(stream: ReadableStream<Uint8Array>, callba
   }
 }
 
-export function restoreAgentMessage(msg: {role: string, steps?: Step[] | string, content?: string}) {
+export function restoreAgentMessage(msg: {role: string, steps?: Step[] | string, content?: string, sources?: ChatSource[], citationWarning?: boolean}) {
   if (msg.role === 'user') return {...msg}
   let steps: Step[] = []
   try {

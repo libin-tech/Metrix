@@ -1,150 +1,154 @@
 <template>
-  <PublicSiteHeader />
-  <main class="help-page">
-    <template v-if="!articleId">
-      <section class="help-hero">
-        <div class="help-wrap hero-content">
-          <h1>{{ t('help.title') }}</h1>
-          <p>{{ t('help.description') }}</p>
-          <a-input
-            v-model:value="search"
-            class="help-search"
-            size="large"
-            allow-clear
-            :aria-label="t('help.search')"
-            :placeholder="t('help.search')"
-          ><template #prefix><SearchOutlined aria-hidden="true" /></template></a-input>
-        </div>
-      </section>
-
-      <section class="help-wrap help-library">
-        <div class="library-controls">
-          <div class="category-buttons" :aria-label="t('help.title')">
-            <button v-for="category in categories" :key="category" type="button"
-              :aria-pressed="activeCategory === category" @click="activeCategory = category">
-              {{ category === 'all' ? t('help.all') : t('help.categories.' + category) }}
-            </button>
+  <div class="page-shell">
+    <PublicSiteHeader />
+    <main class="help-page">
+      <template v-if="!articleId">
+        <section class="help-hero">
+          <div class="help-wrap hero-content">
+            <h1>{{ t('help.title') }}</h1>
+            <p>{{ t('help.description') }}</p>
+            <a-input
+              v-model:value="search"
+              class="help-search"
+              size="large"
+              allow-clear
+              :aria-label="t('help.search')"
+              :placeholder="t('help.search')"
+            ><template #prefix><SearchOutlined aria-hidden="true" /></template></a-input>
           </div>
-          <span class="result-count" aria-live="polite">{{ t('help.results', {count: filteredArticles.length}) }}</span>
-        </div>
-        <template v-for="group in groups" :key="group.category">
-          <section v-if="group.articles.length" class="article-group">
-            <h2>{{ t('help.categories.' + group.category) }}</h2>
-            <div class="article-grid">
-              <RouterLink v-for="item in group.articles" :key="item.id" class="article-card" :to="'/help/' + item.id">
-                <span class="article-icon"><component :is="item.icon" aria-hidden="true" /></span>
-                <h3>{{ title(item.id) }}</h3>
-                <p>{{ summary(item.id) }}</p>
-                <span class="read-link">{{ t('help.read') }} <ArrowRightOutlined aria-hidden="true" /></span>
-              </RouterLink>
-            </div>
-          </section>
-        </template>
-        <a-empty v-if="!filteredArticles.length" :description="t('help.empty')">
-          <a-button @click="clearFilters">{{ t('help.clear') }}</a-button>
-        </a-empty>
-      </section>
-    </template>
+        </section>
 
-    <div v-else-if="article" class="help-wrap reader">
-      <aside class="reader-sidebar">
-        <RouterLink class="back-link" to="/help"><ArrowLeftOutlined aria-hidden="true" /> {{ t('help.title') }}</RouterLink>
-        <nav :aria-label="t('help.title')">
-          <section v-for="category in helpCategories" :key="category" class="sidebar-group">
-            <h2>{{ t('help.categories.' + category) }}</h2>
-            <RouterLink v-for="item in articlesByCategory[category]" :key="item.id" :to="'/help/' + item.id"
-              :class="{'current-guide': item.id === article.id}" :aria-current="item.id === article.id ? 'page' : undefined">
-              {{ title(item.id) }}
+        <section class="help-wrap help-library">
+          <div class="library-controls">
+            <div class="category-buttons" :aria-label="t('help.title')">
+              <button v-for="category in categories" :key="category" type="button"
+                :aria-pressed="activeCategory === category" @click="activeCategory = category">
+                {{ category === 'all' ? t('help.all') : t('help.categories.' + category) }}
+              </button>
+            </div>
+            <span class="result-count" aria-live="polite">{{ t('help.results', {count: filteredArticles.length}) }}</span>
+          </div>
+          <template v-for="group in groups" :key="group.category">
+            <section v-if="group.articles.length" class="article-group">
+              <h2>{{ t('help.categories.' + group.category) }}</h2>
+              <div class="article-grid">
+                <RouterLink v-for="item in group.articles" :key="item.id" class="article-card" :to="'/help/' + item.id">
+                  <span class="article-icon"><component :is="item.icon" aria-hidden="true" /></span>
+                  <h3>{{ title(item.id) }}</h3>
+                  <p>{{ summary(item.id) }}</p>
+                  <span class="read-link">{{ t('help.read') }} <ArrowRightOutlined aria-hidden="true" /></span>
+                </RouterLink>
+              </div>
+            </section>
+          </template>
+          <a-empty v-if="!filteredArticles.length" :description="t('help.empty')">
+            <a-button @click="clearFilters">{{ t('help.clear') }}</a-button>
+          </a-empty>
+        </section>
+      </template>
+
+      <div v-else-if="article" class="help-wrap reader">
+        <aside class="reader-sidebar">
+          <RouterLink class="back-link" to="/help"><ArrowLeftOutlined aria-hidden="true" /> {{ t('help.title') }}</RouterLink>
+          <nav :aria-label="t('help.title')">
+            <section v-for="category in helpCategories" :key="category" class="sidebar-group">
+              <h2>{{ t('help.categories.' + category) }}</h2>
+              <RouterLink v-for="item in articlesByCategory[category]" :key="item.id" :to="'/help/' + item.id"
+                :class="{'current-guide': item.id === article.id}" :aria-current="item.id === article.id ? 'page' : undefined">
+                {{ title(item.id) }}
+              </RouterLink>
+            </section>
+          </nav>
+        </aside>
+
+        <article class="guide-article">
+          <div class="breadcrumbs">
+            <RouterLink to="/help">{{ t('help.title') }}</RouterLink>
+            <RightOutlined aria-hidden="true" />
+            <span>{{ t('help.categories.' + article.category) }}</span>
+          </div>
+          <span class="article-icon article-feature-icon"><component :is="article.icon" aria-hidden="true" /></span>
+          <h1>{{ title(article.id) }}</h1>
+          <p class="article-lead">{{ summary(article.id) }}</p>
+          <RouterLink class="tool-link" :to="article.tool">{{ t('help.openTool') }} <ArrowRightOutlined aria-hidden="true" /></RouterLink>
+          <details :key="article.id" class="mobile-contents">
+            <summary>{{ t('help.contents') }}</summary>
+            <RouterLink v-for="(section, index) in sections" :key="index" :to="{hash: '#section-' + index}">
+              {{ rt(section.heading) }}
+            </RouterLink>
+          </details>
+          <div class="article-sections">
+            <section v-for="(section, index) in sections" :id="'section-' + index" :key="index">
+              <template v-for="(block, blockIndex) in sectionBlocks(section)" :key="blockIndex">
+                <h3 v-if="blockIndex">{{ rt(block.heading) }}</h3>
+                <h2 v-else>{{ rt(block.heading) }}</h2>
+                <div v-if="block.formulas?.length" class="article-formulas">
+                  <p v-for="(formula, formulaIndex) in block.formulas" :key="formulaIndex">{{ rt(formula) }}</p>
+                </div>
+                <p v-for="(paragraph, paragraphIndex) in block.paragraphs" :key="paragraphIndex">{{ rt(paragraph) }}</p>
+                <ul v-if="block.bullets">
+                  <li v-for="(bullet, bulletIndex) in block.bullets" :key="bulletIndex">{{ rt(bullet) }}</li>
+                </ul>
+                <div v-if="block.table" class="article-table-wrap" tabindex="0" role="region" :aria-label="rt(block.heading)">
+                  <table class="article-table">
+                    <thead>
+                      <tr><th v-for="(heading, columnIndex) in block.table.headers" :key="columnIndex" scope="col">{{ rt(heading) }}</th></tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="(row, rowIndex) in block.table.rows" :key="rowIndex">
+                        <td v-for="(cell, columnIndex) in row" :key="columnIndex">{{ rt(cell) }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <ol v-if="block.steps">
+                  <li v-for="(step, stepIndex) in block.steps" :key="stepIndex">{{ rt(step) }}</li>
+                </ol>
+                <ProductPreview v-if="block.figure" class="article-figure" :illustration="block.figure" detailed-caption />
+              </template>
+              <div v-if="helpSectionPreviews[article.id]?.[index]?.length" class="section-previews">
+                <ProductPreview
+                  v-for="view in helpSectionPreviews[article.id]?.[index]"
+                  :key="view"
+                  :view="view"
+                  detailed-caption
+                />
+              </div>
+            </section>
+          </div>
+          <p class="article-disclaimer">{{ t('landing.disclaimer') }}</p>
+          <section class="related-guides">
+            <h2>{{ t('help.next') }}</h2>
+            <RouterLink v-for="id in relatedArticles" :key="id" :to="'/help/' + id">
+              <span>{{ title(id) }}</span><ArrowRightOutlined aria-hidden="true" />
             </RouterLink>
           </section>
-        </nav>
-      </aside>
+          <RouterLink class="back-link reader-back" to="/help"><ArrowLeftOutlined aria-hidden="true" /> {{ t('help.back') }}</RouterLink>
+        </article>
 
-      <article class="guide-article">
-        <div class="breadcrumbs">
-          <RouterLink to="/help">{{ t('help.title') }}</RouterLink>
-          <RightOutlined aria-hidden="true" />
-          <span>{{ t('help.categories.' + article.category) }}</span>
-        </div>
-        <span class="article-icon article-feature-icon"><component :is="article.icon" aria-hidden="true" /></span>
-        <h1>{{ title(article.id) }}</h1>
-        <p class="article-lead">{{ summary(article.id) }}</p>
-        <RouterLink class="tool-link" :to="article.tool">{{ t('help.openTool') }} <ArrowRightOutlined aria-hidden="true" /></RouterLink>
-        <details :key="article.id" class="mobile-contents">
-          <summary>{{ t('help.contents') }}</summary>
+        <aside class="article-contents">
+          <h2>{{ t('help.contents') }}</h2>
           <RouterLink v-for="(section, index) in sections" :key="index" :to="{hash: '#section-' + index}">
             {{ rt(section.heading) }}
           </RouterLink>
-        </details>
-        <div class="article-sections">
-          <section v-for="(section, index) in sections" :id="'section-' + index" :key="index">
-            <template v-for="(block, blockIndex) in sectionBlocks(section)" :key="blockIndex">
-              <h3 v-if="blockIndex">{{ rt(block.heading) }}</h3>
-              <h2 v-else>{{ rt(block.heading) }}</h2>
-              <div v-if="block.formulas?.length" class="article-formulas">
-                <p v-for="(formula, formulaIndex) in block.formulas" :key="formulaIndex">{{ rt(formula) }}</p>
-              </div>
-              <p v-for="(paragraph, paragraphIndex) in block.paragraphs" :key="paragraphIndex">{{ rt(paragraph) }}</p>
-              <ul v-if="block.bullets">
-                <li v-for="(bullet, bulletIndex) in block.bullets" :key="bulletIndex">{{ rt(bullet) }}</li>
-              </ul>
-              <div v-if="block.table" class="article-table-wrap" tabindex="0" role="region" :aria-label="rt(block.heading)">
-                <table class="article-table">
-                  <thead>
-                    <tr><th v-for="(heading, columnIndex) in block.table.headers" :key="columnIndex" scope="col">{{ rt(heading) }}</th></tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="(row, rowIndex) in block.table.rows" :key="rowIndex">
-                      <td v-for="(cell, columnIndex) in row" :key="columnIndex">{{ rt(cell) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <ol v-if="block.steps">
-                <li v-for="(step, stepIndex) in block.steps" :key="stepIndex">{{ rt(step) }}</li>
-              </ol>
-              <ProductPreview v-if="block.figure" class="article-figure" :illustration="block.figure" detailed-caption />
-            </template>
-            <div v-if="helpSectionPreviews[article.id]?.[index]?.length" class="section-previews">
-              <ProductPreview
-                v-for="view in helpSectionPreviews[article.id]?.[index]"
-                :key="view"
-                :view="view"
-                detailed-caption
-              />
-            </div>
-          </section>
-        </div>
-        <p class="article-disclaimer">{{ t('landing.disclaimer') }}</p>
-        <section class="related-guides">
-          <h2>{{ t('help.next') }}</h2>
-          <RouterLink v-for="id in relatedArticles" :key="id" :to="'/help/' + id">
-            <span>{{ title(id) }}</span><ArrowRightOutlined aria-hidden="true" />
-          </RouterLink>
-        </section>
-        <RouterLink class="back-link reader-back" to="/help"><ArrowLeftOutlined aria-hidden="true" /> {{ t('help.back') }}</RouterLink>
-      </article>
+        </aside>
+      </div>
 
-      <aside class="article-contents">
-        <h2>{{ t('help.contents') }}</h2>
-        <RouterLink v-for="(section, index) in sections" :key="index" :to="{hash: '#section-' + index}">
-          {{ rt(section.heading) }}
-        </RouterLink>
-      </aside>
-    </div>
-
-    <div v-else class="help-wrap missing-guide">
-      <a-empty :description="t('help.notFound')">
-        <RouterLink to="/help">{{ t('help.back') }}</RouterLink>
-      </a-empty>
-    </div>
-  </main>
-  <footer class="help-footer help-wrap">
-    <MetrixBrand to="/about" layout="vertical" />
-    <RouterLink to="/about">{{ t('layout.about') }}</RouterLink>
-    <RouterLink to="/workspace">{{ t('landing.openWorkspace') }}</RouterLink>
-    <span>{{ t('common.copyright', {year: new Date().getFullYear()}) }}</span>
-  </footer>
+      <div v-else class="help-wrap missing-guide">
+        <a-empty :description="t('help.notFound')">
+          <RouterLink to="/help">{{ t('help.back') }}</RouterLink>
+        </a-empty>
+      </div>
+    </main>
+    <footer class="page-footer">
+      <div class="help-footer help-wrap">
+        <MetrixBrand to="/about" layout="vertical" />
+        <RouterLink to="/about">{{ t('layout.about') }}</RouterLink>
+        <RouterLink to="/workspace">{{ t('landing.openWorkspace') }}</RouterLink>
+        <span>{{ t('common.copyright', {year: new Date().getFullYear()}) }}</span>
+      </div>
+    </footer>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -209,7 +213,7 @@ function clearFilters() {
 </script>
 
 <style scoped>
-.help-page { min-height: calc(100dvh - 150px); color: var(--workspace-ink); }
+.help-page { color: var(--workspace-ink); }
 .help-wrap { width: min(100%, 1250px); margin-inline: auto; padding-inline: var(--workspace-gutter); }
 .help-hero { background: radial-gradient(ellipse at 50% 0, var(--workspace-halo-cool), transparent 80%), var(--workspace-surface); border-bottom: 1px solid var(--workspace-line); }
 .hero-content { display: grid; justify-items: center; gap: 14px; padding-block: clamp(28px, 4vw, 48px); text-align: center; }
@@ -280,7 +284,7 @@ function clearFilters() {
 .related-guides a:hover { border-color: var(--workspace-accent); }
 .reader-back { margin-top: 16px; }
 .missing-guide { padding-block: 60px; }
-.help-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; padding-block: 18px; color: var(--workspace-muted); border-top: 1px solid var(--workspace-line); font-size: 13px; }
+.help-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; padding-block: 6px max(6px, env(safe-area-inset-bottom)); color: var(--workspace-muted); border-top: 1px solid var(--workspace-line); font-size: 13px; }
 .help-footer span:last-child { margin-inline-start: auto; }
 @media (max-width: 960px) {
   .reader { grid-template-columns: 205px minmax(0, 1fr); }

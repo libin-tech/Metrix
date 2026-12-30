@@ -8,7 +8,7 @@
       <div class="quant-form">
         <label class="quant-field"
           ><span>{{ t('quant.stock') }}</span
-          ><SpreadStockSelect v-model="stock"
+          ><StockSearchSelect v-model="stock"
         /></label>
         <label class="quant-field"
           ><span>{{ t('quant.start') }}</span
@@ -112,7 +112,7 @@ import { quantApi } from '../../api'
 import ResearchChart from '../../components/ResearchChart.vue'
 import { changeClass, formatPercent, formatPrice, signedPercent, withDailyChanges } from '../../composables/dailyCandles'
 import { calculationTooltipContent, hoveredChartPoint, type ResearchTooltipFormatter } from '../../composables/researchCharts'
-import SpreadStockSelect from './SpreadStockSelect.vue'
+import StockSearchSelect from '../../components/StockSearchSelect.vue'
 import { csv, fmt, today, yearsAgo } from './format'
 const { t, locale } = useI18n()
 const stock = ref<ResearchStock>(),

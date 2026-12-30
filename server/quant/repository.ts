@@ -12,11 +12,18 @@ import type {
   TailConfig,
   TailMarketScope,
 } from '../../shared/quant.js'
-import { dailyFactorCacheVersion, dailyFactors } from './factors.js'
-import { percentileKey, percentileYears, percentileMetrics, percentileFactorKeys, tailMarketIncludes, tailMarketPattern } from '../../shared/quant.js'
+import { dailyFactorCacheVersion, dailyFactors, sessionFactors } from './factors.js'
+import { factors, percentileKey, percentileYears, percentileMetrics, percentileFactorKeys, tailMarketIncludes, tailMarketPattern } from '../../shared/quant.js'
 import { yearsBefore } from '../../shared/technical.js'
 import { date, type Row } from '../core.js'
 import { offsetFinancialPeriod } from '../../shared/financialPeriods.js'
+
+// Only these fields can bypass the rolling technical cache. Financial joins still use the signal date.
+const sessionKeys = new Set([
+  'close', 'open', 'high', 'low', 'changePct', 'openPct', 'amplitude', 'volume', 'amount', 'turnoverRate',
+  ...factors.filter((factor) => ['basic', 'valuation', 'financial', 'holders'].includes(factor.category))
+    .map((factor) => factor.key),
+])
 
 const ddl = `
 CREATE TABLE IF NOT EXISTS instruments(code VARCHAR PRIMARY KEY,name VARCHAR,market VARCHAR,listed VARCHAR,delisted VARCHAR);
@@ -309,6 +316,15 @@ export class QuantRepository {
       (await this.read<{ alias: string; code: string }>('SELECT alias,code FROM instrument_aliases')).map(
         (row) => [row.alias, row.code],
       ),
+    )
+  }
+  async latestDailyQuotes(codes: string[], through: string) {
+    if (!codes.length) return []
+    return this.read<Pick<DailyBar, 'code' | 'date' | 'open' | 'high' | 'low' | 'close' | 'prevClose'>>(
+      `SELECT code,date,open,high,low,close,prevClose FROM daily
+       WHERE code IN (${codes.map(() => '?').join(',')}) AND date<=? AND tradable AND close>0
+       QUALIFY row_number() OVER (PARTITION BY code ORDER BY date DESC)=1`,
+      [...codes, through],
     )
   }
   daily(code: string, start: string, end: string) {
@@ -802,8 +818,10 @@ export class QuantRepository {
       rows.map((r) => [r.code, r.period, r.disclosed, r.holderCount, r.holderCountChange]),
     )
   }
-  async factorRows(day: string, requestedCodes?: string[], requestedFactors?: string[]): Promise<FactorRow[]> {
+  async factorRows(day: string, requestedCodes?: string[], requestedFactors?: string[], selectedOnly = false): Promise<FactorRow[]> {
     if (requestedCodes && !requestedCodes.length) return []
+    const direct = selectedOnly && requestedFactors?.every((key) => sessionKeys.has(key))
+    const fields = direct ? columns.map((key) => 'd.' + key).join(',') : 'd.code,d.date,d.close,d.factors'
     const rows = await this.read(
       `WITH sessions AS MATERIALIZED (SELECT * FROM daily WHERE date=? AND tradable=true ${requestedCodes ? 'AND code IN (' + requestedCodes.map(() => '?').join(',') + ')' : ''}),
       holder_count_history AS (
@@ -822,7 +840,7 @@ export class QuantRepository {
           END holderDeclinePeriods
         FROM holder_count_history GROUP BY code
       )
-      SELECT d.code,d.date,d.close,d.factors,coalesce(n.name,i.name) name,i.listed,c.industry,c.concept,own.ownershipNature,hi.industry csrcIndustry,f.values AS financial,annual.reports annualReports,
+      SELECT ${fields},coalesce(n.name,i.name) name,i.listed,c.industry,c.concept,own.ownershipNature,hi.industry csrcIndustry,f.values AS financial,annual.reports annualReports,
       (SELECT sum(dividend) FROM dividends WHERE code=d.code AND day<=d.date AND day>CAST(CAST(d.date AS DATE)-INTERVAL 365 DAY AS VARCHAR)) dividend,
       (EXISTS(SELECT 1 FROM sync_coverage WHERE kind='corporate-actions' AND code='all' AND finish>=d.date)
         AND (contains(d.source,'Fuyao') OR EXISTS(SELECT 1 FROM corporate_actions WHERE code=d.code))) dividendCovered,
@@ -851,9 +869,12 @@ export class QuantRepository {
       [day, ...(requestedCodes ?? []), day],
     )
     const computedByCode = new Map(
-      rows.map((row) => [String(row.code), JSON.parse(row.factors || '{}') as FactorValues]),
+      rows.map((row) => [
+        String(row.code),
+        direct ? sessionFactors(row as DailyBar) : JSON.parse(row.factors || '{}') as FactorValues,
+      ]),
     )
-    const missing = [...computedByCode].filter(([, values]) =>
+    const missing = direct ? [] : [...computedByCode].filter(([, values]) =>
       values.factorCacheVersion !== dailyFactorCacheVersion || !('bullishCandleDays' in values) ||
       !('bias6' in values) || !('macdBottomDivergence' in values),
     ).map(([code]) => code)

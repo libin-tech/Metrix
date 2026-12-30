@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { date, stamp, requireValue, id, reason, type Route } from '../core.js'
 import type { Market } from '../market/market.js'
@@ -62,6 +63,8 @@ const rate = z.number().finite().min(0).max(100)
 const backtest = z
   .object({
     strategy: strategySchema,
+    chatRevision: z.uuid().optional(),
+    variant:z.string().trim().max(120).optional(),
     start: day,
     end: day,
     initialCash: z.number().min(1000).max(1e10),
@@ -256,7 +259,7 @@ export class Quant {
       saved: this.db.list(strategyKind),
     }
   }
-  private async screen(strategy: StrategyDefinition, requested?: string) {
+  async screen(strategy: StrategyDefinition, requested?: string, selectedOnly = false) {
     if (strategy.mode === 'tail') {
       const day = requested ?? date(),
         stored = (await this.repository.tailResults(day))[0]
@@ -276,7 +279,7 @@ export class Quant {
     }
     const day = requested ?? (await this.repository.latestDay())
     if (!day) return { date: null, universe: 0, total: 0, rows: [] }
-    const data = await this.repository.factorRows(day, strategy.codes.length ? strategy.codes : undefined, requiredFactors(strategy))
+    const data = await this.repository.factorRows(day, strategy.codes.length ? strategy.codes : undefined, requiredFactors(strategy), selectedOnly)
     if (!requested) {
       const meta = new Map((await this.repository.meta()).map((row) => [row.code, row]))
       for (const row of data) {
@@ -333,7 +336,7 @@ export class Quant {
       }),
     )
   }
-  private isTradingDay() {
+  isTradingDay() {
     const now = date()
     if (this.calendar?.day === now) return Promise.resolve(this.calendar.trading)
     const cached = this.db.read('calendar')
@@ -475,6 +478,12 @@ export class Quant {
     )
     route('GET', 'quant/wyckoff', ({ query }) => this.priceSpread.wyckoff(wyckoffQuery.parse(query)))
     route('GET', 'quant/price-diff', ({ query }) => this.priceSpread.compare(priceSpreadQuery.parse(query)))
+    route('POST','quant/backtest/batch',({body})=>{
+      const {runs,count}=z.object({confirmed:z.literal(true),count:z.number().int().min(1).max(5),runs:z.array(backtest).min(1).max(5)}).strict().parse(body)
+      requireValue(count===runs.length && new Set(runs.map(({variant, chatRevision, ...params})=>JSON.stringify(params))).size===count,'请核对回测参数和任务数量')
+      const tailSettings=this.tail.settings(), batchId=randomUUID()
+      return this.tasks.batch(runs.map(r=>({...r,tailSettings,batchId})))
+    })
     route('POST', 'quant/backtest', ({ body }) =>
       this.tasks.create('backtest', {
         ...backtest.parse(body),

@@ -15,7 +15,7 @@ import type { Store } from '../store.js'
 import type { QuantRepository } from './repository.js'
 import type { QuantSources } from './sources.js'
 import { dailyFactors, intradayFactors, numeric, tailScoreBreakdown } from './factors.js'
-import { select, mayMatch, requiredFactors, inUniverse, allowsRiskStatus } from './strategy.js'
+import { completeRows, select, mayMatch, requiredFactors, inUniverse, allowsRiskStatus } from './strategy.js'
 import { riskStatusWithName } from './statusHistory.js'
 import { historicalTailBreadth, liveTailBreadth, sentimentEnabled, tailMarketEvaluations, tailMarketFilterEnabled } from './tailMarket.js'
 import { jitter } from '../sourceRetry.js'
@@ -330,6 +330,7 @@ export class TailSelection {
       universe: today.size,
       candidates,
       evaluated,
+      factorCoverage: completeRows(result,strategy),
       rows,
       coverage: today.size ? covered / today.size : 0,
       source: liveQuotes ? 'Fuyao' : 'minute-history',

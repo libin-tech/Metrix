@@ -66,7 +66,8 @@ const props = defineProps({
   latestAverages: {type: Object, default: null},
   label: {type: String, default: ''},
   compact: {type: Boolean, default: false},
-  zoomable: {type: Boolean, default: false}
+  zoomable: {type: Boolean, default: false},
+  wheelRequiresFocus: {type: Boolean, default: false}
 })
 const emit = defineEmits(['update:rangeStart', 'zoom'])
 const {t, locale} = useI18n()
@@ -167,7 +168,7 @@ function moveRange(start) {
 }
 
 function handleWheel(event) {
-  if (!props.zoomable) return
+  if (!props.zoomable || (props.wheelRequiresFocus && document.activeElement !== chartRoot.value)) return
   event.preventDefault()
   emit('zoom', Math.sign(event.deltaY))
 }

@@ -51,6 +51,21 @@ export function summarizeSpread(values: number[]): SpreadStatistics {
   }
 }
 
+// Use consecutive common closes so both returns span the same interval, even across suspensions.
+export function spreadCorrelation(points: readonly SpreadPoint[]) {
+  if (points.length < 4) return null
+  const returns = (key: 'priceA' | 'priceB') =>
+    points.slice(1).map((point, i) => point[key] / points[i][key] - 1)
+  const a = returns('priceA')
+  const b = returns('priceB')
+  const x = summarizeSpread(a)
+  const y = summarizeSpread(b)
+  if (!x.standardDeviation || !y.standardDeviation) return null
+  const covariance = a.reduce((sum, n, i) => sum + (n - x.mean!) * (b[i] - y.mean!), 0) / (a.length - 1)
+  const r = covariance / (x.standardDeviation * y.standardDeviation)
+  return Number.isFinite(r) ? Math.max(-1, Math.min(1, r)) : null
+}
+
 export function calculateSpread(
   barsA: readonly DailyBar[],
   barsB: readonly DailyBar[],
@@ -198,7 +213,7 @@ export class PriceSpread {
     }
   }
 
-  async wyckoff(query: WyckoffQuery): Promise<WyckoffResult> {
+  async adjustedHistory(query: WyckoffQuery) {
     const effectiveEnd = this.completedEnd(query.end)
     const name = (await this.stocks()).get(query.code)?.stockName ?? query.code
     const stock = { code: query.code, name, market: query.code.slice(-2) }
@@ -222,7 +237,13 @@ export class PriceSpread {
       firstDate:points[0]?.date ?? null,lastDate:points.at(-1)?.date ?? null,
       providers:[...new Set(bars.map((bar)=>bar.source).filter(Boolean))],
     }
-    return { query,coverage,adjustmentBasis:canonical ? 'corporateActions' : 'provider',points,...analyzeWyckoff(points) }
+    const adjustmentBasis = canonical ? 'corporateActions' as const : 'provider' as const
+    return { query, coverage, adjustmentBasis, points }
+  }
+
+  async wyckoff(query: WyckoffQuery): Promise<WyckoffResult> {
+    const history = await this.adjustedHistory(query)
+    return { ...history, ...analyzeWyckoff(history.points) }
   }
 
   async compare(query: PriceSpreadQuery): Promise<PriceSpreadResult> {

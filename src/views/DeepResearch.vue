@@ -72,6 +72,7 @@
             <div class="instrument"><strong>{{ stock.stockName }}</strong><span>{{ stock.stockCode }}</span></div>
             <h2 id="research-section-title">{{ sectionTitle(section) }}</h2>
           </div>
+          <AskChatButton :draft="{ question: t('chat.prompts.research', { stock: stock.stockName + ' (' + code + ')', section: sectionTitle(section), metric: t('chat.panels.' + chatMetric) }) }" />
         </header>
         <div ref="sectionBody" class="workspace-viewport-scroll" role="region"
           aria-labelledby="research-section-title" tabindex="0">
@@ -86,6 +87,7 @@
 </template>
 
 <script setup lang="ts">
+import AskChatButton from '../components/AskChatButton.vue'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -129,6 +131,7 @@ const sectionIcons = {
 const sections = Object.keys(sectionIcons) as (keyof typeof sectionIcons)[]
 const sectionTitle = (item: keyof typeof sectionIcons) => t('deepResearch.' + (item === 'topFreeShareholders' ? 'shareholderAnalysis' : item))
 const section = computed(() => sections.find((item) => item === route.query.section) ?? 'overview')
+const chatMetric = computed(() => ({ overview: 'quote', valuation: 'valuation', scoring: 'quote' }[section.value] ?? 'financial'))
 const panelBySection = {
   overview: ResearchOverview, businessComposition: ResearchBusinessComposition, industryPosition: ResearchIndustryPosition,
   executives: ResearchExecutives, shareholders: ResearchHolders,
@@ -368,7 +371,7 @@ onUnmounted(cancelSearch)
 .directory :deep(.anticon) { flex: none; }
 .directory a[aria-current=page], .directory a:hover { background: var(--workspace-raised); color: var(--workspace-accent); }
 .research-panel { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
-.section-heading { border-bottom: 1px solid var(--workspace-line); padding: 10px clamp(12px, 2vw, 25px); }
+.section-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--workspace-line); padding: 10px clamp(12px, 2vw, 25px); }
 .research-panel .workspace-viewport-scroll { padding: clamp(12px, 2vw, 25px); }
 .instrument { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 3px; }
 .instrument strong { font-size: 1.5rem; }

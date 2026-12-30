@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readAgentStream, restoreAgentMessage } from './agentStream.ts'
+import { readAgentStream, restoreAgentMessage, updateStep, type Step } from './agentStream.ts'
 
 function streamFromBytes(bytes: Uint8Array, size: number) {
   return new ReadableStream({
@@ -78,4 +78,36 @@ test('restores persisted terminal status separately from public steps', () => {
   assert.ok('status' in restored)
   assert.equal(restored.status, 'refused')
   assert.equal(restored.steps.length, 1)
+})
+
+test('source snapshots and citation status survive split SSE frames and history restore', async () => {
+  const sources = [{id: 1, tool: 'quote' as const, asOf: '2025-01-02', facts: ['现价 20 CNY']}]
+  const wire = 'event: sources\ndata: '+JSON.stringify({sources})+'\n\nevent: done\ndata: {"citationWarning":true}\n\n'
+  const events: unknown[] = []
+  await readAgentStream(streamFromBytes(new TextEncoder().encode(wire), 1), {
+    onSources: data => events.push(data.sources),
+    onDone: data => events.push(data.citationWarning),
+  })
+  assert.deepEqual(events, [sources, true])
+  const restored = restoreAgentMessage({role:'assistant', sources, citationWarning:true})
+  assert.deepEqual(restored.sources, sources)
+  assert.equal(restored.citationWarning, true)
+})
+
+
+test('running tool events update their original step even when requests finish out of order', () => {
+  const steps: Step[]=[]
+  for (const id of [1,2]) updateStep(steps,{stage:'tool', id, status:'running'})
+  updateStep(steps,{stage:'tool',id:2,status:'failed',elapsed:15})
+  updateStep(steps,{stage:'tool',id:1,status:'completed',elapsed:25})
+  assert.deepEqual(steps.map(step=>[step.id,step.status,step.elapsed]), [[1,'completed',25],[2,'failed',15]])
+})
+
+test('progressively received evidence keeps stable citation ids and accepts a full replacement', async () => {
+  const frame = (id: number, partial = true) =>
+    'event: sources\ndata: ' + JSON.stringify({ partial, sources: [{id}] }) + '\n\n'
+  const bytes = new TextEncoder().encode(frame(2) + frame(1) + frame(2) + frame(3,false) + 'event: done\ndata: {}\n\n')
+  const ids: number[][] = []
+  await readAgentStream(streamFromBytes(bytes,2),{onSources: ({sources}) => ids.push(sources.map(s=>s.id))})
+  assert.deepEqual(ids,[[2],[1,2],[1,2],[3]])
 })

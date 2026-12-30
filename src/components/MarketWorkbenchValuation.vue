@@ -27,14 +27,15 @@ import {computed, ref, watch} from 'vue'
 import {useI18n} from 'vue-i18n'
 import {InfoCircleOutlined} from '@ant-design/icons-vue'
 import {getMarketWorkbenchValuation} from '../api'
+import {validCutoffs, valuationTiers as tiers} from '../../shared/watchlist'
 import StockValuation from './StockValuation.vue'
 
 const props = defineProps({thscode: {type: String, default: ''}, industry: {type: String, default: ''}})
 const {t, locale} = useI18n()
-const tiers = ['undervalued', 'fair', 'optimistic', 'overvalued']
+
 const valuation = ref(null)
 const loading = ref(false)
-const hasRanges = computed(() => valuation.value?.priceCutoffs?.length === tiers.length - 1)
+const hasRanges = computed(() => validCutoffs(valuation.value?.priceCutoffs))
 const rangeHint = computed(() => t(hasRanges.value ? 'marketWorkbench.valuation.method' : 'marketWorkbench.valuation.insufficient'))
 const priceFormatter = computed(() => new Intl.NumberFormat(locale.value, {
   style: 'currency', currency: 'CNY', currencyDisplay: 'narrowSymbol'

@@ -106,6 +106,12 @@ const routes: RouteRecordRaw[] = [
     meta: { titleKey: 'settingsHub.entries.logs.title' }
   },
   {
+    path: '/watchlist',
+    name: 'Watchlist',
+    component: () => import('../views/Watchlist.vue'),
+    meta: { titleKey: 'watchlist.title' }
+  },
+  {
     path: '/portfolio',
     name: 'Portfolio',
     component: () => import('../views/Portfolio.vue'),
