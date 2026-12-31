@@ -164,6 +164,8 @@ export type ValuationMetric = (typeof valuationMetrics)[number]
 export type ValuationPoint = { date: string } & Record<ValuationMetric, number | null>
 
 export interface ResearchQuote {
+  quoteSource?: string
+  historySource?: string
   dataTime: string
   quote: { lastPrice: number | null; changePct: number | null }
   bars: {

@@ -1099,7 +1099,9 @@ test('closing quotes bypass the live Fuyao cache even within its request interva
   let now = Date.parse('2026-12-18T14:59:59+08:00')
   t.mock.method(Date, 'now', () => now)
   const upstream = t.mock.method(globalThis, 'fetch', async () =>
-    Response.json({ code: 0, data: { item: [], timestamp: now } }),
+    Response.json({ code: 0, data: { item: ['000001.SH', '399001.SZ', '399006.SZ', '000688.SH', '000300.SH'].map(thscode => ({
+      thscode, last_price: 100, price_change: 1, price_change_ratio_pct: 1, volume: 100, turnover: 1000,
+    })), timestamp: now } }),
   )
   await market.indices()
   now += 1000
@@ -1880,6 +1882,8 @@ test('research quote keeps the verified SQLite closing snapshot across a restart
   let now = Date.parse('2026-12-18T14:58:00+08:00')
   let quoteTime = now
   t.mock.method(Date, 'now', () => now)
+  t.mock.method(market.fu, 'configured', () => true)
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }))
   const quotes = t.mock.fn(async () => ({
     item: [{ thscode: exampleStock.tsCode, last_price: 100, prev_price: 98 }],
     timestamp: quoteTime,
@@ -1910,6 +1914,7 @@ test('research quote keeps the verified SQLite closing snapshot across a restart
   assert.equal(history.mock.callCount(), 3)
 
   now = quoteTime = Date.parse('2026-12-21T09:30:00+08:00')
+  t.mock.method(restarted.market.fu, 'configured', () => true)
   t.mock.method(restarted.market.fu, 'stocks', quotes)
   t.mock.method(restarted.market.fu, 'get', history)
   assert.equal((await quote()).data.dataTime, '2026-12-21 09:30:00')
@@ -2091,4 +2096,62 @@ test('report history survives restarts, isolates versions and answers from the s
   await restart()
   assert.deepEqual((await call('GET',oldPath+'/journal'+query)).data,question.data)
   assert.equal((await call('GET',path+'/history'+query)).data.length,2)
+})
+
+test('workbench recovers the quote and forward-adjusted series when Fuyao is unavailable', async t => {
+  const { market, call } = await fixture(t)
+  const day = '2026-12-21'
+  t.mock.method(Date, 'now', () => Date.parse(day + 'T10:00:00+08:00'))
+  t.mock.method(market.fu, 'configured', () => true)
+  t.mock.method(market.fu, 'stocks', async () => { throw Error('timeout') })
+  t.mock.method(market.fu, 'get', async () => { throw Error('timeout') })
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (String(url).includes('qt.gtimg.cn')) {
+      const fields = Array<string>(38).fill('')
+      Object.assign(fields, {2:'600123',3:'10',4:'9',5:'9',30:'20261221100000',31:'1',32:'11.1',33:'10',34:'9',35:'10/100/98000',36:'100'})
+      return new Response('v_sh600123="' + fields.join('~') + '";')
+    }
+    assert.equal(new URL(url).searchParams.get('fqt'), '1')
+    return Response.json({data:{code:'600123', klines:[day + ',9,10,10,9,100,98000']}})
+  })
+  const response = await call('GET', 'market-workbench/overview?thscode=600123.SH')
+  assert.equal(response.code, 200)
+  assert.deepEqual([response.data.quoteSource, response.data.historySource, response.data.dataTime], ['Tencent', 'Eastmoney', day + ' 10:00:00'])
+  assert.equal(response.data.bars[0].volume, 10000)
+})
+
+test('index history fills missing symbols and dates without replacing a valid primary close', async t => {
+  const { market } = await fixture(t)
+  const day = '2026-12-18'
+  t.mock.method(Date, 'now', () => Date.parse(day + 'T16:00:00+08:00'))
+  t.mock.method(market.fu, 'configured', () => true)
+  t.mock.method(market.fu, 'get', async () => ({ timestamp: Date.now(), item:[
+    { thscode:'000300.SH', item:[{ date_ms: Date.now(), close_price:20, open_price:19, high_price:21, low_price:19, volume:100, turnover:2000 }] },
+  ] }))
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const query = new URL(url).searchParams
+    assert.equal(query.get('fqt'), '0')
+    return Response.json({data:{code:query.get('secid')?.slice(2), klines:[
+      '2026-12-17,10,11,11,10,1,1000', day + ',11,12,13,10,2,2400',
+    ]}})
+  })
+  const data = await market.history()
+  assert.deepEqual(data.sh000300.map((row: {close:number}) => row.close), [11, 20])
+  assert.deepEqual(data.sz399001.map((row: {close:number}) => row.close), [11, 12])
+})
+
+test('turnover backup only persists a complete set of same-session Shanghai and Shenzhen totals', async t => {
+  const { market, db } = await fixture(t)
+  const days = Array.from({length:60}, (_, i) => new Date(Date.UTC(2025,0,1+i)).toISOString().slice(0,10))
+  const calendar = { day:date(), trading:days, futureTrading:[], through:date(), rows:[] }
+  const sh = days.map(date => ({date, volume:20, amount:30}))
+  const sz = days.map(date => ({date, volume:2, amount:3}))
+  const history = t.mock.method(market, 'history', async () => ({sh000001:sh, sz399001:sz.slice(1)}))
+  assert.equal((await market['fallbackTurnover'](calendar)).rows.length, 0)
+  assert.equal(db.read('calendar'), undefined)
+  history.mock.mockImplementation(async () => ({sh000001:sh, sz399001:sz}))
+  const result = await market['fallbackTurnover'](calendar)
+  assert.equal(result.rows.length, 60)
+  assert.deepEqual(result.rows[0], {date:days[0], volume:22, amount:33})
+  assert.equal(db.read('calendar')?.rowsDay, date())
 })

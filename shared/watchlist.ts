@@ -25,10 +25,12 @@ export interface WatchQuote {
   low: number | null
   changePct: number | null
   asOf: string
+  provider?: string
   source: 'snapshot' | 'daily'
 }
 
 export interface StockValuation {
+  source?: string
   date: string
   pb: number | null
   peTtm: number | null

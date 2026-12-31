@@ -133,7 +133,7 @@ export class ChatTools {
           format(snapshot.quote.changePct, '%')
         : '',
       [
-        history?.provider ?? 'Fuyao',
+        history?.provider ?? snapshot?.historySource ?? 'Fuyao',
         last.date,
         (en ? 'Forward-adjusted close ' : '前复权收盘 ') + money(last.close),
         (en ? 'Volume ' : '成交量 ') + format(last.volume),

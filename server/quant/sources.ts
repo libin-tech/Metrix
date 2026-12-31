@@ -2056,11 +2056,15 @@ export class QuantSources {
             sortTypes: '1,1',
             pageSize: 500,
           })
-          const [earnings, income, balance] = await Promise.all([
+          const reports = await Promise.allSettled([
             this.marketReport('RPT_LICO_FN_CPD', query('REPORTDATE'), signal),
             this.marketReport('RPT_DMSK_FN_INCOME', query('REPORT_DATE'), signal),
             this.marketReport('RPT_DMSK_FN_BALANCE', query('REPORT_DATE'), signal),
           ])
+          signal.throwIfAborted()
+          const failed = reports.find(result => result.status === 'rejected')
+          if (reports.every(result => result.status === 'rejected') && failed) throw failed.reason
+          const [earnings, income, balance] = reports.map(result => result.status === 'fulfilled' ? result.value : [])
           const byCode = (rows: Row[]) =>
             new Map(rows.filter((row) => universe.has(row.SECUCODE)).map((row) => [row.SECUCODE, row]))
           const incomes = byCode(income),
@@ -2100,7 +2104,8 @@ export class QuantSources {
             return [{ code, period, disclosed, values }]
           })
           requireValue(rows.length > 0, '全市场财务报表无有效记录', 502)
-          await this.repository.saveMarketFundamentals(rows)
+          await this.repository.saveMarketFundamentals(rows, 'preferIncoming')
+          if (failed) throw failed.reason
           await this.repository.saveCoverage('financial-quarter', 'all', period, period)
         }
       } catch (error) {
@@ -2155,8 +2160,7 @@ export class QuantSources {
         const history = await sinaFinancialHistory(stock.code, periods[0] ?? start, end, signal)
         await this.repository.saveMarketFundamentals(history.fundamentals, true)
         await this.repository.saveCashflows(history.cashflows, true)
-        requireValue(history.fundamentals.length && history.cashflows.length, '新浪历史财报仍有缺失', 502)
-        await this.repository.saveCoverage('sina-financial-history', stock.code, start, end)
+        requireValue(history.fundamentals.length && history.cashflows.some(row => row.netCash != null), '新浪历史财报仍有缺失，待补齐', 502)
       } catch (error) {
         signal.throwIfAborted()
         errors.push({
@@ -2167,6 +2171,12 @@ export class QuantSources {
       }
       progress(++done, periods.length + missingStocks.length)
       await new Promise((resolve) => setTimeout(resolve, 400))
+    }
+    const remaining = missingStocks.length ? await this.repository.financialHistoryGaps(start, end) : new Set<string>()
+    const failed = new Set(errors.map(error => error.code))
+    for (const stock of missingStocks) {
+      if (!remaining.has(stock.code)) await this.repository.saveCoverage('sina-financial-history', stock.code, start, end)
+      else if (!failed.has(stock.code)) errors.push({ code: stock.code, kind: 'financial', message: '历史财报待补齐' })
     }
     await this.repository.recalculateFinancials()
     await this.repository.recalculateCashflows()

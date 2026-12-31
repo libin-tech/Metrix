@@ -1,7 +1,8 @@
 import { date, remote, requireValue, stamp, type Row } from '../core.js'
+import { baoHistory, withBaoStock } from './baostock.js'
 import { symbol } from './fuyao.js'
 import { LRUCache } from 'lru-cache'
-import type { FreeShareholder, HolderCountClose, ResearchPriceHistory } from '../../shared/research.js'
+import type { FreeShareholder, HolderCountClose, ResearchQuote, ResearchPriceHistory } from '../../shared/research.js'
 import { performanceYears, yearsBefore } from '../../shared/technical.js'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { jitter, retryAfter, type SourceCooldown } from '../sourceRetry.js'
@@ -143,11 +144,54 @@ function valuationFields(row: Row) {
     marketCap: row.TOTAL_MARKET_CAP ?? null,
   }
 }
-export async function valuation(code: string) {
-  const rows = await report('RPT_VALUEANALYSIS_DET', {
-    pageSize: 252,
-    filter: `(SECURITY_CODE="${code.slice(0, 6)}")`,
+async function valuationRows(code: string) {
+  return report('RPT_VALUEANALYSIS_DET', {
+    pageSize: 252, filter: `(SECURITY_CODE="${code.slice(0, 6)}")`,
   })
+}
+
+async function baoValuations(code: string) {
+  const start = date(Date.now() - 550 * 86400000)
+  const id = code.slice(-2).toLowerCase() + '.' + code.slice(0, 6)
+  return withBaoStock(async query => {
+    const rows = await baoHistory(query, id,
+      'date,code,close,peTTM,pbMRQ,tradestatus', start, date(), 'd')
+    const number = (v: string) => v?.trim() && Number.isFinite(Number(v)) ? Number(v) : null
+    return rows.filter(([, symbol, , , , traded]) => traded === '1' && symbol === id)
+      .map(([day, , close, pe, pb]) => ({ TRADE_DATE: day, CLOSE_PRICE: number(close), PE_TTM: number(pe), PB_MRQ: number(pb) }))
+  })
+}
+
+export async function valuation(code: string, primary = valuationRows, backup = baoValuations) {
+  const days = new Map<string, Row>()
+  let usedBackup = false
+  const merge = (rows: Row[], supplement: boolean) => {
+    for (const row of rows) {
+      const day = String(row.TRADE_DATE ?? '').slice(0, 10)
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > date() ||
+        (row.SECURITY_CODE && row.SECURITY_CODE !== code.slice(0, 6))) continue
+      const existing = days.get(day)
+      if (!existing) {
+        days.set(day, { ...row, TRADE_DATE: day })
+        usedBackup ||= supplement
+        continue
+      }
+      for (const field of ['CLOSE_PRICE', 'PE_TTM', 'PB_MRQ']) {
+        if ((!Number.isFinite(existing[field]) || (field === 'CLOSE_PRICE' && existing[field] <= 0)) && Number.isFinite(row[field])) {
+          existing[field] = row[field]
+          usedBackup ||= supplement
+        }
+      }
+    }
+  }
+  let failure: unknown
+  try { merge(await primary(code), false) } catch (error) { failure = error }
+  const hasPrimary = days.size > 0
+  if (days.size < 252 || [...days.values()].some(row => !Number.isFinite(row.PE_TTM) || !Number.isFinite(row.PB_MRQ) || !(row.CLOSE_PRICE > 0))) {
+    try { merge(await backup(code), true) } catch (error) { failure ??= error }
+  }
+  if (!days.size && failure) throw failure
+  const rows = [...days.values()].sort((a, b) => b.TRADE_DATE.localeCompare(a.TRADE_DATE)).slice(0, 252)
   const latest = rows[0]
   requireValue(latest?.CLOSE_PRICE > 0, '估值数据不足', 502)
   const multiples = ['PE_TTM', 'PB_MRQ']
@@ -167,7 +211,8 @@ export async function valuation(code: string) {
   })
   return {
     ...valuationFields(latest),
-    pb: latest.PB_MRQ,
+    source: usedBackup ? (hasPrimary ? 'Eastmoney / BaoStock' : 'BaoStock') : 'Eastmoney',
+    pb: latest.PB_MRQ ?? null,
     priceCutoffs,
   }
 }
@@ -259,10 +304,45 @@ export async function minuteTrend(code: string, signal: AbortSignal) {
 type IntradayPoint = { timestamp: number; time: string; price: number; volume: number | null; averagePrice: number | null }
 export const tencentVolumeMultiplier = (code: string) => (/^68[89]\d{3}\.SH$/.test(code) ? 1 : 100)
 
+function missingMinutes(points: Map<string, IntradayPoint>, day: string) {
+  const last = stamp().slice(11, 16)
+  if (day !== date() || last < '09:30') return false
+  for (const [first, end] of [[571, 690], [781, 900]]) {
+    for (let minute = first; minute <= end; minute++) {
+      const time = String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0')
+      if (time < last && !points.has(time)) return true
+    }
+  }
+  return !points.size
+}
+
+async function eastmoneyTrend(code: string, day: string) {
+  const params = new URLSearchParams({ secid: eastmoneySecurityId(code), fields1: 'f1,f2,f3,f4,f5,f6,f7,f8',
+    fields2: 'f51,f52,f53,f54,f55,f56,f57,f58', ndays: '1' })
+  const { data } = await json('https://push2his.eastmoney.com/api/qt/stock/trends2/get?' + params)
+  requireValue(data?.code === code.slice(0, 6) && Array.isArray(data.trends), '备用分时行情缺失', 502)
+  const points = new Map<string, IntradayPoint>()
+  for (const line of data.trends) {
+    if (typeof line !== 'string') continue
+    const [when, , close, , , lots, , average] = line.split(',')
+    const [session, time] = when.split(' ')
+    const timestamp = Date.parse(when.replace(' ', 'T') + ':00+08:00')
+    const regular = (time >= '09:30' && time <= '11:30') || (time >= '13:00' && time <= '15:00')
+    const price = Number(close)
+    if (session !== day || !regular || !Number.isFinite(timestamp) || timestamp > Date.now() || !(price > 0) || !Number.isFinite(price)) continue
+    points.set(time, { timestamp, time, price, volume: lots?.trim() && Number.isFinite(+lots) && +lots >= 0 ? +lots * 100 : null,
+      averagePrice: Number(average) > 0 && Number.isFinite(+average) ? +average : null })
+  }
+  return { points, prevClose: Number(data.preClose) > 0 ? Number(data.preClose) : null }
+}
+
 export async function intraday(thscode: string) {
   const code = symbol(thscode)
   const volumeMultiplier = tencentVolumeMultiplier(thscode)
-  const minutes = new Map<string, IntradayPoint>()
+  let minutes = new Map<string, IntradayPoint>()
+  let source = '腾讯财经'
+  let previousClose: number | null = null
+  let loadError: unknown
   const day = date()
   const add = (key: string, price: number, volume: number | null, averagePrice: number | null = null) => {
     const time = key.slice(8, 10) + ':' + key.slice(10, 12)
@@ -281,6 +361,7 @@ export async function intraday(thscode: string) {
   if (line?.date === day.replaceAll('-', '') && Array.isArray(line.data)) {
     let previousVolume = 0
     for (const point of line.data) {
+      if (typeof point !== 'string') continue
       const [time, price, volumeText, amountText] = point.trim().split(/\s+/)
       const volume = Number(volumeText),
         amount = Number(amountText)
@@ -297,11 +378,21 @@ export async function intraday(thscode: string) {
     const rows: string[][] = await json('https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=' + code + ',m1,,240')
       .then((r) => r.data[code].m1)
       .catch((error) => {
-        if (!line) throw error
+        if (!line) loadError = error
         return []
       })
     for (const row of rows ?? []) add(row[0], +row[2], +row[5])
   }
+  if (missingMinutes(minutes, day) || (!minutes.size && loadError)) {
+    const backup = await eastmoneyTrend(thscode, day).catch(error => { loadError ??= error; return null })
+    // Pick a coherent series: Tencent cumulative volumes cannot be spliced into a different minute feed.
+    if (backup && backup.points.size > minutes.size && [...minutes.keys()].every(time => backup.points.has(time))) {
+      source = 'Eastmoney'
+      minutes = backup.points
+      previousClose = backup.prevClose
+    }
+  }
+  if (!minutes.size && loadError && !line) throw loadError
   const points = [...minutes.values()].sort((a, b) => a.timestamp - b.timestamp)
   const actualAverage = points.some((point) => point.averagePrice != null)
   if (!actualAverage) {
@@ -318,7 +409,8 @@ export async function intraday(thscode: string) {
     thscode,
     date: day,
     points,
-    source: '腾讯财经',
+    source,
+    previousClose,
     averagePriceBasis: actualAverage ? 'actual' : 'estimated',
     dataTime: points.at(-1)?.time ?? null,
   }
@@ -398,6 +490,23 @@ async function eastmoneyDailyKlines(code: string, end: string, params: Record<st
     ...params,
   })
   return (await json('https://push2his.eastmoney.com/api/qt/stock/kline/get?' + query)).data
+}
+
+export async function dailyPriceHistory(code: string, start: string, end: string, adjustment: 'forward' | 'none') {
+  const data = await eastmoneyDailyKlines(code, end, { beg: start.replaceAll('-', ''), fqt: adjustment === 'forward' ? '1' : '0', fields2: 'f51,f52,f53,f54,f55,f56,f57' })
+  requireValue(data?.code === code.slice(0, 6) && Array.isArray(data.klines), '东方财富日线数据缺失', 502)
+  const rows = new Map<string, ResearchQuote['bars'][number]>()
+  for (const line of data.klines) {
+    if (typeof line !== 'string') continue
+    const [day, ...fields] = line.split(',')
+    if (day < start || day > end || !/^\d{4}-\d{2}-\d{2}$/.test(day)) continue
+    const [open, close, high, low, volume, amount] = fields.map(value => value.trim() ? Number(value) : NaN)
+    if (![open, close, high, low].every(v => Number.isFinite(v) && v > 0)) continue
+    rows.set(day, { timestamp: Date.parse(day + 'T00:00:00+08:00'), date: day, open, close, high, low,
+      volume: Number.isFinite(volume) && volume >= 0 ? volume * 100 : null,
+      amount: Number.isFinite(amount) && amount >= 0 ? amount : null })
+  }
+  return [...rows.values()].sort((a, b) => a.date.localeCompare(b.date))
 }
 
 export async function strengthHistory(code: string, closingDay?: string): Promise<ResearchPriceHistory> {

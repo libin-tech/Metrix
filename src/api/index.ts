@@ -99,7 +99,7 @@ export const getMarketIndexHistory = (signal?: AbortSignal) => service.get('/mar
 export const getMarketWorkbenchOverview = (thscode: string, signal?: AbortSignal, silent = false) => service.get('/market-workbench/overview', { params: { thscode }, signal, timeout: 90000, silent })
 export const getMarketWorkbenchIntraday = (thscode: string) => service.get('/market-workbench/intraday', { params: { thscode }, timeout: 90000 })
 export const getMarketWorkbenchValuation = (thscode: string, signal?: AbortSignal) =>
-  service.get<StockValuation>('/market-workbench/valuation', { params: { thscode }, signal, timeout: 15000, silent: true })
+  service.get<StockValuation>('/market-workbench/valuation', { params: { thscode }, signal, timeout: 90000, silent: true })
 export const getMarketWorkbenchHoldings = () => service.get('/market-workbench/holdings')
 export const getMarketWorkbenchAnomalies = (signal?: AbortSignal) => service.get('/market-workbench/anomalies', { signal, timeout: 90000 })
 export const getBrokerAccounts = settingsApi.accounts.list

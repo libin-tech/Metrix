@@ -639,7 +639,7 @@ export default {
       below: '< {upper}',
       between: '{lower} – < {upper}',
       above: '≥ {lower}',
-      source: '东方财富日度估值 · {date}',
+      source: '{source} 日度估值 · {date}',
       loading: '正在加载估值…',
       unavailable: '暂无估值数据。',
       insufficient: '估值区间需要有效的最新估值、至少 60 个交易日的正倍数和可区分的价格分位。',

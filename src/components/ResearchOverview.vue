@@ -36,7 +36,7 @@
           zoomable
           @zoom="zoom"
         />
-        <small>{{ t('deepResearch.quoteSource') }} · {{ t('deepResearch.forwardAdjusted') }}</small>
+        <small>{{ quote?.historySource || t('deepResearch.quoteSource') }} · {{ t('deepResearch.forwardAdjusted') }}</small>
       </ResearchFeedState>
     </section>
   </div>

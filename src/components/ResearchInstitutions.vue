@@ -31,7 +31,7 @@
         </li>
       </ul>
     </details>
-    <p class="source">{{ label('eastmoney') }} · {{ label('quoteSource') }}</p>
+    <p class="source">{{ label('eastmoney') }} · {{ quotes.result.value?.quoteSource || label('quoteSource') }}</p>
   </ResearchFeedState>
 </template>
 

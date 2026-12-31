@@ -357,19 +357,19 @@ export function registerResearch(route: Route, market: Market, db: Store) {
     capitalTrends: daily('capitalTrends', capitalTrends),
   }
   const closingKey = (feed: string, code: string, day: string) => `${feed}:${code}:${day}`
-  const closing = <T extends { dataTime: string }>(feed: string, fetch: (code: string, closingDay?: string) => Promise<T>) => (code: string) => {
+  const closing = <T extends { dataTime: string; bars: { date: string }[] }>(feed: string, fetch: (code: string, closingDay?: string) => Promise<T>) => (code: string) => {
     const session = market.researchClosingSession()
     const load = () => fetch(code, session?.day)
     if (!session) return load()
     return cache.load(closingKey(feed, code, session.day), load, {
       expiresAt: session.resumeAt,
-      accept: (data) => data.dataTime >= session.day + ' 15:00:00',
+      accept: (data) => data.dataTime.slice(0, 10) === session.day && data.dataTime >= session.day + ' 15:00:00' && data.bars.at(-1)?.date === session.day,
     })
   }
   const closingFeeds = {
     quote: closing('quote', async (code) => {
-      const { dataTime, quote, bars } = await market.stockOverview(code)
-      return { dataTime, quote, bars }
+      const { dataTime, quote, bars, historySource, quoteSource } = await market.stockOverview(code)
+      return { dataTime, quote, bars, historySource, quoteSource }
     }),
     strengthHistory: closing('strengthHistory', strengthHistory),
   }

@@ -2,6 +2,7 @@ import { createConnection } from 'node:net'
 import { crc32, inflateSync } from 'node:zlib'
 import { beginExternal } from '../external.js'
 import { date, Problem, requireValue } from '../core.js'
+import { completeCalendar } from './calendar.js'
 import { jitter } from '../sourceRetry.js'
 
 let blockedUntil = 0
@@ -91,18 +92,20 @@ export function baoMarketDay(day: string) {
   return withBaoStock(query => query('98', ['query_daily_history_k_AStock', 'anonymous', day]))
 }
 
-async function readTradingCalendar(query: (type: string, args: string[]) => Promise<string[][]>, start: string, today: string) {
-  const calendarQuery = (end: string) => query('33', ['query_trade_dates', 'anonymous', '1', '2000', start, end])
-  const calendar = await calendarQuery(date(Date.parse(today) + 31 * 86400000)).catch(() => calendarQuery(today))
-  const trading = calendar.filter(([day, v]) => day <= today && v === '1').map(r => r[0])
-  const futureTrading = calendar.filter(([day, v]) => day > today && v === '1').map(r => r[0])
-  const through = calendar.map(([day]) => day).sort().at(-1)
-  requireValue(through && through >= today && trading.length, '交易日历不完整', 502)
-  return { trading, day: today, futureTrading, through }
+const calendarRange = (today: string) => ({
+  start: date(Date.parse(today) - 180 * 86400000), end: date(Date.parse(today) + 31 * 86400000),
+})
+
+async function tradingCalendarFrom(today: string, load: (start: string, end: string) => Promise<string[][]>) {
+  const { start, end } = calendarRange(today)
+  const rows = await load(start, end).catch(() => load(start, today)).catch(() => [])
+  return completeCalendar(start, today, end, rows)
 }
 
+const calendarArgs = (start: string, end: string) => ['query_trade_dates', 'anonymous', '1', '2000', start, end]
+
 export function tradeCalendar() {
-  return withBaoStock(query => readTradingCalendar(query, date(Date.now() - 180 * 86400000), date()))
+  return tradingCalendarFrom(date(), (start, end) => withBaoStock(query => query('33', calendarArgs(start, end))))
 }
 
 export async function turnoverHistory() {
@@ -110,7 +113,7 @@ export async function turnoverHistory() {
     const id = 'anonymous',
       start = date(Date.now() - 180 * 86400000),
       today = date()
-    const calendar = await readTradingCalendar(query, start, today)
+    const calendar = await tradingCalendarFrom(today, (first, last) => query('33', calendarArgs(first, last)))
     const history = async (code: string) =>
       new Map(
         (

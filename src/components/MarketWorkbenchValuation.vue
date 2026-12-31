@@ -7,7 +7,7 @@
           <button type="button" class="valuation-help" :aria-label="rangeHint"><InfoCircleOutlined /></button>
         </a-tooltip>
       </div>
-      <small v-if="valuation?.date">{{ t('marketWorkbench.valuation.source', {date: valuation.date}) }}</small>
+      <small v-if="valuation?.date">{{ t('marketWorkbench.valuation.source', {source: valuation.source, date: valuation.date}) }}</small>
       <small v-else role="status">{{ t(loading ? 'marketWorkbench.valuation.loading' : 'marketWorkbench.valuation.unavailable') }}</small>
     </header>
     <div class="valuation-grid">

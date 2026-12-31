@@ -614,13 +614,14 @@ export class QuantRepository {
   saveFundamentals(code: string, rows: { period: string; disclosed: string; values: FactorValues }[]) {
     return this.saveMarketFundamentals(rows.map((row) => ({ ...row, code })))
   }
-  saveMarketFundamentals(rows: FundamentalRow[], missingOnly = false) {
+  saveMarketFundamentals(rows: FundamentalRow[], merge: boolean | 'preferIncoming' = false) {
+    const [base, preferred] = merge === true ? ['s', 'f'] : ['f', 's']
     return this.write(
       'fundamentals',
       ['code', 'period', 'disclosed', 'values'],
       rows.map((r) => [r.code, r.period, r.disclosed, JSON.stringify(r.values)]),
-      missingOnly ? `UPDATE fundamentals f SET values=cast(json_merge_patch(cast(s.values AS JSON),
-        coalesce((SELECT json_group_object(key,value) FROM json_each(f.values) WHERE json_type(value)<>'NULL'),'{}')) AS VARCHAR)
+      merge ? `UPDATE fundamentals f SET values=cast(json_merge_patch(cast(${base}.values AS JSON),
+        coalesce((SELECT json_group_object(key,value) FROM json_each(${preferred}.values) WHERE json_type(value)<>'NULL'),'{}')) AS VARCHAR)
         FROM staging s WHERE f.code=s.code AND f.period=s.period AND f.disclosed=s.disclosed;
         INSERT OR IGNORE INTO fundamentals SELECT * FROM staging` : undefined,
     )
@@ -638,7 +639,11 @@ export class QuantRepository {
       'cashflows',
       ['code', 'period', 'disclosed', 'netCash', 'ttm'],
       rows.map((row) => [row.code, row.period, row.disclosed, row.netCash, null]),
-      missingOnly ? 'INSERT OR IGNORE INTO cashflows SELECT * FROM staging' : undefined,
+      missingOnly ? `INSERT INTO cashflows SELECT * FROM staging
+        ON CONFLICT(code,period,disclosed) DO UPDATE SET netCash=excluded.netCash
+        WHERE cashflows.netCash IS NULL AND excluded.netCash IS NOT NULL` :
+        `INSERT INTO cashflows SELECT * FROM staging ON CONFLICT(code,period,disclosed) DO UPDATE
+        SET netCash=excluded.netCash,ttm=NULL WHERE excluded.netCash IS NOT NULL`,
     )
   }
   async financialHistoryGaps(start: string, end: string) {
@@ -647,8 +652,14 @@ export class QuantRepository {
       SELECT s.code FROM stocks s WHERE NOT EXISTS(SELECT 1 FROM fundamentals f WHERE f.code=s.code AND f.disclosed<s.lastDate
         AND (try_cast(json_extract(f.values,'$.cumulativeProfit') AS DOUBLE) IS NOT NULL OR try_cast(json_extract(f.values,'$.ttmProfit') AS DOUBLE) IS NOT NULL)
         AND (try_cast(json_extract(f.values,'$.equity') AS DOUBLE) IS NOT NULL OR try_cast(json_extract(f.values,'$.roe') AS DOUBLE) IS NOT NULL))
-      OR NOT EXISTS(SELECT 1 FROM cashflows cf WHERE cf.code=s.code AND cf.disclosed<s.lastDate)`,
-      [start, end],
+      OR NOT EXISTS(SELECT 1 FROM cashflows cf WHERE cf.code=s.code AND cf.disclosed<s.lastDate AND cf.netCash IS NOT NULL)
+      OR EXISTS(SELECT 1 FROM cashflows cf WHERE cf.code=s.code AND cf.disclosed BETWEEN ? AND s.lastDate
+        AND NOT EXISTS(SELECT 1 FROM fundamentals f WHERE f.code=cf.code AND f.period=cf.period AND f.disclosed<=s.lastDate
+          AND try_cast(json_extract(f.values,'$.cumulativeProfit') AS DOUBLE) IS NOT NULL))
+      OR EXISTS(SELECT 1 FROM fundamentals f WHERE f.code=s.code AND f.disclosed BETWEEN ? AND s.lastDate
+        AND NOT EXISTS(SELECT 1 FROM cashflows cf WHERE cf.code=f.code AND cf.period=f.period
+          AND cf.disclosed<=s.lastDate AND cf.netCash IS NOT NULL))`,
+      [start, end, start, start],
     )
     return new Set(rows.map((row) => row.code))
   }

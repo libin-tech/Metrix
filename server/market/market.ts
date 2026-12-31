@@ -1,11 +1,13 @@
+import type { ResearchQuote } from '../../shared/research.js'
 import { macdHistory } from '../../shared/technical.js'
 import { homeIndexHistoryRefreshMs } from '../../shared/home.js'
 import type { FastifyInstance } from 'fastify'
 import { date, marketPeriod, stamp, requireValue, type Row, type Route } from '../core.js'
 import type { Store } from '../store.js'
-import { symbol, ticker, unique, type Fuyao } from './fuyao.js'
-import { cached, intraday, valuation, pools, pool, popularity, leaders } from './sources.js'
+import { symbol, ticker, type Fuyao } from './fuyao.js'
+import { cached, dailyPriceHistory, intraday, valuation, pools, pool, popularity, leaders } from './sources.js'
 import { closingSession, closeTime, HomeCache, type HomeLoadResult } from './home.js'
+import { selectedQuotes } from './quotes.js'
 import { calendarThrough, tradingDays } from './calendar.js'
 import { Rotation } from './rotation.js'
 import { tradeCalendar, turnoverHistory } from './baostock.js'
@@ -29,6 +31,23 @@ const bars = (rows: Row[], limit: number) =>
       volume: r.volume,
       amount: r.turnover,
     }))
+type HistoryBar = ResearchQuote['bars'][number]
+const priceFields = ['open', 'high', 'low', 'close'] as const
+const sizeFields = ['volume', 'amount'] as const
+const usablePrice = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0
+const usableSize = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0
+const incompleteBar = (row: HistoryBar) => priceFields.some(field => !usablePrice(row[field])) ||
+  sizeFields.some(field => !usableSize(row[field]))
+
+function supplementIndexBar(current: HistoryBar | undefined, backup: HistoryBar) {
+  if (!current) return backup
+  if (!incompleteBar(current) || current.date === date()) return current
+  const merged = { ...current }
+  for (const field of priceFields) if (!usablePrice(current[field])) merged[field] = backup[field]
+  for (const field of sizeFields) if (!usableSize(current[field])) merged[field] = backup[field]
+  return merged
+}
+
 export function metrics(rows: Row[]) {
   requireValue(rows.length, '未返回有效日线', 502)
   const average = (n: number, key = 'close') =>
@@ -89,23 +108,38 @@ export class Market {
   researchClosingSession() {
     return closingSession(Date.now(), this.db.read('calendar'))
   }
+  private async stockHistory(code: string) {
+    const start = days(550)
+    const end = Math.floor(Date.now() / 300000) * 300000
+    const path = `a-share/prices/historical?thscode=${code}&interval=1d&adjust=forward&start=${start}&end=${end}`
+    const history = await this.fu.get(path, 300000).catch(() => null)
+    const primary = bars((history?.item ?? []).filter(row => (!row.thscode || row.thscode === code) &&
+      [row.open_price, row.high_price, row.low_price].every(value => Number.isFinite(value) && value > 0)), 252)
+    const dates = new Set(primary.map(row => row.date))
+    const sessions = tradingDays(this.db.read('calendar'))
+    const lastClosed = stamp().slice(11, 16) >= '15:00' ? date() : date(Date.now() - 86400000)
+    const expected = [...sessions].filter(day => day <= lastClosed).sort().slice(-252)
+    if (dates.size < 252 || expected.some(day => !dates.has(day) && day >= primary[0]?.date)) {
+      const backup = await cached('forward-history:' + code + ':' + end,
+        () => dailyPriceHistory(code, date(start), date(), 'forward'), 300000).catch(() => [])
+      const available = new Set(backup.map(row => row.date))
+      // Forward-adjusted prices can have different adjustment factors. Keep each series on one basis.
+      if (backup.some(row => !dates.has(row.date) && (!primary.length || row.date >= primary[0].date || primary.length < 252)) &&
+        primary.every(row => available.has(row.date))) return { data: backup.slice(-252), source: 'Eastmoney' }
+    }
+    return { data: primary, source: '同花顺 Fuyao' }
+  }
   async stockOverview(input: string) {
     const code = ticker.parse(input)
+    requireValue(this.fu.configured(), '请先配置同花顺 Fuyao 数据源', 409)
     const [quotes, history] = await Promise.all([
-      this.fu.stocks(),
-      this.fu.get(
-        'a-share/prices/historical?thscode=' +
-          code +
-          '&interval=1d&adjust=forward&start=' +
-          days(550) +
-          '&end=' +
-          Math.floor(Date.now() / 300000) * 300000,
-        300000,
-      ),
+      selectedQuotes([code], () => this.fu.stocks(), ['last_price', 'prev_price', 'open_price', 'high_price', 'low_price', 'turnover', 'volume', 'price_change', 'price_change_ratio_pct']),
+      this.stockHistory(code),
     ])
-    const q = quotes.item.find((r) => r.thscode === code)
-    requireValue(q, '报价缺失', 502)
-    const data = bars(history.item, 252)
+    const snapshot = quotes.get(code)
+    requireValue(snapshot, '报价缺失', 502)
+    const q = snapshot.row
+    const data = history.data
     const stock = this.fu.basics().find((r) => r.tsCode === code)
     const industry = this.rotation.industry(code)
     return {
@@ -126,13 +160,15 @@ export class Market {
         amount: q.turnover,
         changeAmount: q.price_change,
         changePct: q.price_change_ratio_pct,
-        amplitude: q.prev_price ? ((q.high_price - q.low_price) * 100) / q.prev_price : null,
+        amplitude: q.prev_price && q.high_price && q.low_price ? ((q.high_price - q.low_price) * 100) / q.prev_price : null,
       },
       metrics: metrics(data),
       bars: data,
-      source: '同花顺 Fuyao',
+      source: [...new Set([...snapshot.source.split(' / '), history.source])].join(' / '),
+      quoteSource: snapshot.source,
+      historySource: history.source,
       adjustment: '前复权',
-      dataTime: stamp(quotes.timestamp),
+      dataTime: stamp(snapshot.timestamp),
     }
   }
   async overview(input: string, forAnalysis = false) {
@@ -146,7 +182,7 @@ export class Market {
   async stockIntraday(input: string) {
     const code = ticker.parse(input)
     const snapshot = await cached('minute:' + date() + ':' + code, () => intraday(code), 30000)
-    if (!snapshot.points.length || !this.fu.configured()) return { ...snapshot, prevClose: null }
+    if (!snapshot.points.length || !this.fu.configured()) return { ...snapshot, prevClose: snapshot.previousClose }
     const prevClose = await cached(
       'minute-prev-close:' + snapshot.date + ':' + code,
       async () => {
@@ -160,32 +196,21 @@ export class Market {
         return price
       },
       86400000,
-    ).catch(() => null)
+    ).catch(() => snapshot.previousClose)
     return { ...snapshot, prevClose }
   }
   async indices() {
-    const result = await this.fu.get('a-share-index/prices/snapshot?thscodes=' + codes.join(','))
-    const byCode = unique(result.item)
-    return Object.fromEntries(
-      codes
-        .filter((c) => byCode.has(c))
-        .map((code) => {
-          const r = byCode.get(code)!
-          return [
-            symbol(code),
-            {
-              name: names[codes.indexOf(code)],
-              current: r.last_price,
-              changePct: r.price_change_ratio_pct,
-              change: r.price_change,
-              volume: r.volume,
-              amount: r.turnover,
-              tradeDate: date(result.timestamp),
-              asOf: stamp(result.timestamp),
-            },
-          ]
-        }),
-    )
+    requireValue(this.fu.configured(), '请先配置同花顺 Fuyao 数据源', 409)
+    const quotes = await selectedQuotes(codes,
+      () => this.fu.get('a-share-index/prices/snapshot?thscodes=' + codes.join(',')),
+      ['last_price', 'price_change_ratio_pct', 'price_change', 'volume', 'turnover'])
+    return Object.fromEntries([...quotes].map(([code, { row, timestamp, source }]) => [
+      symbol(code), {
+        name: names[codes.indexOf(code)], current: row.last_price, changePct: row.price_change_ratio_pct,
+        change: row.price_change, volume: row.volume, amount: row.turnover,
+        tradeDate: date(timestamp), asOf: stamp(timestamp), source,
+      },
+    ]))
   }
   private async homeHistory() {
     if (!this.fu.configured()) return {}
@@ -196,8 +221,8 @@ export class Market {
   async history() {
     if (!this.fu.configured()) return {}
     const period = marketPeriod()
-    const cached = this.db.read('indices', homeIndexHistoryRefreshMs)
-    if (cached?.period === period) return cached.data as Row
+    const saved = this.db.read('indices', homeIndexHistoryRefreshMs)
+    if (saved?.period === period) return saved.data as Row
     const data = await this.fu.get(
       'a-share-index/prices/historical-batch?interval=1d&start=' +
         days(560) +
@@ -206,17 +231,30 @@ export class Market {
         '&thscodes=' +
         codes.join(','),
       homeIndexHistoryRefreshMs,
-    )
-    const results = Object.fromEntries(data.item.map((r) => [symbol(r.thscode), bars(r.item, 311)]))
-    requireValue(
-      codes.every((c) => results[symbol(c)]?.length),
-      '指数历史缺失',
-      502,
-    )
-    this.db.save('indices', { period, data: results })
+    ).catch(() => null)
+    const primary = new Map((data?.item ?? []).filter(row => codes.includes(row.thscode) && Array.isArray(row.item))
+      .map(row => [row.thscode, bars(row.item, 311)]))
+    const expected = new Set([...tradingDays(this.db.read('calendar'))].filter(day => day < date()))
+    for (const series of primary.values()) for (const row of series) expected.add(row.date)
+    const recent = [...expected].sort().slice(-311)
+    const entries = await Promise.all(codes.map(async code => {
+      const rows = new Map((primary.get(code) ?? []).map(row => [row.date, row]))
+      if (rows.size < 311 || recent.some(day => !rows.has(day)) || [...rows.values()].some(incompleteBar)) {
+        const backup = await cached('index-history:' + code + ':' + period,
+          () => dailyPriceHistory(code, date(days(560)), date(), 'none'), homeIndexHistoryRefreshMs).catch(() => [])
+        for (const row of backup) rows.set(row.date, supplementIndexBar(rows.get(row.date), row))
+      }
+      return [symbol(code), [...rows.values()].sort((a, b) => a.date.localeCompare(b.date)).slice(-311)] as const
+    }))
+    const results = Object.fromEntries(entries)
+    requireValue(entries.some(([, rows]) => rows.length), '指数历史缺失', 502)
+    const baseline = new Set([...recent, ...entries.flatMap(([, rows]) => rows.map(row => row.date))])
+    const aligned = [...baseline].sort().slice(-311)
+    if (aligned.length === 311 && entries.every(([, rows]) => rows.length === 311 && rows.every((row, index) => row.date === aligned[index] && !incompleteBar(row))))
+      this.db.save('indices', { period, data: results })
     return results
   }
-  private saveCalendar(result: Row) {
+  private saveCalendar(result: Row): Row {
     const old = this.db.read('calendar')
     const oldThrough = calendarThrough(old)
     const through = calendarThrough(result) ?? result.day
@@ -240,8 +278,28 @@ export class Market {
   async calendar(): Promise<Row> {
     const old = this.db.read('calendar')
     if (old && (old.rowsDay ?? old.day) === date() && old.rows?.length && Array.isArray(old.futureTrading) && old.through) return old
-    const result = await cached('calendar:' + date(), turnoverHistory, 3600000)
-    return this.saveCalendar(result)
+    return cached('calendar:' + date(), turnoverHistory, 3600000)
+      .then(result => this.saveCalendar(result), async () => {
+        const calendar = await this.homeCalendar()
+        return this.fallbackTurnover(calendar).catch(() => calendar)
+      })
+  }
+  private async fallbackTurnover(calendar: Row) {
+    const expected = (calendar.trading as string[]).filter(day => day < date()).slice(-60)
+    if (expected.length < 60) return calendar
+    const data = await this.history()
+    const series = (code: string) => new Map<string, Row>((data[code] ?? []).map((row: Row) => [row.date, row]))
+    const sh = series('sh000001'), sz = series('sz399001')
+    const saved = new Map<string, Row>((calendar.rows ?? []).map((row: Row) => [row.date, row]))
+    const rows = expected.flatMap(day => {
+      const old = saved.get(day)
+      if (old) return [old]
+      const a = sh.get(day), b = sz.get(day)
+      if (!a || !b || ![a.volume, b.volume, a.amount, b.amount].every(v => Number.isFinite(v) && v > 0)) return []
+      return [{ date: day, volume: Math.round(a.volume + b.volume), amount: Math.round(a.amount + b.amount) }]
+    })
+    if (rows.length !== expected.length) return calendar
+    return this.saveCalendar({ ...calendar, day: date(), rows })
   }
   async turnover() {
     const [cal, indices] = await Promise.all([
@@ -251,7 +309,7 @@ export class Market {
     const history: Row[] = [...(cal?.rows ?? [])]
     const sh = indices?.sh000001,
       sz = indices?.sz399001
-    if (sh && sz && sh.amount > 0 && sz.amount > 0 && sh.tradeDate > (history.at(-1)?.date ?? ''))
+    if (sh && sz && sh.tradeDate === sz.tradeDate && sh.amount > 0 && sz.amount > 0 && sh.tradeDate > (history.at(-1)?.date ?? ''))
       history.push({ date: sh.tradeDate, amount: Math.round(sh.amount + sz.amount) })
     return { history, amount: history.at(-1)?.amount }
   }

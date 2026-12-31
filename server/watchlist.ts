@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { date, id, label, requireValue, stamp, type Route } from './core.js'
+import { selectedQuotes } from './market/quotes.js'
 import { ticker, type Fuyao } from './market/fuyao.js'
 import type { QuantRepository } from './quant/repository.js'
 import type { Store } from './store.js'
@@ -28,15 +29,14 @@ export function registerWatchlist(route: Route, db: Store, fu: Fuyao, repository
   async function quotes(codes: string[]) {
     const result: Record<string, WatchQuote> = {}
     if (!codes.length) return result
-    const snapshot = fu.configured() ? await fu.stocks().catch(() => null) : null
-    const wanted = new Set(codes)
-    for (const row of snapshot?.item ?? []) {
-      const lastPrice = positivePrice(row.last_price)
-      if (!wanted.has(row.thscode) || !lastPrice) continue
-      result[row.thscode] = {
-        lastPrice, open: positivePrice(row.open_price), high: positivePrice(row.high_price),
+    const snapshots = fu.configured()
+      ? await selectedQuotes(codes, () => fu.stocks(), ['last_price', 'open_price', 'high_price', 'low_price', 'price_change_ratio_pct']).catch(() => [])
+      : []
+    for (const [code, { row, timestamp, source }] of snapshots) {
+      result[code] = {
+        lastPrice: row.last_price, open: positivePrice(row.open_price), high: positivePrice(row.high_price),
         low: positivePrice(row.low_price), changePct: row.price_change_ratio_pct ?? null,
-        asOf: stamp(snapshot!.timestamp), source: 'snapshot',
+        asOf: stamp(timestamp), source: 'snapshot', provider: source,
       }
     }
     const missing = codes.filter(code => !result[code])

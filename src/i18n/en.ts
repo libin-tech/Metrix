@@ -639,7 +639,7 @@ export default {
       below: '< {upper}',
       between: '{lower} – < {upper}',
       above: '≥ {lower}',
-      source: 'Eastmoney daily valuation · {date}',
+      source: '{source} daily valuation · {date}',
       loading: 'Loading valuation…',
       unavailable: 'Valuation data is unavailable.',
       insufficient: 'Price ranges require a valid latest valuation, at least 60 sessions with positive multiples and distinct price thresholds.',

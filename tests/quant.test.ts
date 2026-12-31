@@ -2122,3 +2122,40 @@ test('batch requires explicit confirmation, exact count and valid distinct param
   for(let i=0;i<150 && quant.tasks.list('backtest').some(r=>['running','queued'].includes(r.status));i++)await new Promise(resolve=>setTimeout(resolve,20))
   assert.ok(quant.tasks.list('backtest').every(r=>r.status==='completed'))
 })
+
+test('a previous cashflow cannot hide a newer quarter with missing net cash; fallback preserves primary values', async t => {
+  const { quant } = await fixture(t)
+  const repo = quant.repository
+  const code = '600000.SH'
+  await repo.saveDaily([bar(code, 9, 10)])
+  const current = { code, period: '2024-12-31', disclosed: makeDate(7) }
+  const old = { code, period: '2024-09-30', disclosed: '2024-10-30' }
+  await repo.saveMarketFundamentals([{ ...current, values: { cumulativeProfit: 12, equity: 100 } }])
+  await repo.saveMarketFundamentals([{ ...current, values: { cumulativeProfit: 14, equity: null } }], 'preferIncoming')
+  const [saved] = await repo.read('SELECT values FROM fundamentals WHERE code=?', [code])
+  assert.deepEqual(JSON.parse(saved.values), { equity: 100, cumulativeProfit: 14 })
+  await repo.saveCashflows([{ ...old, netCash: 40 }, { ...current, netCash: null }])
+  assert((await repo.financialHistoryGaps(makeDate(1), makeDate(9))).has(code))
+  await repo.saveCashflows([{ ...old, netCash: 999 }, { ...current, netCash: 0 }], true)
+  assert(!(await repo.financialHistoryGaps(makeDate(1), makeDate(9))).has(code))
+  await repo.saveCashflows([{ ...old, netCash: null }])
+  assert.deepEqual((await repo.read('SELECT netCash FROM cashflows ORDER BY period')).map(row => row.netCash), [40, 0])
+})
+
+test('a failed quarterly balance sheet preserves the available income data and leaves the quarter eligible for retry', async t => {
+  const { quant } = await fixture(t)
+  const repo = quant.repository
+  const target = '2024-12-31'
+  t.mock.method(repo, 'coverage', async (kind: string, _code: string, period: string) =>
+    kind === 'financial-quarter' && period === target ? [] : [{ present: 1 }])
+  t.mock.method(quant.sources as any, 'marketReport', async (name: string) => {
+    if (name === 'RPT_DMSK_FN_BALANCE') throw Error('balance timeout')
+    return [{ SECUCODE:'600000.SH', NOTICE_DATE:'2025-03-10', PARENT_NETPROFIT:8, TOTAL_OPERATE_INCOME:100 }]
+  })
+  const errors = await quant.sources.marketFinancial([{code:'600000.SH',name:'Test',market:'SH'}],
+    target, target, new AbortController().signal, () => {})
+  assert(errors.some(error => error.code === target && error.message.includes('timeout')))
+  const [stored] = await repo.read('SELECT values FROM fundamentals WHERE period=?', [target])
+  assert.equal(JSON.parse(stored.values).cumulativeProfit, 8)
+  assert.equal((await repo.read("SELECT * FROM sync_coverage WHERE kind='financial-quarter' AND start=?", [target])).length, 0)
+})

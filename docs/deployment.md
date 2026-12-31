@@ -27,7 +27,7 @@ curl -fsS http://127.0.0.1:8088/ready
 
 设置列表和保存结果只显示密钥掩码，修改服务地址时请重新填写密钥。从本机通过 localhost、127.0.0.1 或 [::1] 打开设置时，编辑框中的眼睛按钮可临时显示已保存的 API Key。再次点击、切换标签页、关闭弹窗或等待 30 秒后会隐藏。工作台免登录，能通过本机端口或 SSH 隧道访问的用户都可查看，请仅限可信用户使用。Compose 的 `METRIX_LOOPBACK_PORT` 仅适用于回环地址端口映射。
 
-交易日历与历史成交使用 BaoStock，需允许向 `public-api.baostock.com:10030` 建立出站连接。
+交易日历与历史成交优先使用 BaoStock，需允许向 `public-api.baostock.com:10030` 建立出站连接。日历缺项会通过 HTTPS 查询 `www.szse.cn`。行情备用接口使用 `qt.gtimg.cn` 和 `push2his.eastmoney.com`。主备接口的覆盖范围见[数据源与缺项补齐](./workspace.md#数据源与缺项补齐)。
 
 ## 验证工作台
 

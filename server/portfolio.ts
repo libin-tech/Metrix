@@ -2,7 +2,8 @@ import { Decimal } from 'decimal.js'
 import { z } from 'zod'
 import { date, id, label, positive, requireValue, stamp, type Row, type Route } from './core.js'
 import { type Store } from './store.js'
-import { type Fuyao, ticker, unique } from './market/fuyao.js'
+import { type Fuyao, ticker } from './market/fuyao.js'
+import { selectedQuotes } from './market/quotes.js'
 const amount = z.coerce.number().refine((n) => Math.abs(n) < 1e13 && new Decimal(n).dp() <= 2)
 const account = z.object({
   brokerName: label.max(10),
@@ -173,17 +174,17 @@ export class Portfolio {
     if (!list.length || this.refreshing) return list
     requireValue(this.fu.configured(), '请先配置 Fuyao')
     this.done.clear()
-    this.refreshing = this.fu
-      .stocks()
-      .then((data) => {
-        const prices = unique(data.item)
+    this.refreshing = selectedQuotes(list.map(h => h.stockCode), () => this.fu.stocks(), ['last_price'])
+      .then((prices) => {
         this.db.transaction(() => {
           for (const h of this.db.list('holding')) {
-            const price = prices.get(h.stockCode)?.last_price
-            if (!(price > 0)) continue
+            const quote = prices.get(h.stockCode)
+            if (!quote || stamp(quote.timestamp) < (h.cachedPriceTime ?? '')) continue
+            const price = quote.row.last_price
             this.db.update('holding', h.id, {
               cachedPrice: price,
-              cachedPriceTime: stamp(data.timestamp),
+              cachedPriceTime: stamp(quote.timestamp),
+              cachedPriceSource: quote.source,
               takeProfitPlan: resolvePlan(h.takeProfitPlan ?? { enabled: false }, price),
             })
           }

@@ -39,7 +39,7 @@
             <strong>{{ record.stockName }}</strong><small>{{ record.stockCode }}</small>
           </RouterLink>
           <template v-else-if="column.key === 'lastPrice'">
-            <span :title="record.quote?.asOf || t('watchlist.noQuote')">{{ formatPrice(record.lastPrice) }}</span>
+            <span :title="[record.quote?.provider, record.quote?.asOf].filter(Boolean).join(' · ') || t('watchlist.noQuote')">{{ formatPrice(record.lastPrice) }}</span>
             <small v-if="record.quote?.source === 'daily'">{{ t('watchlist.daily', { date: record.quote.asOf }) }}</small>
           </template>
           <span v-else-if="column.key === 'returnPct' || column.key === 'changePct'" :class="changeClass(record[column.key])">
@@ -61,7 +61,7 @@
               </template>
             </a-dropdown>
           </template>
-          <span v-else :title="record.valuation?.date && t('marketWorkbench.valuation.source', { date: record.valuation.date })">
+          <span v-else :title="record.valuation?.date && t('marketWorkbench.valuation.source', { source: record.valuation.source, date: record.valuation.date })">
             <template v-if="column.key === 'tier'">{{ record.tier == null ? '—' : t('marketWorkbench.valuation.' + valuationTiers[record.tier]) }}</template>
             <template v-else-if="column.key === 'marketCap'">{{ record.marketCap == null ? '—' : currency.format(record.marketCap) }}</template>
             <template v-else>{{ formatPrice(record[column.key]) }}</template>
